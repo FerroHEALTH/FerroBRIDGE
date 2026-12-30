@@ -122,6 +122,14 @@ async fn a_consumed_source_resolves_a_re_sent_resource() {
 }
 
 #[tokio::test]
+async fn how_far_the_entries_of_a_message_came_is_read_at_once() {
+    let store = MemoryStore::default();
+    crate::support::is_told_how_far_entries_came(&store)
+        .await
+        .expect("the entries read back");
+}
+
+#[tokio::test]
 async fn every_consumed_version_of_one_id_reads_back_and_no_other_id() {
     let store = MemoryStore::default();
     let source = |id: &str, version: Option<&str>| {

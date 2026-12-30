@@ -75,3 +75,88 @@ pub struct Replayed {
     /// The work items that run again.
     pub items: u64,
 }
+
+/// Why a registered patient is one to look at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NoticeKind {
+    /// The source stated another given name than the identity source had.
+    GivenName,
+    /// The source stated another birth date than the identity source had.
+    BirthDate,
+    /// The identity source warned about the patient as a whole, or about the number the
+    /// source knows them by.
+    Patient,
+    /// The identity source does not find the patient by a number the source stated.
+    Number,
+    /// The identity source does not keep a link the source stated.
+    Link,
+}
+
+impl NoticeKind {
+    /// Every kind.
+    pub const ALL: [Self; 5] = [
+        Self::GivenName,
+        Self::BirthDate,
+        Self::Patient,
+        Self::Number,
+        Self::Link,
+    ];
+
+    /// Returns the kind as the store and the API write it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::GivenName => "given-name",
+            Self::BirthDate => "birth-date",
+            Self::Patient => "patient",
+            Self::Number => "number",
+            Self::Link => "link",
+        }
+    }
+
+    /// Whether it can mean that the number was given to another person.
+    #[must_use]
+    pub const fn can_be_another_person(self) -> bool {
+        matches!(self, Self::GivenName | Self::BirthDate | Self::Patient)
+    }
+}
+
+/// `GET /operator/patients-to-look-at`: how many patients there are of each kind, and the
+/// newest of them. It names no value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatientsToLookAt {
+    /// The patients of each source and kind; a source and kind without one is absent.
+    pub counts: Vec<NoticeCount>,
+    /// The patients of the kinds asked for, newest first, 200 at most.
+    pub patients: Vec<NoticedPatient>,
+}
+
+/// How many patients of one source are of one kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoticeCount {
+    /// The name of the source.
+    pub source: String,
+    /// The kind.
+    pub kind: NoticeKind,
+    /// The patients.
+    pub patients: u64,
+}
+
+/// One patient to look at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoticedPatient {
+    /// The name of the source.
+    pub source: String,
+    /// The tenant as the source document names it, for HL7 v2 the domain of the number.
+    pub tenant: String,
+    /// The patient as the source names them.
+    pub entity: String,
+    /// Why, of the kinds asked for.
+    pub kinds: Vec<NoticeKind>,
+    /// When the newest of them was seen, RFC 3339 UTC.
+    pub seen_at: String,
+}

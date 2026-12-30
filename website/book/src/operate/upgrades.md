@@ -92,6 +92,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   refuses it.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
   here.
+- [Numbers of another person](#numbers-of-another-person-0050): 0.0.50 asks the patient index who has a number, and
+  **stores nothing without the right to ask**. Give it that right before the upgrade.
 - [Patients removed at the source](#patients-removed-at-the-source-0050): up to 0.0.49 they lost their name, birth
   date, sex, other numbers such as the BSN, and date of death in the identity source. Look at those who died first.
 - [Records of 0.0.43 and earlier](#records-of-0043-and-earlier-0050): 0.0.50 updates the visits among them,
@@ -163,6 +165,37 @@ From an earlier release than 0.0.49, do [every step to 0.0.49](#stop-every-older
 **To go back,** stop every replica of 0.0.50, restore the backup of the state store and start 0.0.49. Without the backup
 0.0.49 cannot read the letters that 0.0.50 wrote. What 0.0.50 stored in the CDR stays there. The backup holds everybody
 who was erased since, so [forget them again](patient-numbers.md#after-a-restore).
+
+### Numbers of another person (0.0.50)
+
+Up to 0.0.49 the bridge did not look whether a number had been given to somebody else. What was sent for the new holder
+went into the record of the first patient. 0.0.50 asks the patient index before it stores
+([A number of another person](hl7v2-face.md#a-number-of-another-person)).
+
+**Before the upgrade:**
+
+1. Give the bridge's client in the patient index the right to search patients (IHE ITI-78). In FerroPIX that is
+   the scope `system/Patient.rs`. Put the same scope in `[identity_source.endpoint.credentials.oauth]`. **Without it 0.0.50
+   answers every message that names its patient with `AR` and stores nothing.**
+2. Run `ferrobridge check` of 0.0.50. It asks the question, and says when the right is missing or the index does not offer it.
+3. When your patient index does not offer ITI-78, set `offers_patient_search = false` under `[identity_source]`.
+   **You are then as unprotected as before the upgrade:** a number that was given to somebody else still leads to the
+   record of the first patient, without a word to the sender. A patient index that answers the question is the way to be
+   protected ([what the setting does](hl7v2-face.md#a-patient-index-without-iti-78)).
+4. **Set your interface engine so that one refused patient does not stop the line.** An `AE` for one patient can hold the
+   messages of the whole hospital behind it. On an `AE` the engine has to put the message on its error list, tell somebody and send
+   the next one. On an `AR` it has to keep the message and repeat it. Test both. While the patient index is down,
+   0.0.50 answers `AR` for every patient, also those whose pseudonym it has in its cache.
+
+**On the first day,** look at the failures queue for `number-of-another-person`. A patient whose given name and birth date both differ
+between a sender and the patient index is held there. That can be a number that was given again, and
+also a patient whom two systems know differently. Decide each as the page above says, and never write a second person over the first in the patient index. Messages with one
+difference are stored, and their senders get a warning they did not get before.
+
+**To find what already happened,** ask your registration department for the numbers that were given to a second
+person. For each, compare in the CDR the dates and the senders of what the record holds with the day the number changed hands. The
+bridge kept neither the name nor the birth date of a message, so it cannot list these records itself. Correct
+a record with both persons in it by hand, together with a clinician.
 
 ### Patients removed at the source (0.0.50)
 

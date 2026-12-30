@@ -3051,14 +3051,37 @@ of ITI-30) with the minimised `Patient` the v2-to-FHIR maps wrote as the
 event's body, and A40 and A47 with the source's merge statement, MRG-1
 `replaced-by` PID-3. The body is sealed under `[state.seal]`, keyed by
 the message (its sender, type, MSH-10 and a digest of its content) and
-stamped by EVN-2 or MSH-7, and the work item names the event
-that moved it to its generation, so the handler applies the body of that
-event and never another in flight for the same patient. The body is
-cleared in the transaction that marks the item done, when an operator
-discards its park, and once it has been parked past
+stamped by EVN-2 or MSH-7. The work item names the event
+that moved it to its generation, and the handler applies the waiting events of
+the patient up to that one in the order they came in. An update is the whole
+`Patient`, so of updates in a row that name one person in one way the newest
+alone is applied when it states no less; a merge is a fact nothing replaces. It names two patients, so it waits, by
+the retry policy of `[inbound]`, while an earlier event about either of them is
+on its way: a registration, from whichever source, or a merge into the patient
+that ends, which the event names beside its sealed body (`survivor`). After the
+last attempt it is parked as `merge-awaits-registration` (#3813). While an
+operator is asked whose one of the numbers is, the merge waits with no attempt taken and no entry of its own, and what answers
+the question wakes it in the same transaction (`inbound::question`). It is parked as `merge-number-in-question` only when the
+message in question is cleared, and as `merge-behind-discarded` when it is discarded after the merge came and the merge names nobody, whatever was applied about
+the number since (`question_dismissed_at`). An applied or settled item wakes the merges about its own number and about the number it was merged into. The sealed body
+holds the name and the birth date the message states of the survivor (PID-5, PID-7), and these are compared with who has that number
+(ITI-78): another person, or another name or birth date when it states that alone, parks it as `merge-into-another-person`. Before each event is fed the
+worker holds its item for another lease, and stops when another replica took the item since. A process that stands still for a whole lease between the two can still send one old event late. An item that is
+due keeps its place in the queue when more is said of its patient; a merge goes to
+the end, behind the registrations it needs. The body is cleared once its event is
+applied and a later one waits, in the transaction that marks the item done, when an operator
+discards it, and once it has been parked past
 `[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
 carrying a body whose stamp is older than the one its patient applied or
-waits on is stored as superseded, with no body, and moves no item.
+waits on is stored as superseded, with no body, and moves no item. A merge is
+no older state of its patient, so it keeps its body and its item is parked as
+`merge-older-than-applied`: the number can be somebody else's since, so an operator
+has it applied or drops it (#3816). A refused update holds what waits behind it, but for a later
+update of the same person that states a given name and a birth date where the refused one did, also when its stamp is older than what waits behind that one: that one corrects it, so it is applied in its place and the rest
+follows in order. A discard drops the refused event alone; a merge behind it is parked on its own
+as `merge-behind-discarded`, since the number can be somebody else's (#3813). When the discarded event asked whose the number is, an
+update the bridge had received by then that leaves out the given name or the birth date is refused under the same question, until an update
+of the number is applied (`is_in_doubt`).
 An A02, A03, A11, A12 or A13 enters the intake when PID-29 or PID-30 says anything
 of a death, and so does an A13 that cancels the discharge which alone stated it. A
 row for each patient number (`placed`, kind `death`) keeps every statement that
@@ -3250,6 +3273,35 @@ read in the application that shows the record, where the right to see them is ch
 answers for one allergy of one patient that it names an allergen or that it says there is none, and a
 dismissal does not close the entry. That there is none is taken once the CDR no longer holds that allergy,
 since the entry is what reminds a person to delete it.
+
+**Whose number it is.** No specification governs it: our own design. A source can give a number to somebody
+else, and the pseudonym then still leads to the record of the first. So before anything of a message is stored,
+the bridge asks the identity source who has the number (`identity_source::holder`, ITI-78) and compares the given
+name and the birth date. Both different is another person: an HL7 v2 message is refused with `AE`, a patient event is
+parked before the index is fed, and a FHIR write that carries its `Patient` is refused with `409`. One of the two
+alone can be a correction, so it is stored, told at PID-5 or PID-7 and counted
+(`ferrobridge.patient_number.differences`, by what differs alone). An index that does not answer the question
+stores nothing. One key opens that, `[identity_source] offers_patient_search = false`, with which the operator states that the index does
+not offer ITI-78: a `404`, `405` or `501` is then stored as unasked, counted, `degraded` in readiness and one entry in the queue, and
+any other failure still stores nothing. No status opens it alone. A number for which the index names two active patients, as around the day it is handed on, is
+another person's for a message about either; a merged patient, who is inactive, is still who they were. A message that is stored already is answered as the first time. An operator can say that both are one
+patient: the step `same-patient` in `failure_history` (`0029`) holds for the refused message until it is taken and for one other about the same two people (`failure.people`, a keyed digest; `people_used_at`), with
+the patient event that message hands on (`inbound_event.same_patient`), and for a patient event until the next event about the number. Nothing of the answer of the index is kept.
+That it confirmed the patient is noted in the pseudonym's entry of `[identity_source.cache]`, as a digest of the given names and the birth date
+under a key each process draws at its start. The note goes with the entry: with its age, with the feed's gate and with whatever forgets the number, to which
+a patient event the bridge feeds and a comparison that finds another person are added. A difference is never noted, nor a person into whom another was merged,
+nor an answer that names more than one patient. A registration is compared with the index each time.
+
+**Patients to look at.** No specification governs this: our own design. A registration that is applied can
+still say that a number is of another person. PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and FerroPIX
+answers a feed it took with issues of severity `warning`. The registration runs after the sender was answered, so
+the answer cannot carry them. They stand with the work item (`index_notice`, `0031`) by kind and without a value:
+`number` and `link` as long as the newest feed was warned of one, `patient` for a warning that names neither
+or that is about the number the patient was fed by. The bridge's own comparison adds `given-name` and `birth-date` when one of the two differs from the index, before the
+feed replaces it; when both differ the item is held. Those three stay until the item goes, since the next event
+changes nothing and nobody may have looked yet. They are a list to look through and no entry of the failures queue:
+newborns are named and names corrected every day, and a number system the index does not know is every patient of
+a source. Two patients who are joined are not compared. The log has the counts of each feed.
 
 **A run's record.** No specification governs the run history: our own design. An
 ETL run is in the run table of the bridge schema before it reads anything, and a

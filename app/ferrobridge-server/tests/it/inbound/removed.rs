@@ -16,6 +16,7 @@ use ferrobridge_server::failures::{PARKED, REMOVED, REMOVED_ASKS, STILL_HELD_ASK
 use ferrobridge_server::inbound::apply::{Resolve, Resolved, Step};
 use ferrobridge_server::inbound::event::Change;
 use ferrobridge_server::inbound::recover::Recoverer;
+use ferrobridge_server::inbound::settle::Settled;
 use ferrobridge_server::inbound::store::{InboxStore, Returned, WorkKey};
 use ferrobridge_server::inbound::worker::{Came, Handler as _, Pool};
 use ferrobridge_server::retry::Decision;
@@ -30,6 +31,7 @@ use wiremock::MockServer;
 use super::apply::{Gone, Holding, Upstreams, held, item, source};
 use super::recover::{polls, recovering};
 use super::store::{LEASE, create, decided, event, replica, settings, sources};
+use crate::support::mount_holder;
 
 /// A source that gave the number of its patient to another person.
 #[derive(Debug)]
@@ -46,6 +48,29 @@ impl Resolve for Another {
         patient["birthDate"] = json!("2001-02-03");
         let patient = serde_json::from_value::<Value>(patient).expect("a legal Patient");
         Box::pin(std::future::ready(Ok(Resolved::Patient(patient))))
+    }
+}
+
+/// A source that gave the number of its patient to another person, whose birth date it leaves out
+/// from the second read on.
+#[derive(Debug, Default)]
+struct Halved(AtomicBool);
+
+impl Resolve for Halved {
+    fn patient<'a>(
+        &'a self,
+        source: &'a Source,
+        tenant: &'a Tenant,
+        entity: &'a str,
+    ) -> Step<'a, Resolved> {
+        let is_half = self.0.swap(true, Ordering::Relaxed);
+        Box::pin(async move {
+            let mut told = Another.patient(source, tenant, entity).await?;
+            if let (true, Resolved::Patient(Value::Object(patient))) = (is_half, &mut told) {
+                patient.remove("birthDate");
+            }
+            Ok(told)
+        })
     }
 }
 
@@ -128,8 +153,9 @@ impl Outage {
             .reconcile(&source, &lease, generation, false)
             .await?;
         let upstreams = Upstreams::start().await;
-        let handler = Arc::new(upstreams.handler(resolve));
         let inbox = InboxStore::new(store.pool().clone());
+        let handler = upstreams.handler(resolve).with_inbox(Some(inbox.clone()));
+        let handler = Arc::new(handler);
         Ok(Self {
             _postgres: postgres,
             _secrets: secrets,
@@ -200,7 +226,7 @@ async fn a_told_removal_of_a_client_the_source_holds_registers_nobody() -> Resul
     };
     let retry = decided(Decision::Retry, "the client is back");
     let inbox = InboxStore::new(outage.pool.clone());
-    assert!(inbox.settle(&key, &retry).await?, "a retry");
+    assert_eq!(Settled::Done, inbox.settle(&key, &retry).await?, "a retry");
     outage.attempt().await?;
     assert_eq!(1, outage.upstreams.fed().await?.len(), "the client is fed");
     let states: Vec<State> = outage.asked().await?.into_iter().map(|one| one.0).collect();
@@ -245,31 +271,30 @@ async fn a_told_removal_is_read_and_never_applied() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-/// The bridge compares no person, so a number given to somebody else leads to the EHR of the
-/// first one. No specification governs what a source does with a number: our own
-/// design (#3811).
+/// A source can give a number to somebody else, whose record would then be that of the first
+/// one. No specification governs what a source does with a number: our own design.
 #[tokio::test]
-async fn a_number_given_to_another_person_reaches_the_ehr_of_the_first()
--> Result<(), Box<dyn Error>> {
+async fn a_number_given_to_another_person_is_held_and_replaces_nobody() -> Result<(), Box<dyn Error>>
+{
     let upstreams = Upstreams::start().await;
     let first: Arc<dyn Resolve> = Arc::new(Holding);
-    let other: Arc<dyn Resolve> = Arc::new(Another);
+    let next: Arc<dyn Resolve> = Arc::new(Another);
     for (resolve, change, came) in [
         (Arc::clone(&first), Change::Upsert, Came::Applied),
-        (first, Change::Remove, Came::Removed),
-        (other, Change::Upsert, Came::Applied),
+        (Arc::new(Gone), Change::Remove, Came::Removed),
     ] {
         let handler = upstreams.handler(resolve);
         let applied = handler.apply(&source(), &item("local-0001", change)).await;
         assert_eq!(Ok(came), applied);
     }
-    let fed = upstreams.fed().await?;
-    let [(_, before), (_, after)] = fed.as_slice() else {
-        return Err(format!("two feeds: {fed:?}").into());
-    };
-    assert_eq!(before["identifier"], after["identifier"], "one number");
-    assert_eq!("Another", after["name"][0]["family"]);
-    assert_eq!("2001-02-03", after["birthDate"]);
+    mount_holder(&upstreams.cdr, ("Sam", "1980-01-01"), 1).await;
+    let handler = upstreams.handler(next);
+    let held = handler
+        .apply(&source(), &item("local-0001", Change::Upsert))
+        .await;
+    let reason = held.err().map(|failed| failed.reason);
+    assert_eq!(Some("number-of-another-person"), reason.as_deref());
+    assert_eq!(1, upstreams.fed().await?.len(), "the first alone was fed");
     assert_eq!(1, upstreams.count("POST", "/ehr").await, "one EHR");
     Ok(())
 }
@@ -345,8 +370,39 @@ async fn a_dismissed_removal_hides_nothing_that_comes_later() -> Result<(), Box<
         assert_eq!((state, reason), said, "step {nth}");
         if is_dismissed {
             let dismiss = decided(Decision::Discard, "the patient left");
-            assert!(inbox.settle(&key, &dismiss).await?, "step {nth}: dismissed");
+            assert_eq!(
+                Settled::Done,
+                inbox.settle(&key, &dismiss).await?,
+                "step {nth}: dismissed"
+            );
         }
+    }
+    Ok(())
+}
+
+/// A source that leaves the birth date out once an operator is asked whose number it is: that
+/// answers nothing, so nobody is registered and the entry stays open.
+#[tokio::test]
+async fn a_source_that_states_less_later_answers_nothing() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let outage = Outage::told(Arc::new(Halved::default())).await?;
+    mount_holder(&outage.upstreams.cdr, ("Sam", "1980-01-01"), 1).await;
+    sqlx::query("UPDATE inbound_work SET change = 'upsert'")
+        .execute(&outage.pool)
+        .await?;
+    for read in ["in full", "without the birth date"] {
+        sqlx::query("UPDATE inbound_work SET state = 'pending'")
+            .execute(&outage.pool)
+            .await?;
+        outage.attempt().await?;
+        assert!(outage.is_silent().await?, "{read}");
+        let asked = outage.asked().await?;
+        let [(State::Parked, code, _)] = asked.as_slice() else {
+            return Err(format!("{read}: one open entry: {asked:?}").into());
+        };
+        assert_eq!("number-of-another-person", code, "{read}");
     }
     Ok(())
 }

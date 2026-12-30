@@ -154,3 +154,69 @@ fn a_shipped_file_is_shown_with_its_set() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn an_index_that_does_not_say_who_has_a_number_is_missing_a_right()
+-> Result<(), Box<dyn Error>> {
+    let nobody = json!({"resourceType": "OperationOutcome", "issue": [{"severity": "error",
+        "code": "not-found", "diagnostics": "sourceIdentifier Patient Identifier not found"}]});
+    let found = json!({"resourceType": "Bundle", "type": "searchset", "total": 0, "link": [
+        {"relation": "self", "url": "https://pix.example.org/fhir/Patient/_search"}]});
+    // What `check` says of an index that answers `status`, without the setting and with it.
+    let right = "the right to search patients";
+    for (status, setting, todo) in [
+        (200, "", None),
+        (
+            200,
+            "offers_patient_search = false\n",
+            Some("remove offers_patient_search"),
+        ),
+        (403, "", Some(right)),
+        (403, "offers_patient_search = false\n", Some(right)),
+        (404, "", Some("offers_patient_search = false")),
+        (405, "", Some("offers_patient_search = false")),
+        (501, "", Some("offers_patient_search = false")),
+        (404, "offers_patient_search = false\n", None),
+    ] {
+        let index = MockServer::start().await;
+        Mock::given(path(crate::support::PIX_PATH))
+            .respond_with(
+                ResponseTemplate::new(404)
+                    .set_body_raw(nobody.to_string(), "application/fhir+json"),
+            )
+            .mount(&index)
+            .await;
+        Mock::given(path(crate::support::PDQ_PATH))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .set_body_raw(found.to_string(), "application/fhir+json"),
+            )
+            .mount(&index)
+            .await;
+        let settings = settings(&format!(
+            "[identity_source]\n{setting}endpoint.url = \"{}/pix\"\npseudonym_domain = \"urn:oid:2.999.9\"\nsource_domains = [\"urn:oid:2.999.1\"]\n",
+            index.uri()
+        ))?;
+        let report = check(&settings).await;
+        let told = missing(&report);
+        let said: Vec<&str> = told
+            .iter()
+            .filter(|finding| finding.found.contains("who has a number"))
+            .filter_map(|finding| finding.todo.as_deref())
+            .collect();
+        assert_eq!(
+            usize::from(todo.is_some()),
+            said.len(),
+            "{status}: {told:?}"
+        );
+        assert!(
+            todo.is_none_or(|todo| said.iter().all(|said| said.contains(todo))),
+            "{status}: {said:?}"
+        );
+    }
+    Ok(())
+}

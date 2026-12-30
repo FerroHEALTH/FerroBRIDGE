@@ -9,7 +9,8 @@ use crate::inbound::Settings;
 use crate::retry::{Backoff, Policy};
 
 /// Returns the intake `config` turns on, refused without the state store or
-/// with a zero bound or a backoff above its cap; `None` while it is off.
+/// with a zero bound, a backoff above its cap or a lease that a call to the identity source can
+/// outlast; `None` while it is off.
 pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Settings>, Error> {
     let section = &config.inbound;
     if !section.enabled {
@@ -41,6 +42,17 @@ pub(in crate::config) fn resolve(config: &Config) -> Result<Option<Settings>, Er
         return Err(Error::Below {
             key: String::from("inbound.max_backoff"),
             bound: String::from("inbound.backoff"),
+        });
+    }
+    // A feed is sent under a lease that was renewed just before, so it has to end within it.
+    if let Some(identity) = &config.identity_source
+        && identity.endpoint.timeout.get() >= section.lease.get()
+    {
+        return Err(Error::Outlasts {
+            key: "identity_source.endpoint.timeout",
+            value: identity.endpoint.timeout,
+            bound: "inbound.lease",
+            limit: section.lease,
         });
     }
     Ok(Some(Settings {

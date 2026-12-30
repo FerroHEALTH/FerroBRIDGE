@@ -46,6 +46,7 @@ pub fn page_of(kind: Kind, id: &str) -> String {
         | Kind::Hl7v2Listener
         | Kind::Terminology
         | Kind::IdentityStore
+        | Kind::PatientIndex
         | Kind::StateStore => format!("/connections/{id}"),
     }
 }

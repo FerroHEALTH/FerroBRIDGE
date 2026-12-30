@@ -126,7 +126,7 @@ readonly V2_SUBJECTS=urn:oid:2.999.1.7
 # The pseudonym domain the head arm's EHRs are keyed in.
 readonly PSEUDONYMS=urn:oid:2.999.9
 # The most ITI-83 queries the run may send FerroPIX while every cached arm's
-# pseudonym cache serves: the plan names three subjects, each asked again
+# pseudonym cache serves: the plan names five subjects, each asked again
 # after a feed message or the cache's max_age (#2425).
 readonly ITI83_CEILING=100
 # FerroPIX's configuration and its two throwaway secrets, outside $WORK so
@@ -796,7 +796,7 @@ token() {
 # FerroPIX joins the host network, since it reads a plain http issuer on
 # loopback alone (RFC 8414 §2).
 identity() {
-  local issuer_image="$1" pix_image="$2" state_image="$3" files="$root/$PIX_FILES" subject bearer status
+  local issuer_image="$1" pix_image="$2" state_image="$3" files="$root/$PIX_FILES" subject given bearer status
   local pix_db_password
   pix_db_password="$(openssl rand -hex 16)"
   # shellcheck disable=SC2016 # ${clientId} and ${scope} are the issuer's own template
@@ -899,11 +899,15 @@ TOML
     sleep 1
   done
   bearer="$(token "$PIX_SOURCE" system/Patient.cud)" || die "the stub issuer signed no Source token"
+  # The laboratory's own messages name each patient Sam, so the index differs from them for all but the last.
   for subject in "$SUBJECTS|synthetic-subject-perf-read" "$SUBJECTS|synthetic-subject-perf-write" \
-    "$V2_SUBJECTS|synthetic-subject-perf-v2"; do
-    status="$(jq --null-input --compact-output --arg system "${subject%|*}" --arg value "${subject##*|}" \
+    "$V2_SUBJECTS|synthetic-subject-perf-v2" "$V2_SUBJECTS|synthetic-subject-perf-v2-asked" \
+    "$V2_SUBJECTS|synthetic-subject-perf-v2-confirmed"; do
+    given="${subject##*|}"
+    [[ "$given" != *-confirmed ]] || given=Sam
+    status="$(jq --null-input --compact-output --arg system "${subject%|*}" --arg value "${subject##*|}" --arg given "$given" \
       '{resourceType: "Patient", identifier: [{system: $system, value: $value}],
-        name: [{family: "Perf", given: [$value]}], birthDate: "1980-01-01", gender: "unknown"}' |
+        name: [{family: "Perf", given: [$given]}], birthDate: "1980-01-01", gender: "unknown"}' |
       curl --silent --output "$WORK/head/pix-feed.json" --write-out '%{http_code}' \
         --request PUT --header "authorization: Bearer $bearer" \
         --header 'content-type: application/fhir+json' --data-binary @- \

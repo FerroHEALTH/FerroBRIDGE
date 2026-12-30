@@ -104,6 +104,7 @@ pub(crate) async fn start(settings: &Settings) -> anyhow::Result<Started> {
             )));
         }
         subjects::ask_about_pseudonyms(&mounted).await;
+        subjects::ask_who_has_a_number(&mounted).await;
         state = with_facade(state, Arc::new(mounted)).await?;
         set_counts(&mut lanes, "facade", counts);
     }

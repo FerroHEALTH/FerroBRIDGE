@@ -190,6 +190,8 @@ pub enum Cause {
     /// The patient was merged, has a record under the old number alone, and
     /// none is created.
     MergedWithoutRecord,
+    /// The number names another person at the identity source than the message does.
+    AnotherPerson,
     /// The Bundle changes something in each of the two records a merged patient
     /// has.
     TwoRecords,
@@ -905,19 +907,6 @@ impl<'a> Ingest<'a> {
     pub const fn client(&self) -> &CdrClient {
         &self.client
     }
-}
-
-/// Why the composition the CDR returned cannot stand as the stored one.
-#[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
-pub enum RepresentationError {
-    /// The returned composition does not read back as canonical JSON.
-    #[error("the composition the CDR returned does not read back as canonical JSON")]
-    Unreadable {
-        /// What the JSON reader reported.
-        #[source]
-        source: serde_json::Error,
-    },
 }
 
 #[cfg(test)]

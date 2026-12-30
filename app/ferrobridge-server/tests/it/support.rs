@@ -92,6 +92,7 @@ fn identity_source_with(
         pseudonym_domain: String::from(domain),
         source_domains: accepted.iter().copied().map(String::from).collect(),
         pdqm,
+        offers_patient_search: true,
     };
     Arc::new(
         ferrobridge_server::config::identity_source::resolve(&section)
@@ -225,9 +226,150 @@ async fn mount_no_other(server: &MockServer, domain: &str, priority: u8) {
         .await;
 }
 
+/// Holds `store` to what it says of the earlier deliveries of the entries of one message.
+pub(crate) async fn is_told_how_far_entries_came(
+    store: &dyn ferrobridge_server::identity::store::Store,
+) -> Result<(), Box<dyn Error>> {
+    use ferrobridge_server::identity::ExternalResourceId;
+    use ferrobridge_server::identity::record::{
+        CommittedSource, ConsumedSource, Delivered, SourceVersion,
+    };
+    let entry = |version: &str| {
+        let id = ExternalResourceId::new("sender-1")?;
+        Ok::<_, Box<dyn Error>>(SourceVersion::new(
+            "message:ORU",
+            id,
+            Some(version.to_owned()),
+        ))
+    };
+    let of = |is_bound, is_unfinished| Delivered {
+        is_bound,
+        is_unfinished,
+    };
+    let (new, sent, bound) = (entry("entry-0")?, entry("entry-1")?, entry("entry-2")?);
+    let ehr_id = String::from("bd6b1e5a-3b9b-4a4a-9e0b-9f4b3a0c9f11");
+    let committed = CommittedSource {
+        ehr_id: ehr_id.clone(),
+        contribution_uid: String::from("contribution-1"),
+    };
+    store.record_committed(&sent, &committed).await?;
+    store.record_committed(&bound, &committed).await?;
+    let consumed = ConsumedSource {
+        ehr_id,
+        versioned_object_uid: String::from("uid-1"),
+        internal_id: String::from("abc"),
+        context: String::from("c"),
+    };
+    store.record_consumed(&bound, &consumed).await?;
+    let entries = [new, sent, bound];
+    for (entries, delivered, told) in [
+        (&entries[..0], of(false, false), "no entry"),
+        (&entries[..1], of(false, false), "one that never came"),
+        (&entries[..2], of(false, true), "one that is not finished"),
+        (&entries[2..], of(true, false), "one that is bound"),
+        (&entries[..], of(true, true), "one of each"),
+    ] {
+        assert_eq!(delivered, store.delivered(entries).await?, "{told}");
+    }
+    Ok(())
+}
+
+/// The path of the stub identity source's patient search (ITI-78).
+pub(crate) const PDQ_PATH: &str = "/pix/Patient/_search";
+
+/// The identity source's answer that nobody has a number.
+fn nobody() -> wiremock::ResponseTemplate {
+    let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0,"link":[{"relation":"self","url":"https://pix.example.org/fhir/Patient/_search"}]}"#;
+    wiremock::ResponseTemplate::new(200).set_body_raw(nobody, "application/fhir+json")
+}
+
+/// Mounts on `server` the identity source's answer to who has a number (ITI-78): nobody, but
+/// for what another mock answers first.
+pub(crate) async fn mount_nobody(server: &MockServer) {
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PDQ_PATH))
+        .respond_with(nobody())
+        .with_priority(u8::MAX)
+        .mount(server)
+        .await;
+}
+
+/// Mounts on `server` that the identity source says once, and before every other answer, that
+/// nobody has a number (ITI-78).
+pub(crate) async fn mount_nobody_once(server: &MockServer) {
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PDQ_PATH))
+        .respond_with(nobody())
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(server)
+        .await;
+}
+
+/// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
+/// one patient with the given name `given`, born on `birth`.
+pub(crate) async fn mount_holder(server: &MockServer, named: (&str, &str), priority: u8) {
+    mount_holders(server, &[(named, true)], priority).await;
+}
+
+/// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
+/// each of `holders`, their given name and birth date, each left out when it is empty, and
+/// whether they are active.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) async fn mount_holders(
+    server: &MockServer,
+    holders: &[((&str, &str), bool)],
+    priority: u8,
+) {
+    let entries: Vec<serde_json::Value> = holders
+        .iter()
+        .enumerate()
+        .map(|(place, ((given, birth), active))| {
+            let id = format!("holder-{place}");
+            let mut patient = serde_json::json!({
+                "resourceType": "Patient",
+                "id": id,
+                "active": active,
+                "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}]
+            });
+            if !given.is_empty() {
+                patient["name"] = serde_json::json!([{"family": "Synthetic", "given": [given]}]);
+            }
+            if !birth.is_empty() {
+                patient["birthDate"] = serde_json::json!(birth);
+            }
+            serde_json::json!({
+                "fullUrl": format!("https://pix.example.org/fhir/Patient/{id}"),
+                "resource": patient,
+                "search": {"mode": "match"}
+            })
+        })
+        .collect();
+    let found = serde_json::json!({
+        "resourceType": "Bundle",
+        "type": "searchset",
+        "total": entries.len(),
+        "link": [{"relation": "self", "url": "https://pix.example.org/fhir/Patient/_search"}],
+        "entry": entries
+    });
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PDQ_PATH))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_raw(found.to_string(), "application/fhir+json"),
+        )
+        .with_priority(priority)
+        .mount(server)
+        .await;
+}
+
 /// Mounts on `server` an identity source under `/pix` that answers every
 /// patient with [`PSEUDONYM`] in `domain`, and knows of no merge.
 pub(crate) async fn mount_pseudonym(server: &MockServer, domain: &str) {
+    mount_nobody(server).await;
     mount_no_other(server, domain, 9).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))
@@ -257,6 +399,44 @@ pub(crate) async fn served_identity_accepting(
         )),
         ..settings
     }
+}
+
+/// Returns `settings` as they are when the configuration says that the identity source offers no
+/// patient search (`offers_patient_search = false`).
+pub(crate) fn without_patient_search(
+    settings: ferrobridge_server::facade::Settings,
+) -> ferrobridge_server::facade::Settings {
+    let identity = settings.subject.identity().clone();
+    let identity = identity.offering_patient_search(false);
+    ferrobridge_server::facade::Settings {
+        subject: ferrobridge_server::identity::subject::SubjectLink::new(Arc::new(identity)),
+        ..settings
+    }
+}
+
+/// Has the identity source of `server` answer from now on, before every other answer but those of
+/// a `place` below, who has a number (ITI-78) with `status` and, when there is one, an issue `code`.
+pub(crate) async fn mount_no_search(
+    server: &MockServer,
+    (status, code): (u16, Option<&str>),
+    place: u8,
+) {
+    let answer = wiremock::ResponseTemplate::new(status);
+    let answer = match code {
+        Some(code) => answer.set_body_raw(
+            format!(
+                r#"{{"resourceType":"OperationOutcome","issue":[{{"severity":"error","code":"{code}"}}]}}"#
+            ),
+            "application/fhir+json",
+        ),
+        None => answer,
+    };
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PDQ_PATH))
+        .respond_with(answer)
+        .with_priority(u8::MAX.saturating_sub(place))
+        .mount(server)
+        .await;
 }
 
 /// The domain the per-identifier stub identity source mints pseudonyms in.
@@ -320,6 +500,7 @@ pub(crate) async fn per_identifier(
     ferrobridge_server::identity::subject::SubjectLink,
 ) {
     let server = MockServer::start().await;
+    mount_nobody(&server).await;
     mount_no_other(&server, PSEUDONYM_DOMAIN, 4).await;
     wiremock::Mock::given(wiremock::matchers::method("POST"))
         .and(wiremock::matchers::path(PIX_PATH))

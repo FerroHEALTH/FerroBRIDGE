@@ -84,7 +84,11 @@ fn content(message: &Message) -> String {
 /// Returns the digest of the message `bytes` as it arrived, without the fields
 /// [`RESTAMPED`] names, in hexadecimal: also for a message that does not parse.
 pub(super) fn digest_of(store: &dyn Store, bytes: &[u8]) -> String {
-    let digest = store.digest(ARRIVED, &unstamped(&String::from_utf8_lossy(bytes)));
+    written(&store.digest(ARRIVED, &unstamped(&String::from_utf8_lossy(bytes))))
+}
+
+/// Returns `digest` in hexadecimal.
+pub(super) fn written(digest: &[u8]) -> String {
     digest
         .iter()
         .flat_map(|byte| [byte >> 4, byte & 0x0f])

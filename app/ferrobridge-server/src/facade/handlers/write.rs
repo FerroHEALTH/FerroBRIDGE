@@ -56,6 +56,7 @@ use crate::facade::ingest::Provenance;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::Revision;
 use crate::facade::ingest::Written;
+use crate::facade::ingest::whose::patients_in;
 use crate::facade::media;
 use crate::facade::orders;
 use crate::facade::outcome;
@@ -237,6 +238,8 @@ async fn update_bound(
     .await?;
     let program = &program;
     let ingest = ingest_for(cx.facade, cx.access, client, composer, &resolved);
+    let patients = patients_in(std::iter::once(inbound.document()));
+    ingest.about_the_holder(&patients).await?;
     resend(cx.facade, &ingest, program, inbound, bound, cx.headers).await
 }
 

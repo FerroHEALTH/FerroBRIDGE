@@ -10,6 +10,8 @@
 use std::sync::Arc;
 
 use crate::config::FacadeSettings;
+use crate::failures::uncompared;
+use crate::identity_source::holder::WhoHas;
 use crate::state::AppState;
 
 /// Makes `lane`'s subject link record every exchange with the identity
@@ -48,6 +50,58 @@ pub(super) fn cached(lane: &mut FacadeSettings, state: AppState) -> anyhow::Resu
         "the identity source's pseudonyms are cached while its PMIR feed is active"
     );
     Ok(state.with_pseudonyms(Arc::new(running)))
+}
+
+/// Says at the start when the identity source of `facade` does not say who has a number, since
+/// nothing that names its patient is stored then, or everything is without a look at whose it is.
+///
+/// One that does not answer now is asked again by each message.
+pub(super) async fn ask_who_has_a_number(facade: &crate::facade::Facade) {
+    let identity = facade.settings().subject.identity();
+    let offers = identity.offers_patient_search();
+    if let Some(queue) = facade.failures()
+        && let Err(error) = uncompared::keep(queue, offers).await
+    {
+        tracing::warn!(reason = %crate::indicators::reason(&error), "whether patients are compared with the patient index could not be kept in the failures queue");
+    }
+    if !offers {
+        tracing::warn!(
+            lane = "identity_source",
+            "[identity_source] offers_patient_search is false: no message is compared with the patient index, so what is sent for one person under the number of another is stored in the record of the other"
+        );
+    }
+    for domain in identity.source_domains().accepted() {
+        let nobody = secrecy::SecretString::from("ferrobridge-check");
+        let Ok(named) = ihe_iti::pixm::identifier::SourceIdentifier::new(domain, nobody) else {
+            continue;
+        };
+        match identity.says_who_has(&named).await {
+            Ok(WhoHas::Answered) if offers => {}
+            Ok(WhoHas::Answered) => tracing::warn!(
+                lane = "identity_source",
+                domain = domain.as_str(),
+                "the identity source says who has a number (ITI-78): remove offers_patient_search from [identity_source]"
+            ),
+            Ok(WhoHas::NotOffered) if !offers => {}
+            Ok(WhoHas::NotOffered) => tracing::error!(
+                lane = "identity_source",
+                domain = domain.as_str(),
+                "the identity source does not offer the question who has a number (ITI-78), so nothing that names its patient is stored: check the address, or say so with [identity_source] offers_patient_search = false"
+            ),
+            Ok(WhoHas::Refused(error)) => tracing::error!(
+                lane = "identity_source",
+                domain = domain.as_str(),
+                error = %ferrohealth_server::run::chain(&error),
+                "the identity source refuses to say who has a number (ITI-78), so nothing that names its patient is stored: give the client of [identity_source] the right to search patients"
+            ),
+            Err(error) => tracing::warn!(
+                lane = "identity_source",
+                domain = domain.as_str(),
+                error = %ferrohealth_server::run::chain(&error),
+                "the identity source did not say whether it tells who has a number"
+            ),
+        }
+    }
 }
 
 /// Says at the start when `facade` cannot search by pseudonym: with no

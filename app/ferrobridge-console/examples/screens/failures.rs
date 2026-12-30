@@ -6,8 +6,11 @@
 
 use ferrobridge_operator_api::failures;
 use ferrobridge_operator_api::failures::{
-    Answer, Answered, Asked, Entry, EntryKind, Failure, FailureSummary, Outcome, OutcomeKind, Page,
-    Place, Says, Settled,
+    Answer, Answered, Asked, Behind, Entry, EntryKind, Failure, FailureSummary, Merge, Outcome,
+    OutcomeKind, Page, Place, Says, Settled,
+};
+use ferrobridge_operator_api::inbound::{
+    NoticeCount, NoticeKind, NoticedPatient, PatientsToLookAt,
 };
 use ferrobridge_operator_api::operators::{Operator, Operators};
 use wiremock::matchers::{method, path, path_regex, query_param};
@@ -294,6 +297,51 @@ const REMOVED: Fixture = (
     None,
 );
 
+/// A message whose number is of another person in the patient index.
+const ANOTHER: Fixture = (
+    3116,
+    failures::Lane::Hl7v2,
+    "LAB-20261218-0042",
+    Some("ORU^R01"),
+    "number-of-another-person",
+    "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Check whose number it is, and correct the number or the person in the patient index. When both are one patient, an operator says so in the failures queue first. Then send this message again",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::NeedsDecision,
+    None,
+);
+
+/// A refused registration with a merge and a later update behind it.
+const HOLDS_A_MERGE: Fixture = (
+    3117,
+    failures::Lane::Inbound,
+    "4711009",
+    None,
+    "parked",
+    "feed-refused",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::Parked,
+    None,
+);
+
+/// A merge that waits for an operator.
+const HELD_MERGE: Fixture = (
+    3118,
+    failures::Lane::Inbound,
+    "4711010",
+    None,
+    "merge-number-in-question",
+    "one of the two numbers of this merge has an entry of its own in this queue, so it is not certain whose number it is. This merge goes on by itself once a message about that number is applied. When none comes, dismiss that entry first, then retry this to put the two patients together: before that a retry only has it wait again. Dismiss this to leave them apart",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::Parked,
+    None,
+);
+
 /// The failure `fixture` whole, about `composition` if it is about one.
 fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
     let summary = failure_summary(fixture);
@@ -311,6 +359,8 @@ fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
         similar: Vec::new(),
         asks: Vec::new(),
         waiting: 0,
+        merge: None,
+        behind: None,
     }
 }
 
@@ -394,6 +444,8 @@ fn in_words(fixture: &Fixture, asks: &[(&str, &str, Option<Says>)]) -> Failure {
         run: None,
         similar: Vec::new(),
         waiting: asks.iter().map(|one| u64::from(one.says.is_none())).sum(),
+        merge: None,
+        behind: None,
         asks,
     }
 }
@@ -499,6 +551,8 @@ fn failure() -> Failure {
         similar: vec![3107],
         asks: Vec::new(),
         waiting: 0,
+        merge: None,
+        behind: None,
     }
 }
 
@@ -544,8 +598,94 @@ impl Respond for EveryOneDone {
     }
 }
 
+/// The patients to look at of `kinds`, over the counts of every kind.
+fn to_look_at(patients: &[(&str, &str, &[NoticeKind], &str)]) -> PatientsToLookAt {
+    let counts = [
+        ("northhosp-adt", NoticeKind::GivenName, 7),
+        ("northhosp-adt", NoticeKind::BirthDate, 3),
+        ("northhosp-adt", NoticeKind::Patient, 6),
+        ("northhosp-adt", NoticeKind::Number, 41_872),
+        ("ons-homecare", NoticeKind::GivenName, 1),
+    ];
+    PatientsToLookAt {
+        counts: counts
+            .map(|(source, kind, patients)| NoticeCount {
+                source: source.to_owned(),
+                kind,
+                patients,
+            })
+            .to_vec(),
+        patients: patients
+            .iter()
+            .map(|(source, entity, kinds, seen_at)| NoticedPatient {
+                source: (*source).to_owned(),
+                tenant: if source.starts_with("ons") {
+                    String::from("homecare-north")
+                } else {
+                    String::from("urn:oid:2.999.1.4.1")
+                },
+                entity: (*entity).to_owned(),
+                kinds: kinds.to_vec(),
+                seen_at: (*seen_at).to_owned(),
+            })
+            .collect(),
+    }
+}
+
+/// Mounts the patients to look at on `bridge`: those who can be another person, and those the
+/// index does not find by a number.
+async fn mount_patients(bridge: &MockServer) {
+    let another = to_look_at(&[
+        (
+            "northhosp-adt",
+            "SYN-0048213",
+            &[NoticeKind::GivenName, NoticeKind::Patient],
+            "2026-12-08T08:41:12Z",
+        ),
+        (
+            "northhosp-adt",
+            "SYN-0047790",
+            &[NoticeKind::BirthDate],
+            "2026-12-08T07:15:40Z",
+        ),
+        (
+            "ons-homecare",
+            "310442",
+            &[NoticeKind::GivenName],
+            "2026-12-07T16:02:09Z",
+        ),
+    ]);
+    let numbers = to_look_at(&[
+        (
+            "northhosp-adt",
+            "SYN-0048213",
+            &[NoticeKind::Number],
+            "2026-12-08T08:41:12Z",
+        ),
+        (
+            "northhosp-adt",
+            "SYN-0048212",
+            &[NoticeKind::Number],
+            "2026-12-08T08:40:57Z",
+        ),
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/operator/patients-to-look-at"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(another))
+        .mount(bridge)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/patients-to-look-at"))
+        .and(query_param("kind", "number"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(numbers))
+        .with_priority(1)
+        .mount(bridge)
+        .await;
+}
+
 /// Mounts the failures queue on `bridge`: each tab, the newest failure and its writes.
 pub(super) async fn mount(bridge: &MockServer) {
+    mount_patients(bridge).await;
     Mock::given(method("GET"))
         .and(path("/operator/failures"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tab(&OPEN)))
@@ -559,6 +699,7 @@ pub(super) async fn mount(bridge: &MockServer) {
     for (fixture, composition) in [
         (MISFILED, Some("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
         (REMOVED, None),
+        (ANOTHER, None),
     ] {
         Mock::given(method("GET"))
             .and(path(format!("/operator/failures/{}", fixture.0)))
@@ -566,6 +707,26 @@ pub(super) async fn mount(bridge: &MockServer) {
             .mount(bridge)
             .await;
     }
+    let mut holds = asked(&HOLDS_A_MERGE, None);
+    holds.behind = Some(Behind {
+        messages: 2,
+        merges: 1,
+    });
+    Mock::given(method("GET"))
+        .and(path(format!("/operator/failures/{}", HOLDS_A_MERGE.0)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(holds))
+        .mount(bridge)
+        .await;
+    let mut held = asked(&HELD_MERGE, None);
+    held.merge = Some(Merge {
+        from: String::from("4711010"),
+        into: String::from("4711009"),
+    });
+    Mock::given(method("GET"))
+        .and(path(format!("/operator/failures/{}", HELD_MERGE.0)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(held))
+        .mount(bridge)
+        .await;
     let ehrs = [
         "7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
         "15b8e0d3-62c4-4f7a-9e01-3a4b5c6d7e8f",

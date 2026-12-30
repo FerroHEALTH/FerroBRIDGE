@@ -74,7 +74,7 @@ so a retry measures the same binaries and builds nothing:
    then starts the identity source: a FerroPIX over its own PostgreSQL,
    its tokens signed by a stub OpenID Provider, both at their pins, and
    feeds it the plan's subjects over ITI-104: the facade's two and the
-   ORU^R01's, whose PID-3 names its assigning authority by an ISO OID so
+   three of the ORU^R01s, whose PID-3 names its assigning authority by an ISO OID so
    the face settles its system with no registry lookup. Each arm whose
    `perf/ferrobridge.toml` names `[identity_source]` asks it over ITI-83
    for the pseudonym of every subject it resolves, renders a subject as its
@@ -125,10 +125,21 @@ difference above the verdict. The report the tool wrote stays in
 and the CDR's own is `target/perf/cdr-alone/latest.json`. The planted
 poller's run is judged the same way, so it still fails on what it adds.
 Then four pairs of load phases run, each arm sending 40 arrivals a second for
-126 seconds over the facade's hot paths, the `CapabilityStatement`, a create,
-a read and a search, and an ORU^R01 laboratory result over MLLP with TLS as
-the `PERFLAB` sender, which the face must acknowledge `AA`. The arrivals are
-spread evenly over these five groups, so each group answers 1008 requests in
+177 seconds over the facade's hot paths, the `CapabilityStatement`, a create,
+a read and a search, and over three ORU^R01 laboratory results sent over MLLP
+with TLS as the `PERFLAB` sender, which the face must acknowledge `AA`:
+
+- **`oru-repeated`:** one message sent again and again under one number (MSH-10).
+  Its first delivery is stored and every later one is answered as a repeat, so
+  this group holds the time of a repeat and never that of a stored result.
+- **`oru-asked`:** each message has a number and an order of its own, so each
+  result is stored. The patient index has another given name under the patient
+  number, so the bridge asks the index about each message before it stores it.
+- **`oru-confirmed`:** the same for a patient whom the index has as the message
+  names them, so the index has just confirmed them for most messages.
+
+The arrivals are
+spread evenly over these seven groups, so each group answers 1011 requests in
 each phase, and its p99 is set by its ten slowest answers. The gate judges a
 p99, so the phase must give each group about 1000 answers: at 20 arrivals a
 second for 60 seconds a group answered 240, its p99 was its third-slowest
@@ -136,9 +147,9 @@ answer, and a single delay of the runner made the `CapabilityStatement`'s
 p99 of two code-identical arms differ by 62 % (#2717). The two phases
 of a pair run at once, the arrivals of one arm half an interval after the
 other's, so both arms meet the same runner at every moment. Each arm cycles
-through the five groups in the plan's order, and the arm that follows starts
-its cycle three groups in, so each request of either arm lands half an
-interval after the other arm's request of the group two places later. With
+through the seven groups in the plan's order, and the arm that follows starts
+its cycle four groups in, so each request of either arm lands half an
+interval after the other arm's request of the group three places later. With
 both arms starting at the same group, the leader's `metadata` landed while
 the follower's ORU^R01, longer than half an interval, was still running,
 and was 15 to 28 % slower at p50 than the follower's in every pair (#2721).
@@ -223,13 +234,17 @@ the base beside it. Both builds are the same code, so the two columns show
 how close two arms on one runner come. Latencies are in milliseconds and
 include each instance's round trips to its CDR.
 
+That plan had five groups. Its `oru` is the message `oru-repeated` sends now, so
+its figures are those of a repeat, and the throughput, the CPU and the
+transactions per request below hold no stored result.
+
 | Group | p50 | p95 | p99 | Base p50 / p95 / p99 |
 |---|---|---|---|---|
 | `metadata` | 0.48 | 0.74 | 0.85 | 0.50 / 0.74 / 0.85 |
 | `create` | 6.25 | 7.10 | 8.02 | 6.20 / 7.08 / 7.99 |
 | `read` | 3.26 | 3.94 | 4.92 | 3.43 / 4.18 / 5.19 |
 | `search` | 5.04 | 5.74 | 6.30 | 5.06 / 5.79 / 6.26 |
-| `oru` (MLLP over TLS) | 11.95 | 13.44 | 15.07 | 11.74 / 13.09 / 15.15 |
+| `oru` (MLLP over TLS), a repeat | 11.95 | 13.44 | 15.07 | 11.74 / 13.09 / 15.15 |
 
 | Metric | Head | Base |
 |---|---|---|
@@ -248,6 +263,32 @@ against the limit of five. The arms sent FerroPIX 8 ITI-83 queries while
 measured, under the ceiling of 100. With the self-test's poller planted
 beside it, the database ran 20,378 transactions a second, and the gate
 failed the idle phase as it should.
+
+### What the question about a patient number costs
+
+The bridge asks the patient index who has the number of a result. Run 52777918847 measured that
+(commit `d85f565c4`, against v0.0.49, four pairs). Latencies are in milliseconds. The ratio is the
+median of the four pairs, so it can differ from the quotient of the two columns.
+
+| Group | v0.0.49 p50 / p95 / p99 | Head p50 / p95 / p99 | Ratio p50 / p95 / p99 |
+|---|---|---|---|
+| `oru-repeated` | 14.70 / 17.22 / 19.73 | 16.07 / 18.54 / 21.37 | 1.09 / 1.08 / 1.09 |
+| `oru-asked` | 14.08 / 16.84 / 19.64 | 16.32 / 19.15 / 21.43 | 1.16 / 1.13 / 1.11 |
+| `oru-confirmed` | 13.65 / 16.80 / 19.86 | 13.82 / 17.26 / 19.65 | 1.01 / 1.03 / 1.00 |
+
+No pair passed the limit of 25 %. The bed keeps no audit records.
+
+**With `[audit]` on the question costs more than that limit.** Run 52764144992 measured it once, on another
+runner, with audit records in both arms, marks in the log and a stand-in for the Audit Record Repository
+(the code of commit `b08f1fa30`):
+
+| Group | v0.0.49 p50 / p95 | Head p50 / p95 | Ratio p50 / p95 |
+|---|---|---|---|
+| `oru-repeated` | 22.83 / 30.05 | 29.07 / 36.70 | 1.27 / 1.22 |
+| `oru-asked` | 23.45 / 32.13 | 31.82 / 45.46 | 1.36 / 1.40 |
+| `oru-confirmed` | 22.95 / 30.52 | 25.18 / 33.54 | 1.10 / 1.09 |
+
+The gate does not measure this yet (#3841).
 
 ## Running it yourself
 

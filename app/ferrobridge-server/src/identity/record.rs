@@ -236,6 +236,15 @@ pub struct CommittedSource {
     pub contribution_uid: String,
 }
 
+/// How far earlier deliveries of the entries of one message came.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Delivered {
+    /// Whether one of them was bound.
+    pub is_bound: bool,
+    /// Whether one of them was committed and is not bound.
+    pub is_unfinished: bool,
+}
+
 /// The type-slot prefix of a message entry key, a colon no FHIR resource type
 /// carries.
 pub(super) const MESSAGE_TYPE_PREFIX: &str = "message:";

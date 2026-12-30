@@ -24,6 +24,7 @@ GET /operator/failures
 POST /operator/failures/assign
 POST /operator/failures/dismiss
 POST /operator/failures/retry
+POST /operator/failures/same-patient
 GET /operator/failures/{id}
 POST /operator/failures/{id}/answer
 POST /operator/failures/{id}/move
@@ -41,6 +42,7 @@ GET /operator/omop/tables
 POST /operator/omop/transform
 GET /operator/omop/vocabulary
 GET /operator/operators
+GET /operator/patients-to-look-at
 GET /operator/overview
 GET /operator/programs/{*path}
 GET /operator/readiness

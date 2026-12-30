@@ -93,7 +93,7 @@ pub(crate) fn spawn_followers(
         followers.push(recoverer.spawn(inbound.recovery_tick, &stop.subscribe()));
     }
     if let (Some(store), Some(inbound)) = (state.store(), settings.inbound) {
-        followers.push(crate::inbound::store::spawn_body_expiry(
+        followers.push(crate::inbound::bodies::spawn_body_expiry(
             crate::inbound::store::InboxStore::new(store.pool().clone()),
             inbound.recovery_tick,
             inbound.parked_body_retention,

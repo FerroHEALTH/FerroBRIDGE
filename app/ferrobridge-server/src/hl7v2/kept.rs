@@ -28,6 +28,7 @@ use crate::hl7v2::known::underway::Ended;
 use crate::hl7v2::visit::stored;
 use crate::hl7v2::{Face, Routed, origin, parties, sending_facility};
 use crate::identity::message::MessageKey;
+use crate::identity::record::{Delivered, SourceVersion};
 use crate::identity::store::StoreError;
 use crate::sources::document::Mllp;
 
@@ -292,7 +293,7 @@ impl Face {
         {
             // NOTE: no specification governs this: our own design; a message stored before is
             // answered as the first time, also when a later one changed its results since.
-            repeated = self.stored_before(&ready.bundle, key).await?;
+            repeated = self.delivered(&ready.bundle, key).await?.is_bound;
             if !repeated {
                 // A number its sender used before is the first fault, whatever the message says.
                 let judged = ingest.unused_number(key).await;
@@ -360,7 +361,7 @@ impl Face {
         let of_message = (message, visit.as_ref());
         let made = || ready.ingest((&self.facade, client.clone()), &references, of_message);
         let of_ready = (message, ready, visit.is_some());
-        let mut tried = Box::pin(self.attempts(&made, of_ready, routed)).await;
+        let mut tried = Box::pin(self.attempts(&made, of_ready, routed, tally)).await;
         let parted =
             refusal_of(&tried).and_then(|refused| self.parted((message, routed), ready, refused));
         if let Some(parted) = parted {
@@ -466,6 +467,7 @@ impl Face {
         made: &(impl Fn() -> Ingest<'i> + Sync),
         of_ready: (&Message, &Ready, bool),
         routed: &Routed,
+        tally: &mut Tally,
     ) -> Result<Attempt<'_, 'i>, Settled> {
         let ready = of_ready.1;
         let attempt = || Box::pin(self.attempt(made, of_ready, routed));
@@ -487,7 +489,13 @@ impl Face {
             .await
         {
             // Another message about the order may have come meanwhile, so it is settled again.
-            Ok(true) => tried = attempt().await,
+            Ok(true) => {
+                // What nobody was known by until now was not stored before.
+                let patient = (&ready.settings, &ready.bundle);
+                self.is_the_holder((of_ready.0, None), patient, tally)
+                    .await?;
+                tried = attempt().await;
+            }
             Ok(false) => {}
             Err(settled) => return Err(settled),
         }
@@ -616,7 +624,7 @@ impl Face {
             return Ok(());
         };
         if !refused.is_some_and(Refused::number_stands)
-            || !self.stored_before(&ready.bundle, key).await?
+            || !self.delivered(&ready.bundle, key).await?.is_bound
         {
             return Ok(());
         }
@@ -646,61 +654,32 @@ impl Face {
             return Ok(());
         };
         if let Some(key) = key
-            && self.stored_before(bundle, key).await?
+            && self.delivered(bundle, key).await?.is_bound
         {
             return Ok(());
         }
         Err(Settled::Refused(refused))
     }
 
-    /// Whether an earlier delivery of the message `key` names, whose maps wrote
-    /// `bundle`, was stored.
-    pub(super) async fn stored_before(
+    /// How far an earlier delivery of the message `key` names, whose maps wrote `bundle`, came.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Unstored`] when that cannot be read.
+    pub(super) async fn delivered(
         &self,
         bundle: &Value,
         key: &MessageKey,
-    ) -> Result<bool, Settled> {
+    ) -> Result<Delivered, Settled> {
         let entries = bundle.get("entry").and_then(Value::as_array);
-        for position in 0..entries.map_or(0, <[Value]>::len) {
-            let found = self.facade.store().consumed(&key.entry(position)).await;
-            match found {
-                Ok(None) => {}
-                Ok(Some(_)) => return Ok(true),
-                Err(error) => {
-                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "whether a message was stored before could not be read");
-                    return Err(Settled::Unstored);
-                }
-            }
-        }
-        Ok(false)
-    }
-
-    /// Whether an earlier delivery of the message `key` names, whose maps wrote `bundle`,
-    /// was committed and stopped before every entry of it was bound.
-    pub(super) async fn is_unfinished(
-        &self,
-        bundle: &Value,
-        key: &MessageKey,
-    ) -> Result<bool, Settled> {
-        let entries = bundle.get("entry").and_then(Value::as_array);
-        for position in 0..entries.map_or(0, <[Value]>::len) {
-            let source = key.entry(position);
-            let is_open = async {
-                let store = self.facade.store();
-                let committed = store.committed(&source).await?;
-                let is_open = committed.is_some() && store.consumed(&source).await?.is_none();
-                Ok::<bool, StoreError>(is_open)
-            };
-            match is_open.await {
-                Ok(false) => {}
-                Ok(true) => return Ok(true),
-                Err(error) => {
-                    tracing::warn!(error = %ferrohealth_server::run::chain(&error), "whether a message was finished before could not be read");
-                    return Err(Settled::Unstored);
-                }
-            }
-        }
-        Ok(false)
+        let entries: Vec<SourceVersion> = (0..entries.map_or(0, <[Value]>::len))
+            .map(|position| key.entry(position))
+            .collect();
+        let delivered = self.facade.store().delivered(&entries).await;
+        delivered.map_err(|error| {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "whether a message was stored before could not be read");
+            Settled::Unstored
+        })
     }
 
     /// Reads what `message` does to its visit, named by `key`, and puts what is stored of it in

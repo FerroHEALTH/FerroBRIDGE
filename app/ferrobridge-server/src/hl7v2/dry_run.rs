@@ -23,7 +23,7 @@ use fhir_types::codec::Value;
 use crate::hl7v2::answer::tally::Tally;
 use crate::hl7v2::answer::{self, Settled};
 use crate::hl7v2::checked::{checked, lost_in};
-use crate::hl7v2::exchange::printable;
+use crate::hl7v2::exchange::{Run, printable};
 use crate::hl7v2::line_feed;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::{Face, Routed, undated, unitless};
@@ -114,7 +114,8 @@ impl Face {
         };
         let read = undated::read(inbound, routed.mllp(), tally);
         let inbound = &*unitless::read(read, routed.mllp());
-        let (_control, mapped) = self.guided(inbound, routed.mllp()).await?;
+        let of_source = (routed.mllp(), Run::Trial);
+        let (_control, mapped, _not_asked) = self.guided(inbound, of_source).await?;
         let message = inbound.parsed().message();
         let lost = lost_in(message, mapped.outcomes(), routed.mllp());
         tally.about.carried = mapped.carried().to_vec();

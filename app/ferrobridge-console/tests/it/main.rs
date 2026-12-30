@@ -21,6 +21,8 @@ mod connections;
 #[cfg(test)]
 mod failures;
 #[cfg(test)]
+mod held;
+#[cfg(test)]
 mod hl7v2;
 #[cfg(test)]
 mod log;
@@ -30,6 +32,7 @@ mod mapping_flow;
 mod mappings;
 #[cfg(test)]
 mod overview;
+mod patients;
 #[cfg(test)]
 mod preferences;
 #[cfg(test)]

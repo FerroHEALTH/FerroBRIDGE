@@ -48,6 +48,7 @@ mod exchange;
 mod failed;
 mod file;
 pub mod groups;
+mod holder;
 pub mod intake;
 mod kept;
 pub mod known;

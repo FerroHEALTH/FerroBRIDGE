@@ -75,11 +75,11 @@ impl Face {
         let Provenance::Message { key, .. } = &ready.provenance else {
             return Ok(Ok(None));
         };
-        if refused.cause() != Some(Cause::NothingMapped)
-            || !(visited || known.meets())
-            || self.stored_before(&ready.bundle, key).await?
-                && !self.is_unfinished(&ready.bundle, key).await?
-        {
+        if refused.cause() != Some(Cause::NothingMapped) || !(visited || known.meets()) {
+            return Ok(Ok(None));
+        }
+        let delivered = self.delivered(&ready.bundle, key).await?;
+        if delivered.is_bound && !delivered.is_unfinished {
             return Ok(Ok(None));
         }
         let ehrs = match ehrs_of(ingest, &ready.bundle, Run::Delivery).await {

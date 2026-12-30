@@ -13,6 +13,8 @@
 //! failures queue: our own design.
 
 pub mod queue;
+pub(crate) mod same_patient;
+pub mod uncompared;
 pub mod words;
 
 use std::collections::BTreeSet;
@@ -169,6 +171,7 @@ pub const fn kind_name(kind: EntryKind) -> &'static str {
         EntryKind::NotSeen => "not-seen",
         EntryKind::NamesAnAllergen => "names-an-allergen",
         EntryKind::SaysThereIsNone => "says-there-is-none",
+        EntryKind::SamePatient => "same-patient",
     }
 }
 
@@ -185,6 +188,7 @@ pub fn kind_of(name: &str) -> Option<EntryKind> {
         EntryKind::NotSeen,
         EntryKind::NamesAnAllergen,
         EntryKind::SaysThereIsNone,
+        EntryKind::SamePatient,
     ]
     .into_iter()
     .find(|kind| kind_name(*kind) == name)
@@ -207,7 +211,8 @@ pub fn inbound_key(key: &WorkKey) -> String {
 /// `connection`: one more try, the newest reason, and a `refused` step.
 ///
 /// A dismissed failure stays dismissed while its reason code is the one it was
-/// dismissed for; another code, or a resolved failure, opens it again.
+/// dismissed for; another code, or a resolved failure, opens it again. So does an
+/// item of the inbound intake that is parked: it ran again for a later message.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when a statement fails.
@@ -230,7 +235,7 @@ pub async fn failed(connection: &mut PgConnection, failed: &Failed<'_>) -> Resul
              cdm_column = excluded.cdm_column, element = excluded.element, \
              composition = excluded.composition, run = excluded.run, last_seen = now(), \
              tries = failure.tries + 1, state = CASE WHEN failure.state = 'dismissed' \
-               AND failure.reason_code = excluded.reason_code \
+               AND failure.reason_code = excluded.reason_code AND NOT $17 \
                THEN 'dismissed' ELSE excluded.state END \
            RETURNING id) \
          INSERT INTO failure_history (failure_id, kind, detail) \
@@ -252,6 +257,7 @@ pub async fn failed(connection: &mut PgConnection, failed: &Failed<'_>) -> Resul
     .bind(inbound.map(|key| key.tenant.as_str()))
     .bind(inbound.map(|key| key.entity.as_str()))
     .bind(state_name(failed.state))
+    .bind(inbound.is_some() && failed.state == State::Parked)
     .execute(connection)
     .await?;
     Ok(())

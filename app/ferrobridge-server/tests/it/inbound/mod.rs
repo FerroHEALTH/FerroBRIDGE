@@ -5,7 +5,7 @@
 //! through their public API, and the inbox and the intake over the state
 //! store.
 
-mod apply;
+pub(crate) mod apply;
 mod body;
 mod event;
 pub(crate) mod intake;
@@ -19,3 +19,4 @@ mod retry;
 pub(crate) mod store;
 mod subscription;
 mod verify;
+mod warned;

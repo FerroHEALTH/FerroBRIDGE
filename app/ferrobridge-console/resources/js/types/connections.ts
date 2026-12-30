@@ -8,6 +8,7 @@ export type ConnectionKind =
     | 'hl7v2-listener'
     | 'terminology'
     | 'identity-store'
+    | 'patient-index'
     | 'omop-database'
     | 'state-store';
 

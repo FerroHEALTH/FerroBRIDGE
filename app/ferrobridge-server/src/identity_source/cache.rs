@@ -19,6 +19,10 @@
 //! store's lookup key, so no identifier value is held, and lives at most
 //! `max_age` whatever the feed says. No specification governs the cache: our
 //! own design.
+//!
+//! An entry also notes that the identity source confirmed who has the number
+//! (`super::holder`), as a digest of what was stated of them. It is part of the
+//! entry, so whatever drops the pseudonym drops it too.
 
 use core::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,6 +42,9 @@ use crate::store::seal::LookupKey;
 
 /// The digest purpose of a source identifier.
 const SOURCE: &str = "pseudonym.source";
+
+/// The digest purpose of what is stated of a patient.
+const STATED: &str = "holder.stated";
 
 /// The payload prefix that forgets one source identifier.
 const FORGET: &str = "forget:";
@@ -66,14 +73,35 @@ pub struct Bounds {
     pub status_every: Duration,
 }
 
+/// What is kept of one source identifier.
+#[derive(Clone)]
+struct Kept {
+    /// When it was put.
+    put: Instant,
+    /// The person it names.
+    person: Person,
+    /// The digest of what was stated of the patient whom the identity source confirmed as the
+    /// one who has the number, the last one alone.
+    confirmed: Option<Vec<u8>>,
+}
+
+impl From<Person> for Kept {
+    fn from(person: Person) -> Self {
+        Self {
+            put: Instant::now(),
+            person,
+            confirmed: None,
+        }
+    }
+}
+
 /// The entries and the subscription's gate, which the `LISTEN` session's
 /// notifications reach.
 struct Shared {
-    /// Each source identifier's digest to the instant it was put and the
-    /// person it names.
-    entries: Bounded<Vec<u8>, (Instant, Person)>,
+    /// Each source identifier's digest to what is kept of it.
+    entries: Bounded<Vec<u8>, Kept>,
     /// As `entries`, those of the persons into whom another was merged.
-    merged: Bounded<Vec<u8>, (Instant, Person)>,
+    merged: Bounded<Vec<u8>, Kept>,
     /// Until when the last `active` announcement holds; `None` while the
     /// subscription is not active or no announcement came.
     active_until: Mutex<Option<Instant>>,
@@ -206,6 +234,9 @@ pub struct PseudonymCache {
     listened: Arc<Listened>,
     /// The key a source identifier is digested under.
     lookup: LookupKey,
+    /// The key what is stated of a patient is digested under, drawn at the start; without one
+    /// nobody is remembered as confirmed.
+    stated: Option<LookupKey>,
     /// The longest one pseudonym is kept.
     max_age: Duration,
 }
@@ -240,6 +271,9 @@ impl PseudonymCache {
             shared,
             listened,
             lookup,
+            // NOTE: no specification governs this: our own design; without a key the identity
+            // source is asked about each message, as without a cache.
+            stated: LookupKey::drawn().ok(),
             max_age: bounds.max_age,
         }
     }
@@ -272,17 +306,23 @@ impl PseudonymCache {
     /// and the entry is younger than `max_age`.
     #[must_use]
     pub fn get(&self, source: &SourceIdentifier) -> Option<Person> {
+        self.kept(source).map(|kept| kept.person)
+    }
+
+    /// Returns what is kept of `source`, while the cache serves and the
+    /// entry is younger than `max_age`.
+    fn kept(&self, source: &SourceIdentifier) -> Option<Kept> {
         if !self.serving() {
             return None;
         }
         let key = self.key(source);
-        let (put, person) = self
+        let kept = self
             .shared
             .entries
             .get(&key)
             .or_else(|| self.shared.merged.get(&key))?;
-        if put.elapsed() < self.max_age {
-            return Some(person);
+        if kept.put.elapsed() < self.max_age {
+            return Some(kept);
         }
         self.shared.entries.remove(&key);
         self.shared.merged.remove(&key);
@@ -305,10 +345,37 @@ impl PseudonymCache {
             } else {
                 &self.shared.merged
             };
-            entries.put_if(self.key(source), (Instant::now(), person.clone()), || {
+            entries.put_if(self.key(source), Kept::from(person.clone()), || {
                 self.changes() == changes
             });
         }
+    }
+
+    /// Whether the identity source confirmed that the patient of whom `stated` is said has the
+    /// number `source`, while its pseudonym is kept.
+    pub(super) fn is_confirmed(&self, source: &SourceIdentifier, stated: &str) -> bool {
+        let confirmed = self.kept(source).and_then(|kept| kept.confirmed);
+        confirmed.is_some() && confirmed == self.digest_of(stated)
+    }
+
+    /// Notes that the patient of whom `stated` is said has the number `source`, when its
+    /// pseudonym is kept and nothing changed since `changes` was read. Of a person into whom
+    /// another was merged nothing is noted.
+    pub(super) fn confirm(&self, changes: u64, source: &SourceIdentifier, stated: &str) {
+        if !self.serving() {
+            return;
+        }
+        let confirmed = self.digest_of(stated);
+        self.shared.entries.amend(&self.key(source), |kept| {
+            if self.changes() == changes {
+                kept.confirmed = confirmed;
+            }
+        });
+    }
+
+    /// Returns the digest of what is `stated` of a patient.
+    fn digest_of(&self, stated: &str) -> Option<Vec<u8>> {
+        Some(self.stated.as_ref()?.digest(STATED, stated))
     }
 
     /// Forgets the identifiers each `(system, value)` names, and every person
@@ -368,7 +435,7 @@ impl PseudonymCache {
 mod tests {
     use std::time::Duration;
 
-    use super::{ACTIVE, Bounds, PseudonymCache, Shared};
+    use super::{ACTIVE, Bounds, Kept, PseudonymCache, Shared};
     use crate::identity::person::Person;
     use crate::store::listen::Subscriber as _;
     use crate::store::seal::{LookupKey, SealingKey};
@@ -416,10 +483,8 @@ mod tests {
         let two = cache.digest("urn:oid:2.999.1", "b");
         shared(&cache)
             .entries
-            .put(one.clone(), (std::time::Instant::now(), person.clone()));
-        shared(&cache)
-            .entries
-            .put(two.clone(), (std::time::Instant::now(), person));
+            .put(one.clone(), Kept::from(person.clone()));
+        shared(&cache).entries.put(two.clone(), Kept::from(person));
         let payload = format!(
             "forget:{}",
             base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, &one)
@@ -437,13 +502,12 @@ mod tests {
         let pseudonym =
             |id: &str| crate::identity::PersonId::new("urn:oid:2.999.9", id).expect("a pseudonym");
         let (alone, survivor) = (vec![1], vec![2]);
-        let now = std::time::Instant::now();
         shared(&cache)
             .entries
-            .put(alone.clone(), (now, Person::from(pseudonym("p-1"))));
+            .put(alone.clone(), Kept::from(Person::from(pseudonym("p-1"))));
         shared(&cache).merged.put(
             survivor.clone(),
-            (now, Person::new(pseudonym("p-2"), [pseudonym("p-3")])),
+            Kept::from(Person::new(pseudonym("p-2"), [pseudonym("p-3")])),
         );
         shared(&cache).notified("merged").await;
         assert!(shared(&cache).merged.get(&survivor).is_none());
@@ -460,7 +524,7 @@ mod tests {
         let put = || {
             shared(&cache)
                 .entries
-                .put(one.clone(), (std::time::Instant::now(), person.clone()));
+                .put(one.clone(), Kept::from(person.clone()));
         };
         shared(&cache).announced(ACTIVE);
         put();

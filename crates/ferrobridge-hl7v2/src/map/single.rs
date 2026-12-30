@@ -45,6 +45,28 @@ pub enum SegmentError {
     Map(#[from] MapError),
 }
 
+/// Maps the placed segment at `index` of `parsed` to one `resource_type`, but for its table values.
+///
+/// It does what [`segment`] does and asks for no table value, each of which is an outcome: what
+/// identifies the resource is known before the terminology server answers.
+///
+/// # Errors
+///
+/// Returns the errors of [`segment`], but for a refused translation.
+pub async fn identified(
+    parsed: &Parsed,
+    index: usize,
+    resource_type: &str,
+    corpus: &Maps,
+    registry: Option<&Terminology>,
+) -> Result<Segmented, SegmentError> {
+    let mut run = run::Run::new(corpus, parsed);
+    let root = run.single(index, resource_type)?;
+    let translations = run.translate(None).await?;
+    run.register(registry).await?;
+    Ok(built(run, (&root, translations)))
+}
+
 /// One resource a single-segment map built.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Built {
@@ -121,6 +143,11 @@ pub async fn segment(
     let root = run.single(index, resource_type)?;
     let translations = run.translate(translator).await?;
     run.register(translator).await?;
+    Ok(built(run, (&root, translations)))
+}
+
+/// Returns what `run` built, the resource of the full url `root` first.
+fn built(run: run::Run<'_>, (root, translations): (&str, usize)) -> Segmented {
     let (entries, outcomes) = run.resources();
     let mut resource = None;
     let mut created = Vec::new();
@@ -136,10 +163,10 @@ pub async fn segment(
             created.push(built);
         }
     }
-    Ok(Segmented {
+    Segmented {
         resource,
         created,
         outcomes,
         translations,
-    })
+    }
 }

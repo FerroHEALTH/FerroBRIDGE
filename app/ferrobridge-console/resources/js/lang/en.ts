@@ -73,6 +73,7 @@ export const en = {
         'test-sent': 'The test message went out.',
         'test-nowhere': 'No destination is saved yet, so no test message went out.',
         'test-failed': 'A destination did not take the test message. The audit trail records the test.',
+        'same-patient-resend': 'Recorded as one patient. Now have the message sent again.',
     } as Record<string, string>,
     countedNotices: {
         'failures-retried': (count: number) => ({
@@ -81,15 +82,28 @@ export const en = {
         }),
         'failures-retried-some': (count: number) => ({
             title: `Retry asked for ${count} of the selected failures`,
-            description: 'The others are closed, or only their sender can send them again.',
+            description:
+                'The others are closed, only their sender can send them again, or a merge of two patients waits in them. Decide about a merge on its own page.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? 'Dismissed 1 failure' : `Dismissed ${count} failures`,
+        }),
+        'failures-dismissed-merge': (count: number) => ({
+            title: count === 0 ? 'The message is dropped, the merge stays' : `Dismissed ${count}, and a merge stays`,
+            description: 'A merge waited behind a dropped message. It is still open, for a decision of its own.',
         }),
         'failures-dismissed-some': (count: number) => ({
             title: `Dismissed ${count} of the selected failures`,
             description:
                 'The others were closed already, or their report still says that a result is in dispute: their history says why.',
+        }),
+        'failures-same-patient': (count: number) => ({
+            title: count === 1 ? 'Recorded as one patient' : `Recorded as one patient, ${count} times`,
+            description: 'The bridge registers the patient again.',
+        }),
+        'failures-same-patient-some': (count: number) => ({
+            title: `Recorded as one patient for ${count} of the selected failures`,
+            description: 'The others are closed, or are open for another reason.',
         }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? 'Assigned 1 failure' : `Assigned ${count} failures`,
@@ -292,6 +306,54 @@ export const en = {
             'Records the bridge could not map or deliver, from every lane. Ids and reasons only; content stays in the CDR.',
         tabsLabel: 'Failures by state',
         tabs: { open: 'Open', resolved: 'Resolved', dismissed: 'Dismissed' },
+        patients: {
+            tab: 'Patients',
+            title: 'Patients to look at',
+            description:
+                'Patients the bridge registered, of whom the patient index or the bridge says that something changed. Nothing failed.',
+            caption: (count: string) => `${count} patients, the newest first`,
+            patient: 'Patient',
+            why: 'Why',
+            source: 'Source',
+            seenAt: 'Seen',
+            kinds: {
+                'given-name': 'Another given name',
+                'birth-date': 'Another birth date',
+                patient: 'The index warned about the patient',
+                number: 'Not found by a number',
+                link: 'A link is not kept',
+            },
+            meaning: {
+                another: {
+                    title: 'The number can be of another person',
+                    todo: 'Often it is normal: a newborn is named, or a birth date is corrected. It can also mean that a number was mistyped or given to somebody else. Compare the patient at the source with the patient index. When they are two persons, correct the number at the source, and then the first patient in the index. Look in the EHR for what belongs to the other.',
+                },
+                'given-name': {
+                    title: 'The source sent another given name than the index had',
+                    todo: 'A newborn who is named is normal. When it is another person, correct the number at the source, and then the first patient in the index. Look in the EHR for what belongs to the other.',
+                },
+                'birth-date': {
+                    title: 'The source sent another birth date than the index had',
+                    todo: 'A corrected birth date is normal. When it is another person, correct the number at the source, and then the first patient in the index. Look in the EHR for what belongs to the other.',
+                },
+                patient: {
+                    title: 'The index took the patient and warned about the whole of them',
+                    todo: 'The index says that a given name or a birth year changed or was left out, that it no longer holds a number, or that another patient had the number of the source before. Open the patient in the index and compare them with the source.',
+                },
+                number: {
+                    title: 'The index does not find these patients by one of the numbers the source sent',
+                    todo: 'The patient is found by the number of the source itself. When this is so for most patients of a source, the index does not know the system of the other number: add it there as a domain, or leave the number out at the source.',
+                },
+                link: {
+                    title: 'The index does not keep a link the source sent',
+                    todo: 'A link says that two records are of one patient. When they are, join the two patients in the index.',
+                },
+            },
+            ofSource: (source: string, count: string) => `${source}: ${count}`,
+            none: 'No patient to look at.',
+            off: 'No inbound intake',
+            offLine: 'This bridge takes no patients from a source: [inbound] is not on.',
+        },
         caption: (count: string) => `${count} failures`,
         failure: 'Failure',
         lane: 'Lane',
@@ -365,6 +427,11 @@ export const en = {
             line: 'The bridge asks the patient index again, commits the composition in the record of the person it belongs to, and then deletes it in this one. The CDR keeps the reason in both.',
             confirm: 'Move',
         },
+        samePatient: {
+            title: () => 'Are both one patient?',
+            line: 'The given name and the birth date both differ from the patient index. Say this only when you checked who has the number: what is sent goes into the record of that patient. For a registration, the patient index then shows this name and birth date instead of the ones it has.',
+            confirm: 'One patient',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? 'Assign 1 failure' : `Assign ${count} failures`),
             line: 'Who looks into the selected failures.',
@@ -380,6 +447,40 @@ export const en = {
             told: (failure: string) => `${failure} · The source told the removal of this patient.`,
             fix: 'Dismiss it when the removal is right. Retry it to read the source again, once you know that the number is still of the same person.',
             step: 'Asked',
+        },
+        behind: {
+            title: (messages: number, merges: number) => {
+                const waiting = messages === 1 ? '1 later message waits' : `${messages} later messages wait`;
+                const among = merges === 1 ? '1 of them is a merge' : `${merges} of them are merges`;
+                return merges === 0 ? waiting : messages === 1 ? '1 merge waits' : `${waiting}, ${among}`;
+            },
+            merge: 'They are about the same patient number. Dismissing drops this message alone. A merge then stays here, for a decision of its own. Retry and One patient also apply the merge, which puts two patients together.',
+            updates: 'They are about the same patient number, and go on once this is retried or dismissed.',
+        },
+        merge: {
+            title: 'A merge of two patients waits',
+            from: 'Number that ends',
+            into: 'Goes on under',
+            held: {
+                'merge-awaits-registration':
+                    'One of the two patients was not registered in time. Look whether both are registered.',
+                'merge-older-than-applied':
+                    'The merge is older than what was applied about the number that ends, which can be of somebody else by now.',
+                'merge-behind-discarded': 'A message about one of the two numbers was dismissed before it.',
+                'merge-number-in-question':
+                    'One of the two numbers has an entry of its own here, so it is not certain whose it is. A correct message about that number starts this merge by itself. If none comes, dismiss that entry first and then retry this one. Before that a retry changes nothing.',
+                'merge-into-another-person':
+                    'The patient index has another person under the number it goes into. Correct the number at the source, or the person in the patient index, before you retry.',
+                parked: 'This merge of two patients was not applied.',
+            } as Record<string, string>,
+            fix: 'Look in the source system whether both numbers are of one patient. Retry puts the two patients together. Dismiss leaves them apart.',
+        },
+        another: {
+            same: 'One patient',
+            message:
+                'Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index. One patient: correct the patient index first, and only when that is not possible now, say so here. Then have the message sent again.',
+            registration:
+                'Look whose number it is. One patient: say so here, and the bridge registers this name and birth date. Two persons: give the second one a number of their own at the source, and dismiss this. Never write them over the first one in the patient index.',
         },
         tries: (count: number) => (count === 1 ? '1 try' : `${count} tries`),
         assignedTo: (name: string) => `Assigned to ${name}`,
@@ -461,6 +562,7 @@ export const en = {
             'not-seen': 'Not read',
             'names-an-allergen': 'It names an allergen',
             'says-there-is-none': 'It says there is no allergy',
+            'same-patient': 'Both are one patient',
         },
         unassigned: 'Assignment taken away',
         by: (at: string, who: string) => `${at} by ${who}`,
@@ -494,6 +596,7 @@ export const en = {
             'hl7v2-listener': 'HL7 v2 senders',
             terminology: 'Terminology server',
             'identity-store': 'Identity store',
+            'patient-index': 'Patient index',
             'omop-database': 'OMOP database',
             'state-store': 'State store',
         },
@@ -503,6 +606,8 @@ export const en = {
             'hl7v2-listener': 'Takes HL7 v2 messages from their senders over MLLP.',
             terminology: 'Looks up codes and unit concepts for the FHIR facade and the OMOP ETL.',
             'identity-store': 'Maps the facade’s patients to the CDR’s EHRs.',
+            'patient-index':
+                'Says who a patient is. This one does not say who has a number, so no patient is compared.',
             'omop-database': 'The OMOP CDM database the ETL writes.',
             'state-store': 'Keeps the bridge’s own state: the failures queue, the runs and the identity map.',
         },
@@ -950,6 +1055,7 @@ export const en = {
             'failures-dismiss': 'Dismiss',
             'failures-note': 'Add note',
             'failures-retry': 'Retry',
+            'failures-same-patient': 'One patient',
             import: 'Import',
             'notifications-test': 'Test notifications',
             reconcile: 'Reconcile',
@@ -1257,6 +1363,7 @@ export const en = {
         terminology: 'Terminology server',
         state: 'State store',
         'identity-store': 'Identity store',
+        'patient-index': 'Patient index',
     } as Record<string, string>,
     states: { up: 'Up', degraded: 'Degraded', down: 'Down' },
     shortcuts: {

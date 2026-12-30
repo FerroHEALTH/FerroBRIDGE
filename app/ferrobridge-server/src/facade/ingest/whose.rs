@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use fhir_types::codec::Value;
 use http::StatusCode;
+use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use secrecy::ExposeSecret as _;
@@ -22,11 +23,17 @@ use secrecy::ExposeSecret as _;
 use super::refusal::{ehr_refusal, store_refusal, stored_identifier};
 use super::{Cause, Ingest, Mapped, Refused};
 use crate::cdr::ids::EhrId;
+use crate::facade::Settings;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
 use crate::identity::ehr;
 use crate::identity::person::Person;
-use crate::identity::subject::Subject;
+use crate::identity::subject::{PATIENT, Subject};
+use crate::identity_source::demographics::DemographicsError;
+use crate::identity_source::holder::{Compared, Found, Held, Stated};
+
+/// Why nothing is stored for a patient who is not the one that has the number.
+const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this again";
 
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +88,110 @@ fn in_two_records() -> Refused {
     .with_cause(Cause::TwoRecords)
 }
 
+/// Returns the refusal of what is sent for another person than the one who has the number.
+pub(crate) fn another_person() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(ANOTHER_PERSON),
+    )
+    .with_cause(Cause::AnotherPerson)
+}
+
+/// What the identity source said of a number before the patient of it was read whole.
+pub(crate) struct Ahead {
+    /// The number.
+    number: SourceIdentifier,
+    /// Who has it.
+    held: Result<Held, DemographicsError>,
+}
+
+/// Asks the identity source of `settings` on behalf of `on_behalf` who has the number of
+/// `patient`, a FHIR `Patient` whose table values may be missing, `None` when nothing is to be
+/// asked yet.
+pub(crate) async fn asked_ahead(
+    settings: &Settings,
+    patient: &Value,
+    on_behalf: &OnBehalfOf,
+) -> Option<Ahead> {
+    let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
+        return None;
+    };
+    let identity = settings.subject.identity();
+    let stated = Stated::of(patient);
+    if !stated.tells() || identity.is_confirmed(&number, &stated) {
+        return None;
+    }
+    // The pseudonym is a read that a write needs next, so both questions are asked at once.
+    let (held, ()) = tokio::join!(
+        identity.held(&number, on_behalf),
+        identity.look_ahead(&number, on_behalf),
+    );
+    Some(Ahead { number, held })
+}
+
+/// Compares `patient`, a FHIR `Patient`, with the one who has their number at the identity
+/// source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number
+/// when that answer still stands. One without a number is compared with nobody.
+///
+/// # Errors
+///
+/// Returns a `422` with [`Cause::DomainUnknown`] for a number of a domain the identity source does
+/// not know, a `503` when it may answer later, and a `502` when it refuses the question.
+pub(crate) async fn compared(
+    settings: &Settings,
+    (patient, ahead): (&Value, Option<Ahead>),
+    on_behalf: &OnBehalfOf,
+) -> Result<Found, Refused> {
+    let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
+        return Ok(Compared::Same.into());
+    };
+    let identity = settings.subject.identity();
+    let stated = Stated::of(patient);
+    if identity.is_confirmed(&number, &stated) {
+        return Ok(Compared::Same.into());
+    }
+    let is_of = |ahead: &Ahead| {
+        ahead.number.system() == number.system()
+            && ahead.number.value().expose_secret() == number.value().expose_secret()
+            && !matches!(&ahead.held, Ok(held) if !identity.stands(held))
+    };
+    let compared = if let Some(ahead) = ahead.filter(is_of) {
+        match ahead.held {
+            Ok(held) => Ok(identity.judged((&number, &stated), held).await),
+            Err(error) => Err(error),
+        }
+    } else {
+        let (compared, ()) = tokio::join!(
+            identity.holder_compared(&number, &stated, on_behalf),
+            identity.look_ahead(&number, on_behalf),
+        );
+        compared
+    };
+    compared.map_err(|error| {
+        if let DemographicsError::DomainUnknown(unknown) = &error {
+            return refused(unknown);
+        }
+        let (status, kind) = if error.transient() {
+            (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
+        } else {
+            (StatusCode::BAD_GATEWAY, IssueType::Exception)
+        };
+        let text = ferrohealth_server::run::chain(&error);
+        Refused::new(status, Issue::error(kind).diagnosing(text))
+    })
+}
+
+/// Returns each `Patient` among `resources` and contained in one of them.
+pub(crate) fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
+    let with_contained = resources.flat_map(|resource| {
+        let contained = resource.get("contained").and_then(Value::as_array);
+        std::iter::once(resource).chain(contained.unwrap_or_default())
+    });
+    with_contained
+        .filter(|one| one.get("resourceType").and_then(Value::as_str) == Some(PATIENT))
+        .collect()
+}
+
 impl Ingest<'_> {
     /// Returns the person `subject` is, its pseudonym asked of the identity
     /// source, with the number it was asked with.
@@ -104,6 +215,22 @@ impl Ingest<'_> {
     /// was asked with.
     async fn named(&self, patient: &Value) -> Result<Named, Refused> {
         self.person_of(self.subject_of(patient)?).await
+    }
+
+    /// Refuses a write that names `patients` when one of them is another person than the one who
+    /// has their number at the identity source.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` with [`Cause::AnotherPerson`], and the refusals of [`compared`].
+    pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
+        for patient in patients {
+            let found = compared(self.settings, (patient, None), &self.on_behalf).await?;
+            if found.compared == Compared::Another {
+                return Err(another_person());
+            }
+        }
+        Ok(())
     }
 
     /// Returns the EHRs `person` has, that of the current pseudonym first and

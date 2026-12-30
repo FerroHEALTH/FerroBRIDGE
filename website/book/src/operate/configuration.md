@@ -653,6 +653,10 @@ live in its document, within these. A source's recovery calls speak TLS 1.3
 alone; `min_version = "1.2"` lowers the floor for a source that cannot speak
 TLS 1.3.
 
+`lease` has to be longer than `endpoint.timeout` of [`[identity_source]`](#identity_source) (1 minute and
+10 seconds unless you set them), and the bridge refuses to start otherwise. A worker renews its lease just before it
+sends a patient to the index, so a call that ends within the lease is over before another replica can take the item.
+
 ```toml
 [inbound]
 enabled = true
@@ -920,14 +924,19 @@ source_domains = ["http://fhir.nl/fhir/NamingSystem/bsn", "https://example.org/f
 pdqm = true
 ```
 
-`pdqm` says that the identity source is a Patient Demographics Supplier under the same
-base too (PDQm 3.2.0 ITI-78), as FerroPIX is. A read of a `Patient` then asks it whether
+The identity source has to be a Patient Demographics Supplier under the same base too
+(PDQm 3.2.0 ITI-78), as FerroPIX is: the bridge asks it who has a number before it stores
+anything ([A number of another person](hl7v2-face.md#a-number-of-another-person)). Give the
+bridge's client the right to search patients. `ferrobridge check` says whether it has it, and the log names a missing right at the start.
+An index that does not offer the question needs `offers_patient_search = false`, and
+[its patients are not protected](hl7v2-face.md#a-patient-index-without-iti-78). It cannot stand beside `pdqm = true`, which asks the same question.
+
+`pdqm` is about reads. When it is on, a read of a `Patient` then asks it whether
 that patient was merged into another one, and the answer has `active` false and names
 the survivor in `Patient.link` with `replaced-by`: by its address when the bridge knows
 one, and by its identifier. FHIR R4 says that such a resource "must no longer be used".
 An identity source that does not answer refuses the read with `502`. Off, the default,
-nothing is asked and a read says nothing of a merge: PIXm does not oblige a Manager to
-be a Supplier. A read of the survivor does not name the merged patients, because the
+a read asks nothing and says nothing of a merge. A read of the survivor does not name the merged patients, because the
 identity source does not say them.
 
 #### After a merge

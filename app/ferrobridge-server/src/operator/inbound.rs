@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! `/operator/sources/{id}/parked`, `…/settle`, `…/replay`, `…/reconcile`
-//! and `…/redeliver`: the parked inbound work of one source, settled by an
-//! operator, work run again, and the source's recovery run on demand.
+//! The registered patients an operator looks at, and the parked inbound work of one source.
+//!
+//! `/operator/patients-to-look-at` lists the first. `/operator/sources/{id}/parked`, `…/settle`,
+//! `…/replay`, `…/reconcile` and `…/redeliver` are the parked work, settled by an operator, work
+//! run again, and the source's recovery run on demand.
 //!
 //! A settlement records the subject of the operator's token and the reason
 //! given, and every write logs one line under [`guard::AUDIT_TARGET`]. No
@@ -12,12 +14,14 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::{FromRequestParts, Path, State};
+use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use ferrobridge_operator_api::inbound::{ParkedItem, ParkedItems, Replay, Replayed, Settle};
+use ferrobridge_operator_api::inbound::{
+    NoticeKind, ParkedItem, ParkedItems, Replay, Replayed, Settle,
+};
 use ferrohealth_smart::resource::Access;
 use uuid::Uuid;
 
@@ -27,6 +31,7 @@ use super::refused::Refused;
 use super::save::subject_of;
 use crate::inbound::intake::Intake;
 use crate::inbound::recover::Recoverer;
+use crate::inbound::settle::Settled;
 use crate::inbound::store::{self, WorkKey};
 use crate::problem::Kind;
 use crate::retry::Decision;
@@ -38,6 +43,7 @@ type Held = State<Option<Arc<Intake>>>;
 /// The routes, behind the operator guard of `smart`.
 pub fn routes(intake: Option<Arc<Intake>>, smart: &crate::smart::Smart) -> Router {
     Router::new()
+        .route("/operator/patients-to-look-at", get(to_look_at))
         .route("/operator/sources/{id}/parked", get(parked))
         .route("/operator/sources/{id}/settle", post(settle))
         .route("/operator/sources/{id}/replay", post(replay))
@@ -188,6 +194,32 @@ async fn redeliver(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// The query of `GET /operator/patients-to-look-at`.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Asked {
+    /// The kind to list; every kind that can mean another person when absent.
+    kind: Option<NoticeKind>,
+}
+
+/// `GET /operator/patients-to-look-at`: how many registered patients there are to look at, by
+/// source and kind, and the newest ones.
+async fn to_look_at(
+    Lane(intake): Lane<Intake>,
+    Query(asked): Query<Asked>,
+) -> Result<Response, Refused> {
+    let kinds: Vec<NoticeKind> = match asked.kind {
+        Some(kind) => vec![kind],
+        None => NoticeKind::ALL
+            .into_iter()
+            .filter(|kind| kind.can_be_another_person())
+            .collect(),
+    };
+    let listed = intake.store().to_look_at(&kinds).await;
+    let listed = listed.map_err(unavailable("the patients to look at could not be read"))?;
+    Ok(axum::Json(listed).into_response())
+}
+
 /// `GET /operator/sources/{id}/parked`.
 async fn parked(Lane(intake): Lane<Intake>, Path(id): Path<String>) -> Result<Response, Refused> {
     let source = source(&intake, &id).await?;
@@ -241,13 +273,13 @@ async fn settle(
                 .settle(&key, decided)
                 .await
                 .map_err(unavailable("a parked inbound item could not be settled"))?;
-            if settled {
-                Ok(())
-            } else {
+            if settled == Settled::NotWaiting {
                 Err(Refused::Problem(
                     Kind::NotParked,
                     "no parked item has this entity",
                 ))
+            } else {
+                Ok(())
             }
         },
     )

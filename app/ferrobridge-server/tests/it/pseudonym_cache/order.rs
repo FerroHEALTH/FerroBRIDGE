@@ -62,11 +62,11 @@ impl wiremock::Respond for Index {
 }
 
 /// One replica: what it asks through, and its cache.
-struct Replica {
+pub(super) struct Replica {
     /// The identity source, answering through the cache.
-    identity: IdentitySource,
+    pub(super) identity: IdentitySource,
     /// The cache.
-    running: Running,
+    pub(super) running: Running,
 }
 
 impl Replica {
@@ -207,7 +207,7 @@ fn merge() -> Value {
 
 /// Two replicas over `store`, each serving from its cache, as once the
 /// subscription's holder announced that the index sends the feed.
-async fn replicas(
+pub(super) async fn replicas(
     identity: &IdentitySource,
     store: &Store,
 ) -> Result<Vec<Replica>, Box<dyn Error>> {

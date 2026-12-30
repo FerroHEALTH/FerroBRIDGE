@@ -77,6 +77,7 @@ export const nl: ConsoleMessages = {
         'test-sent': 'Het testbericht is verstuurd.',
         'test-nowhere': 'Er is nog geen bestemming opgeslagen, dus er ging geen testbericht uit.',
         'test-failed': 'Een bestemming nam het testbericht niet aan. Het audit trail legt de test vast.',
+        'same-patient-resend': 'Vastgelegd als één patiënt. Laat het bericht nu opnieuw versturen.',
     },
     countedNotices: {
         'failures-retried': (count: number) => ({
@@ -85,15 +86,32 @@ export const nl: ConsoleMessages = {
         }),
         'failures-retried-some': (count: number) => ({
             title: `Nieuwe poging gevraagd voor ${count} van de geselecteerde fouten`,
-            description: 'De andere zijn gesloten, of alleen hun afzender kan ze opnieuw sturen.',
+            description:
+                'De andere zijn gesloten, alleen hun afzender kan ze opnieuw sturen, of er wacht een samenvoeging van twee patiënten in. Beslis over een samenvoeging op haar eigen pagina.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? '1 fout afgewezen' : `${count} fouten afgewezen`,
+        }),
+        'failures-dismissed-merge': (count: number) => ({
+            title:
+                count === 0
+                    ? 'Het bericht vervalt, de samenvoeging blijft'
+                    : `${count} afgewezen, en een samenvoeging blijft`,
+            description:
+                'Achter een vervallen bericht wachtte een samenvoeging. Die staat nog open, voor een eigen besluit.',
         }),
         'failures-dismissed-some': (count: number) => ({
             title: `${count} van de geselecteerde fouten afgewezen`,
             description:
                 'De andere waren al gesloten, of hun verslag zegt nog dat een uitslag ter discussie staat: hun geschiedenis zegt waarom.',
+        }),
+        'failures-same-patient': (count: number) => ({
+            title: count === 1 ? 'Vastgelegd als één patiënt' : `Vastgelegd als één patiënt, ${count} keer`,
+            description: 'De bridge registreert de patiënt opnieuw.',
+        }),
+        'failures-same-patient-some': (count: number) => ({
+            title: `Vastgelegd als één patiënt voor ${count} van de geselecteerde fouten`,
+            description: 'De andere zijn gesloten, of staan open om een andere reden.',
         }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? '1 fout toegewezen' : `${count} fouten toegewezen`,
@@ -294,6 +312,54 @@ export const nl: ConsoleMessages = {
             'Records die de bridge niet kon mappen of afleveren, uit elke lane. Alleen ids en redenen; de inhoud blijft in het CDR.',
         tabsLabel: 'Fouten per toestand',
         tabs: { open: 'Open', resolved: 'Opgelost', dismissed: 'Afgewezen' },
+        patients: {
+            tab: 'Patiënten',
+            title: 'Patiënten om na te kijken',
+            description:
+                'Patiënten die de bridge registreerde en van wie de patiëntindex of de bridge zegt dat er iets veranderde. Er is niets mislukt.',
+            caption: (count: string) => `${count} patiënten, de nieuwste eerst`,
+            patient: 'Patiënt',
+            why: 'Waarom',
+            source: 'Bron',
+            seenAt: 'Gezien',
+            kinds: {
+                'given-name': 'Andere voornaam',
+                'birth-date': 'Andere geboortedatum',
+                patient: 'De index waarschuwde over de patiënt',
+                number: 'Niet te vinden met een nummer',
+                link: 'Een koppeling is niet bewaard',
+            },
+            meaning: {
+                another: {
+                    title: 'Het nummer kan van iemand anders zijn',
+                    todo: 'Vaak is het gewoon: een pasgeborene krijgt een naam, of een geboortedatum is verbeterd. Het kan ook betekenen dat een nummer verkeerd is ingetypt of aan iemand anders is gegeven. Vergelijk de patiënt bij de bron met de patiëntindex. Zijn het twee personen, verbeter dan het nummer bij de bron en daarna de eerste patiënt in de index. Zoek in het dossier wat van de ander is.',
+                },
+                'given-name': {
+                    title: 'De bron stuurde een andere voornaam dan de index had',
+                    todo: 'Een pasgeborene die een naam krijgt is gewoon. Is het iemand anders, verbeter dan het nummer bij de bron en daarna de eerste patiënt in de index. Zoek in het dossier wat van de ander is.',
+                },
+                'birth-date': {
+                    title: 'De bron stuurde een andere geboortedatum dan de index had',
+                    todo: 'Een verbeterde geboortedatum is gewoon. Is het iemand anders, verbeter dan het nummer bij de bron en daarna de eerste patiënt in de index. Zoek in het dossier wat van de ander is.',
+                },
+                patient: {
+                    title: 'De index nam de patiënt aan en waarschuwde over de patiënt als geheel',
+                    todo: 'De index zegt dat een voornaam of een geboortejaar veranderde of ontbrak, dat hij een nummer niet meer heeft, of dat een andere patiënt het nummer van de bron eerder had. Open de patiënt in de index en vergelijk met de bron.',
+                },
+                number: {
+                    title: 'De index vindt deze patiënten niet met een van de nummers die de bron stuurde',
+                    todo: 'De patiënt is te vinden met het nummer van de bron zelf. Geldt dit voor de meeste patiënten van een bron, dan kent de index het systeem van het andere nummer niet: voeg het daar toe als domein, of laat het nummer weg bij de bron.',
+                },
+                link: {
+                    title: 'De index bewaart een koppeling die de bron stuurde niet',
+                    todo: 'Een koppeling zegt dat twee records van één patiënt zijn. Klopt dat, voeg dan de twee patiënten samen in de index.',
+                },
+            },
+            ofSource: (source: string, count: string) => `${source}: ${count}`,
+            none: 'Geen patiënt om na te kijken.',
+            off: 'Geen inkomende patiënten',
+            offLine: 'Deze bridge neemt geen patiënten van een bron aan: [inbound] staat niet aan.',
+        },
         caption: (count: string) => `${count} fouten`,
         failure: 'Fout',
         lane: 'Lane',
@@ -368,6 +434,11 @@ export const nl: ConsoleMessages = {
             line: 'De bridge vraagt de patiëntindex opnieuw, legt de compositie vast in het dossier van de persoon bij wie ze hoort en verwijdert haar daarna in dit dossier. Het CDR bewaart de reden in beide.',
             confirm: 'Verplaatsen',
         },
+        samePatient: {
+            title: () => 'Zijn beiden één patiënt?',
+            line: 'De voornaam en de geboortedatum verschillen allebei van de patiëntenindex. Zeg dit alleen als je hebt nagekeken van wie het nummer is: wat wordt verstuurd komt in het dossier van die patiënt. Bij een registratie toont de patiëntenindex daarna deze naam en geboortedatum in plaats van wat er nu staat.',
+            confirm: 'Eén patiënt',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? '1 fout toewijzen' : `${count} fouten toewijzen`),
             line: 'Wie de geselecteerde fouten uitzoekt.',
@@ -383,6 +454,40 @@ export const nl: ConsoleMessages = {
             told: (failure: string) => `${failure} · De bron meldde de verwijdering van deze patiënt.`,
             fix: 'Wijs het af als de verwijdering klopt. Probeer opnieuw om de bron weer te lezen, zodra je weet dat het nummer nog van dezelfde persoon is.',
             step: 'Gevraagd',
+        },
+        behind: {
+            title: (messages: number, merges: number) => {
+                const waiting = messages === 1 ? '1 later bericht wacht' : `${messages} latere berichten wachten`;
+                const among = merges === 1 ? '1 daarvan is een samenvoeging' : `${merges} daarvan zijn samenvoegingen`;
+                return merges === 0 ? waiting : messages === 1 ? '1 samenvoeging wacht' : `${waiting}, ${among}`;
+            },
+            merge: 'Ze gaan over hetzelfde patiëntnummer. Afwijzen laat alleen dit bericht vallen. Een samenvoeging blijft dan hier staan, voor een eigen besluit. Opnieuw proberen en Eén patiënt passen ook de samenvoeging toe, en die voegt twee patiënten samen.',
+            updates: 'Ze gaan over hetzelfde patiëntnummer, en gaan door zodra dit opnieuw is geprobeerd of afgewezen.',
+        },
+        merge: {
+            title: 'Een samenvoeging van twee patiënten wacht',
+            from: 'Nummer dat vervalt',
+            into: 'Gaat verder onder',
+            held: {
+                'merge-awaits-registration':
+                    'Een van de twee patiënten is niet op tijd geregistreerd. Kijk of beiden geregistreerd zijn.',
+                'merge-older-than-applied':
+                    'De samenvoeging is ouder dan wat is toegepast op het nummer dat vervalt, dat nu van iemand anders kan zijn.',
+                'merge-behind-discarded': 'Een eerder bericht over een van de twee nummers is afgewezen.',
+                'merge-number-in-question':
+                    'Een van de twee nummers staat hier zelf nog open, dus het is niet zeker van wie het is. Een juist bericht over dat nummer start deze samenvoeging vanzelf. Komt dat niet, wijs dat andere dan eerst af en probeer deze daarna opnieuw. Eerder opnieuw proberen verandert niets.',
+                'merge-into-another-person':
+                    'De patiëntenindex heeft een andere persoon onder het nummer waar deze in opgaat. Verbeter het nummer bij de bron, of de persoon in de patiëntenindex, voordat je opnieuw probeert.',
+                parked: 'Deze samenvoeging van twee patiënten is niet toegepast.',
+            },
+            fix: 'Kijk in het bronsysteem of beide nummers van één patiënt zijn. Opnieuw proberen voegt de twee patiënten samen. Afwijzen houdt ze apart.',
+        },
+        another: {
+            same: 'Eén patiënt',
+            message:
+                'Kijk van wie het nummer is. Twee personen: geef de tweede een eigen nummer, en schrijf die nooit over de eerste heen in de patiëntenindex. Eén patiënt: verbeter eerst de patiëntenindex, en zeg het alleen hier als dat nu niet kan. Laat het bericht daarna opnieuw versturen.',
+            registration:
+                'Kijk van wie het nummer is. Eén patiënt: zeg dat hier, dan registreert de bridge deze naam en geboortedatum. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit. Schrijf die nooit over de eerste heen in de patiëntenindex.',
         },
         tries: (count: number) => (count === 1 ? '1 poging' : `${count} pogingen`),
         assignedTo: (name: string) => `Toegewezen aan ${name}`,
@@ -464,6 +569,7 @@ export const nl: ConsoleMessages = {
             'not-seen': 'Niet gelezen',
             'names-an-allergen': 'Er staat een allergeen',
             'says-there-is-none': 'Er staat dat er geen allergie is',
+            'same-patient': 'Beiden zijn één patiënt',
         },
         unassigned: 'Toewijzing ingetrokken',
         by: (at: string, who: string) => `${at} door ${who}`,
@@ -497,6 +603,7 @@ export const nl: ConsoleMessages = {
             'hl7v2-listener': 'HL7 v2-afzenders',
             terminology: 'Terminologieserver',
             'identity-store': 'Identiteitsopslag',
+            'patient-index': 'Patiëntenindex',
             'omop-database': 'OMOP-database',
             'state-store': 'Statusopslag',
         },
@@ -506,6 +613,8 @@ export const nl: ConsoleMessages = {
             'hl7v2-listener': 'Neemt HL7 v2-berichten van hun afzenders aan over MLLP.',
             terminology: 'Zoekt codes en eenheden op voor de FHIR-facade en de OMOP-ETL.',
             'identity-store': 'Koppelt de patiënten van de facade aan de EHR’s van de CDR.',
+            'patient-index':
+                'Zegt wie een patiënt is. Deze zegt niet wie een nummer heeft, dus er wordt geen patiënt vergeleken.',
             'omop-database': 'De OMOP CDM-database waarin de ETL schrijft.',
             'state-store':
                 'Bewaart de eigen status van de bridge: de foutenwachtrij, de runs en de identiteitskoppeling.',
@@ -959,6 +1068,7 @@ export const nl: ConsoleMessages = {
             'failures-dismiss': 'Afwijzen',
             'failures-note': 'Notitie toevoegen',
             'failures-retry': 'Opnieuw proberen',
+            'failures-same-patient': 'Eén patiënt',
             import: 'Importeren',
             'notifications-test': 'Meldingen testen',
             reconcile: 'Afstemmen',

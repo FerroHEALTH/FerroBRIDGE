@@ -23,7 +23,7 @@ import {
     type Definition,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
-import { ArrowRightLeftIcon, CircleAlertIcon, FileCode2Icon, RotateCcwIcon } from 'lucide-react';
+import { ArrowRightLeftIcon, CircleAlertIcon, FileCode2Icon, RotateCcwIcon, UserCheckIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -88,8 +88,8 @@ export default function FailuresShow({
     const t = m.failure;
     const f = m.failures;
     const format = useFormat();
-    const [open, setOpen] = useState<'retry' | 'move' | 'assign' | 'dismiss' | null>(null);
-    const toggle = (action: 'retry' | 'move' | 'assign' | 'dismiss') => (next: boolean) =>
+    const [open, setOpen] = useState<'retry' | 'move' | 'assign' | 'dismiss' | 'same-patient' | null>(null);
+    const toggle = (action: 'retry' | 'move' | 'assign' | 'dismiss' | 'same-patient') => (next: boolean) =>
         setOpen(next ? action : null);
     const label = failureLabel(failure.id);
     setLayoutProps({ crumbs: [{ title: f.title, href: '/failures' }, { title: label }] });
@@ -109,9 +109,14 @@ export default function FailuresShow({
     const asks = isOnWords(failure);
     // A source removed the patient: nothing was refused, and a person looks whether that is right.
     const removed = failure.reason_code === 'patient-removed-at-source';
+    // The number names another person in the patient index, and a person says whether both are one.
+    const another = failure.reason_code === 'number-of-another-person';
+    // The entry is about a merge, which a retry applies: its page says which two numbers, and what it waits for.
+    const merge = failure.merge ?? null;
+    const held = merge ? (t.merge.held[failure.reason_code] ?? t.merge.held.parked) : null;
     // Nobody has the words any more, as far as the bridge finds: there is nothing to answer.
     const unasked = asks && (failure.asks ?? []).length === 0;
-    const title = asks ? t.allergy.title : failure.reason;
+    const title = asks ? t.allergy.title : merge && failure.reason_code !== 'parked' ? t.merge.title : failure.reason;
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -124,7 +129,20 @@ export default function FailuresShow({
     const record: Definition[] = [
         isMessageGone(failure)
             ? { id: 'record', label: t.lastMessage, value: t.notKept }
-            : { id: 'record', label: t.record, value: <code className="break-all">{failure.record}</code> },
+            : {
+                  id: 'record',
+                  label: merge ? t.merge.from : t.record,
+                  value: <code className="break-all">{failure.record}</code>,
+              },
+        ...(merge
+            ? [
+                  {
+                      id: 'into',
+                      label: t.merge.into,
+                      value: <code className="break-all">{merge.into}</code>,
+                  },
+              ]
+            : []),
         // The record of a decision, and the question on an allergy, name the composition already.
         ...(failure.composition && !decided && !asks
             ? [
@@ -173,6 +191,11 @@ export default function FailuresShow({
                             <ArrowRightLeftIcon aria-hidden="true" />
                             {f.move}
                         </Button>
+                    ) : live && another ? (
+                        <Button onClick={() => setOpen('same-patient')}>
+                            <UserCheckIcon aria-hidden="true" />
+                            {t.another.same}
+                        </Button>
                     ) : live && unreadable === null && !decided && !asks ? (
                         <Button onClick={() => setOpen('retry')}>
                             <RotateCcwIcon aria-hidden="true" />
@@ -183,6 +206,10 @@ export default function FailuresShow({
                 more={
                     live
                         ? [
+                              // The number can be corrected at the source instead, which is then read again.
+                              ...(another && failure.lane === 'inbound'
+                                  ? [{ id: 'retry', label: `${f.retry}…`, onSelect: () => setOpen('retry') }]
+                                  : []),
                               { id: 'assign', label: `${f.assign}…`, onSelect: () => setOpen('assign') },
                               ...(asks && !unasked
                                   ? []
@@ -228,7 +255,13 @@ export default function FailuresShow({
                           ? unreadable
                           : live && removed && failure.state === 'needs-decision'
                             ? t.removed.fix
-                            : t.fix[failure.state]}
+                            : live && another
+                              ? failure.lane === 'inbound'
+                                  ? t.another.registration
+                                  : t.another.message
+                              : live && held
+                                ? `${held} ${t.merge.fix}`
+                                : t.fix[failure.state]}
                 </AlertDescription>
             </Alert>
             {failure.not_seen ? (
@@ -236,6 +269,13 @@ export default function FailuresShow({
                     <CircleAlertIcon aria-hidden="true" />
                     <AlertTitle>{t.notSeen}</AlertTitle>
                     <AlertDescription>{t.notSeenLine}</AlertDescription>
+                </Alert>
+            ) : null}
+            {live && failure.behind ? (
+                <Alert>
+                    <CircleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{t.behind.title(failure.behind.messages, failure.behind.merges)}</AlertTitle>
+                    <AlertDescription>{failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}</AlertDescription>
                 </Alert>
             ) : null}
             {asks && !unasked ? <AllergyQuestions failure={failure} /> : null}
@@ -359,6 +399,12 @@ export default function FailuresShow({
                         current={failure.assignee}
                         open={open === 'assign'}
                         onOpenChange={toggle('assign')}
+                    />
+                    <SettleDialog
+                        action="same-patient"
+                        ids={[failure.id]}
+                        open={open === 'same-patient'}
+                        onOpenChange={toggle('same-patient')}
                     />
                     <SettleDialog
                         action="dismiss"

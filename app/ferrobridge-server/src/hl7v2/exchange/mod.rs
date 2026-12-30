@@ -18,10 +18,11 @@ use ferrobridge_hl7v2::mllp::Malformed;
 use ferrobridge_hl7v2::mllp::listener::{Connection, Handler};
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
-use fhirconnect::engine::origin::{ItemId, MessageControlId, MessageType, SourceItem};
+use fhirconnect::engine::origin::{ItemId, MessageControlId, SourceItem};
 use fhirconnect::engine::seam::{BundleReferences, NoReferenceSource};
 use tracing::Instrument;
 
+use crate::facade::ingest::whose::Ahead;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused};
 use crate::facade::references::entries_of;
 use crate::hl7v2::answer::Settled;
@@ -35,7 +36,6 @@ use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
 use crate::hl7v2::line_feed;
-use crate::hl7v2::patient::Admitted;
 use crate::hl7v2::stamped::Stamped;
 use crate::hl7v2::times::SenderZone;
 use crate::hl7v2::visit::{encounter, stored};
@@ -44,7 +44,6 @@ use crate::hl7v2::{
     Face, Routed, administered, answer, disposition, failed, intake, known, local_values, origin,
     parties, pending, repeat, uncoded, undated, unitless, untold, vaccination, wait,
 };
-use crate::identity::message::MessageKey;
 use crate::sources::document::Mllp;
 
 mod guided;
@@ -97,7 +96,7 @@ pub(super) struct Ready {
     /// What became of the message's patient event.
     pub(super) event: Registration,
     /// The facade's settings under those of the source.
-    settings: crate::facade::Settings,
+    pub(super) settings: crate::facade::Settings,
     /// Who is responsible for its compositions.
     responsible: parties::Responsible,
     /// The observations and notes kept as text with its vaccinations.
@@ -182,6 +181,10 @@ pub(super) struct Answered {
     pub(super) is_listed: bool,
     /// What the queue lists of earlier messages that this one settles.
     pub(super) settled: Vec<String>,
+    /// The key of the refused message by whose decision this other one was taken.
+    pub(super) used: Option<String>,
+    /// The digest of the two people that share its number, when it is refused for that.
+    pub(super) people: Option<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
     pub(super) patient: Vec<Open>,
 }
@@ -201,6 +204,8 @@ impl Answered {
             open: Vec::new(),
             is_listed: false,
             settled: Vec::new(),
+            used: None,
+            people: None,
             patient: Vec::new(),
         }
     }
@@ -383,18 +388,19 @@ impl Face {
             _ => Vec::new(),
         };
         let brought = &tally.listing.settled;
+        let is_taken = code == Code::Accept;
+        let said = tally.said.as_ref();
+        let of_another = said.filter(|said| is_taken && !said.is_of_this);
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
                 reply,
                 open,
                 is_listed: settled.disputed().is_some_and(Disputed::is_listed),
-                settled: brought
-                    .iter()
-                    .filter(|_| code == Code::Accept)
-                    .cloned()
-                    .collect(),
+                settled: brought.iter().filter(|_| is_taken).cloned().collect(),
+                used: of_another.map(|said| said.record_key.clone()),
                 patient: tally.patient.clone(),
+                people: tally.people.clone(),
                 reason,
                 standing,
             }),
@@ -417,7 +423,7 @@ impl Face {
         let mut tally = Tally::default();
         let inbound = &*unitless::read(undated::read(inbound, mllp, &mut tally), mllp);
         let message = inbound.parsed().message();
-        let guided = match self.guided(inbound, mllp).await {
+        let guided = match self.guided(inbound, (mllp, Run::Delivery)).await {
             Ok(guided) => guided,
             Err(settled) => return (settled, tally),
         };
@@ -505,15 +511,16 @@ impl Face {
     /// Makes the mapped message ready for the ingest service, as `routed`'s
     /// source says, its patient events stored in a [`Run::Delivery`], and
     /// reads through `client` what it does to its visit.
+    /// The patient of a [`Run::Trial`] is not compared with the one who has the number.
     ///
     /// # Errors
     ///
-    /// Returns the refusals of `Face::named`, of [`checked`], of the patient events, of
-    /// `Face::edited` and of `Face::visit`.
+    /// Returns the refusals of `Face::named`, of [`checked`], of `Face::is_the_holder`, of the
+    /// patient events, of `Face::edited` and of `Face::visit`.
     pub(super) async fn ready(
         &self,
         inbound: &Inbound,
-        (control, mapped): (MessageControlId, Mapped),
+        (control, mapped, ahead): (MessageControlId, Mapped, Option<Ahead>),
         (routed, run, client): (&Routed, Run, &crate::cdr::CdrClient),
         tally: &mut Tally,
     ) -> Result<(Ready, Option<stored::Due>), Settled> {
@@ -522,12 +529,20 @@ impl Face {
         let mapped = self.named(inbound, mapped, mllp).await?;
         let mut checked = self.held(inbound, mapped, mllp, tally)?;
         self.own_tests(message, routed, &mut checked, tally).await?;
-        let (key, patient) = self
-            .admitted(
+        // NOTE: no specification governs this: our own design; a control character is the
+        // one thing a part of the key refuses, so the message has no usable number.
+        let named = (checked.message_type.as_str(), control.as_str());
+        let key = repeat::key_of(message, named, &routed.route, self.facade.store())
+            .map_err(|_control_character| Settled::Unkeyed)?;
+        let brought = (message, &checked.bundle, &key);
+        let asked = (routed, run, ahead);
+        let is_said_the_same = self.is_admitted(brought, asked, tally).await?;
+        let patient = self
+            .store_patient(
                 message,
-                (&checked.message_type, &control),
                 &checked.bundle,
                 (routed, run),
+                (&key, is_said_the_same),
             )
             .await?;
         // The patient is stored by now, so what became of it is told of a refused message too.
@@ -604,26 +619,6 @@ impl Face {
             control: control_item,
         };
         Ok((ready, visit))
-    }
-
-    /// Returns the key `message` is recognised by when it is sent again, once
-    /// its patient events are stored, with what became of them.
-    async fn admitted(
-        &self,
-        message: &Message,
-        (message_type, control): (&MessageType, &MessageControlId),
-        bundle: &Value,
-        (routed, run): (&Routed, Run),
-    ) -> Result<(MessageKey, Admitted), Settled> {
-        let named = (message_type.as_str(), control.as_str());
-        // NOTE: no specification governs this: our own design; a control character is the
-        // one thing a part of the key refuses, so the message has no usable number.
-        let key = repeat::key_of(message, named, &routed.route, self.facade.store())
-            .map_err(|_control_character| Settled::Unkeyed)?;
-        let patient = self
-            .store_patient(message, bundle, (routed, run), &key)
-            .await?;
-        Ok((key, patient))
     }
 }
 

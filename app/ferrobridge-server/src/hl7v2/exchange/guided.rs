@@ -11,12 +11,14 @@ use ferrobridge_hl7v2::parse::{Location, Message, Parsed};
 use fhirconnect::engine::origin::MessageControlId;
 
 use super::local;
+use crate::facade::ingest::whose::Ahead;
 use crate::hl7v2::answer::Settled;
 use crate::hl7v2::beside::Beside;
 use crate::hl7v2::blocks::Blocks;
 use crate::hl7v2::checked::Checked;
 use crate::hl7v2::correction::held::Fault;
 use crate::hl7v2::correction::marker;
+use crate::hl7v2::exchange::Run;
 use crate::hl7v2::{
     Face, administered, beside, control, correction, document, edit, file, groups, origin, parties,
     status, vaccination,
@@ -50,8 +52,8 @@ impl Face {
     pub(in crate::hl7v2) async fn guided(
         &self,
         inbound: &Inbound,
-        mllp: &Mllp,
-    ) -> Result<(MessageControlId, Mapped), Settled> {
+        (mllp, run): (&Mllp, Run),
+    ) -> Result<(MessageControlId, Mapped, Option<Ahead>), Settled> {
         let message = inbound.parsed().message();
         let processing = message.processing_id();
         if processing != Some(PRODUCTION) {
@@ -84,7 +86,14 @@ impl Face {
             .control_id()
             .and_then(|control| MessageControlId::new(control).ok())
             .ok_or(Settled::Unkeyed)?;
-        Ok((control, self.run_maps(inbound, mllp).await?))
+        // NOTE: no specification governs this: our own design; the question is sent first and
+        // always waited for, so its audit record is written when the maps refuse the message too.
+        let (ahead, mapped) = tokio::join!(
+            biased;
+            self.asked_ahead(inbound, (mllp, run)),
+            self.run_maps(inbound, mllp),
+        );
+        Ok((control, mapped?, ahead))
     }
 
     /// Returns what the guide's maps make of `inbound`, a message of the source of `mllp`.

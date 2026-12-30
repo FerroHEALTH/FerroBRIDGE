@@ -1,0 +1,173 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! A write that names a patient whose number the patient index gives to somebody else.
+//!
+//! No specification governs what a server does with it: our own design.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use axum::body::Body;
+use ferrobridge_server::identity_source::holder::WhoHas;
+use http::{Request, StatusCode, header};
+use ihe_iti::pixm::identifier::SourceIdentifier;
+use serde_json::{Value, json};
+use wiremock::{Mock, ResponseTemplate, matchers};
+
+use super::stub::{ECHOED, Echo, mount_echo, mount_ehr, mount_read, mount_version_two};
+use super::{EHR_ID, VERSION_ONE, call, condition, create_one, harness, named, revised_condition};
+use crate::support::{PATIENT_SYSTEM, PDQ_PATH, mount_holder};
+
+/// The patient the write names.
+const NAMED: (&str, &str) = ("Sam", "1980-01-01");
+
+/// Somebody else.
+const OTHER: (&str, &str) = ("Bo", "1951-07-23");
+
+/// Returns the patient the write names.
+fn patient() -> Value {
+    json!({
+        "resourceType": "Patient",
+        "id": "p1",
+        "identifier": [{"system": PATIENT_SYSTEM, "value": "synthetic-number"}],
+        "name": [{"family": "Synthetic", "given": [NAMED.0]}],
+        "birthDate": NAMED.1
+    })
+}
+
+/// Posts `body` to `path` while the number is of `holder`, and returns the answer, how much was
+/// committed and how often the patient index was asked who has the number.
+async fn posted(
+    (path, body): (&str, &Value),
+    holder: (&str, &str),
+) -> Result<(StatusCode, Value, usize, usize), Box<dyn Error>> {
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+    mount_holder(&harness.cdr, holder, 1).await;
+    let request = Request::post(path)
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(body.to_string()))?;
+    let (status, answer) = call(harness.app(), request).await?;
+    let committed = harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    let asked = harness.received("POST", PDQ_PATH).await;
+    Ok((status, answer, committed, asked))
+}
+
+/// The writes that name their patient: as an entry of a transaction, contained in one, and
+/// contained in a resource alone.
+fn writes() -> Vec<(&'static str, &'static str, Value)> {
+    let mut holding = condition();
+    holding["contained"] = json!([patient()]);
+    let transaction = |resources: &[Value]| {
+        let entries: Vec<Value> = resources
+            .iter()
+            .map(|one| json!({"resource": one, "request": {"method": "POST", "url": one["resourceType"]}}))
+            .collect();
+        json!({"resourceType": "Bundle", "type": "transaction", "entry": entries})
+    };
+    vec![
+        ("an entry", "/fhir", transaction(&[condition(), patient()])),
+        (
+            "contained in an entry",
+            "/fhir",
+            transaction(std::slice::from_ref(&holding)),
+        ),
+        ("contained", "/fhir/Condition", holding),
+    ]
+}
+
+#[tokio::test]
+async fn a_write_for_another_person_is_refused_and_nothing_is_stored() -> Result<(), Box<dyn Error>>
+{
+    for (named, path, body) in writes() {
+        let (status, answer, committed, asked) = posted((path, &body), OTHER).await?;
+        assert_eq!(StatusCode::CONFLICT, status, "{named}: {answer}");
+        let text = answer.to_string();
+        assert!(text.contains("another person"), "{named}: {answer}");
+        for value in [OTHER.0, OTHER.1, NAMED.0, NAMED.1, "synthetic-number"] {
+            assert!(!text.contains(&format!("{value}\"")), "{named}: {answer}");
+        }
+        assert_eq!((0, 1), (committed, asked), "{named}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_for_the_patient_who_has_the_number_is_not_refused_for_that()
+-> Result<(), Box<dyn Error>> {
+    for holder in [NAMED, (OTHER.0, NAMED.1), (NAMED.0, OTHER.1)] {
+        for (named, path, body) in writes() {
+            let (status, answer, _, asked) = posted((path, &body), holder).await?;
+            assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
+            assert_eq!(1, asked, "{named}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_update_that_names_another_person_is_refused_and_changes_nothing()
+-> Result<(), Box<dyn Error>> {
+    for (holder, answered) in [(OTHER, StatusCode::CONFLICT), (NAMED, StatusCode::OK)] {
+        let harness = harness().await;
+        let id = create_one(&harness).await?;
+        mount_read(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+        mount_version_two(&harness).await;
+        mount_holder(&harness.cdr, holder, 1).await;
+        let mut revised = named(revised_condition(), &id);
+        revised["contained"] = json!([patient()]);
+        let request = Request::put(format!("/fhir/Condition/{id}"))
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(revised.to_string()))?;
+        let (status, answer) = call(harness.app(), request).await?;
+        assert_eq!(answered, status, "{answer}");
+        let path = format!("/ehr/{EHR_ID}/composition");
+        let changed = harness.received("PUT", &path).await;
+        assert_eq!(usize::from(status == StatusCode::OK), changed, "{answer}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_index_says_at_the_start_whether_it_tells_who_has_a_number()
+-> Result<(), Box<dyn Error>> {
+    for (status, said) in [
+        (200, Some("answered")),
+        (404, Some("not offered")),
+        (405, Some("not offered")),
+        (501, Some("not offered")),
+        (401, Some("refused")),
+        (403, Some("refused")),
+        (503, None),
+    ] {
+        let harness = harness().await;
+        let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0,"link":[{"relation":"self","url":"https://pix.example.org/fhir/Patient/_search"}]}"#;
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path(PDQ_PATH))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_raw(nobody, "application/fhir+json"),
+            )
+            .with_priority(1)
+            .mount(&harness.cdr)
+            .await;
+        let number = secrecy::SecretString::from("ferrobridge-check");
+        let named = SourceIdentifier::new(PATIENT_SYSTEM, number)?;
+        let identity = harness.facade.settings().subject.identity();
+        let answered = identity.says_who_has(&named).await.ok();
+        let answered = answered.map(|said| match said {
+            WhoHas::Answered => "answered",
+            WhoHas::NotOffered => "not offered",
+            WhoHas::Refused(_) => "refused",
+        });
+        assert_eq!(said, answered, "{status}");
+    }
+    Ok(())
+}

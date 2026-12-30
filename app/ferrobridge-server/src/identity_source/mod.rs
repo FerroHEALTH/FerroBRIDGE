@@ -18,6 +18,7 @@ pub mod cache;
 pub mod demographics;
 pub mod domains;
 pub mod feed;
+pub mod holder;
 pub mod merged;
 pub mod subscription;
 
@@ -33,8 +34,8 @@ use ihe_iti::pixm::error::{InvalidInput, PixmError, Undecided};
 use ihe_iti::pixm::identifier::{
     CrossReference, CrossReferences, SourceIdentifier, TargetIdentifier, TargetSystem,
 };
-use ihe_iti::pixm::source::PixmSourceClient;
 use ihe_iti::pixm::source::error::SourceError as FeedError;
+use ihe_iti::pixm::source::{PixmSourceClient, Receipt};
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::identity::PersonId;
@@ -53,6 +54,8 @@ pub struct IdentitySource {
     pdqm: PdqmClient,
     /// Whether a read of a patient asks if they were merged.
     asks_about_merges: bool,
+    /// Whether it offers ITI-78, as the configuration says.
+    offers_patient_search: bool,
     /// The domain the pseudonym is asked in.
     pseudonym_domain: TargetSystem,
     /// The domains a caller of the FHIR facade may name a patient in.
@@ -150,6 +153,7 @@ impl std::fmt::Debug for IdentitySource {
             .field("feed", &self.feed.endpoint().as_str())
             .field("demographics", &self.pdqm.endpoint().as_str())
             .field("asks_about_merges", &self.asks_about_merges)
+            .field("offers_patient_search", &self.offers_patient_search)
             .field("pseudonym_domain", &self.pseudonym_domain.as_str())
             .field("source_domains", &self.source_domains)
             .field("timeout", &self.timeout)
@@ -315,6 +319,7 @@ impl IdentitySource {
             feed,
             pdqm,
             asks_about_merges: false,
+            offers_patient_search: true,
             pseudonym_domain,
             source_domains: Arc::new(source_domains),
             timeout,
@@ -331,6 +336,28 @@ impl IdentitySource {
             asks_about_merges: asked,
             ..self
         }
+    }
+
+    /// Returns this identity source as one that offers ITI-78 when `offers` says so. The patient of
+    /// a message is compared with nobody when one that does not is asked who has a number.
+    #[must_use]
+    pub fn offering_patient_search(self, offers: bool) -> Self {
+        Self {
+            offers_patient_search: offers,
+            ..self
+        }
+    }
+
+    /// Returns the base ITI-78 is asked at.
+    #[must_use]
+    pub fn patient_search_base(&self) -> &str {
+        self.pdqm.endpoint().as_str()
+    }
+
+    /// Whether the identity source offers ITI-78, as the configuration says.
+    #[must_use]
+    pub const fn offers_patient_search(&self) -> bool {
+        self.offers_patient_search
     }
 
     /// Returns this identity source configured to cache its answers as
@@ -389,20 +416,28 @@ impl IdentitySource {
     }
 
     /// Feeds `patient` as the patient `local` names in its source's domain
-    /// (ITI-104 Add or Revise Patient, §2:3.104.4.1).
+    /// (ITI-104 Add or Revise Patient, §2:3.104.4.1), and returns what it answered, which
+    /// holds its warnings.
     ///
     /// # Errors
     /// Returns the [`FeedError`] of a message not admitted or not applied.
-    pub async fn feed(&self, local: &SourceIdentifier, patient: &Patient) -> Result<(), FeedError> {
-        self.feed
+    pub async fn feed(
+        &self,
+        local: &SourceIdentifier,
+        patient: &Patient,
+    ) -> Result<Receipt, FeedError> {
+        let fed = self
+            .feed
             .feed(local, patient, &OnBehalfOf::System, self.timeout)
-            .await
-            .map(drop)
+            .await;
+        // Also after a failure, since the identity source can have applied it.
+        self.forget_number(local).await;
+        fed.map(|fed| fed.receipt().clone())
     }
 
     /// Tells the identity source the patient `subsumed` names was merged into
     /// the one `survivor` names, sending `patient`, the subsumed patient
-    /// (ITI-104 Resolve Duplicate Patient, §2:3.104.4.2).
+    /// (ITI-104 Resolve Duplicate Patient, §2:3.104.4.2), and returns what it answered.
     ///
     /// # Errors
     /// Returns the [`FeedError`] of a message not admitted or not applied.
@@ -410,8 +445,9 @@ impl IdentitySource {
         &self,
         (subsumed, survivor): (&SourceIdentifier, &SourceIdentifier),
         patient: &Patient,
-    ) -> Result<(), FeedError> {
-        self.feed
+    ) -> Result<Receipt, FeedError> {
+        let fed = self
+            .feed
             .resolve_duplicate(
                 subsumed,
                 survivor,
@@ -428,7 +464,7 @@ impl IdentitySource {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a merge was forgotten on this replica and could not be announced to the others");
             }
         }
-        Ok(())
+        Ok(fed.receipt().clone())
     }
 
     /// Forgets every answer the replicas keep, for a patient whose record was erased:

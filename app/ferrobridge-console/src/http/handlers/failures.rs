@@ -19,6 +19,7 @@ use ferrobridge_operator_api::failures::{
     Answer, Answered, Assign, Failure, Lane, Move, Moved, Note, OutcomeKind, Page, Says, Settle,
     Settled, State,
 };
+use ferrobridge_operator_api::inbound::{NoticeKind, PatientsToLookAt};
 use ferrobridge_operator_api::operator::Listed;
 use ferrobridge_operator_api::operators::Operators;
 use http::{Method, StatusCode};
@@ -51,6 +52,15 @@ pub struct FailuresQuery {
     /// The failures one page holds.
     #[default = 25]
     pub size: u32,
+}
+
+/// The filter of the patients to look at, from the address.
+#[laravel::query]
+#[derive(Debug)]
+pub struct PatientsQuery {
+    /// The one kind to list, as the operator API spells it; every kind that can mean another
+    /// person when absent.
+    pub kind: Option<String>,
 }
 
 /// A retry or a dismissal of the failures an operator selected.
@@ -212,6 +222,30 @@ pub async fn index(
     Ok(inertia::render("Failures/Index", props! { queue => failures }).into_response())
 }
 
+/// `GET /failures/patients`: the registered patients an operator looks at, newest first. A bridge
+/// without an inbound intake draws the page with no list.
+///
+/// # Errors
+/// Fails with `422` for an unknown kind, and with the status of a refused read.
+pub async fn patients(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    request: Request,
+) -> laravel::Result<Response> {
+    let query: PatientsQuery = request.query().await?;
+    let kind = filter_word::<NoticeKind>(query.kind.as_deref())?;
+    let asked: Vec<_> = kind
+        .map(|kind| ("kind", String::from(kind.as_str())))
+        .into_iter()
+        .collect();
+    let patients = bridge
+        .read_kept::<PatientsToLookAt>(&token, &["operator", "patients-to-look-at"], &asked)
+        .await
+        .map_err(|error| refused(&error))?;
+    let page = props! { patients => patients, kind => kind };
+    Ok(inertia::render("Failures/Patients", page).into_response())
+}
+
 /// `GET /failures/{failure}`: one failure with its history, and the mapping
 /// file of the mapping that refused it when the running set names one.
 ///
@@ -265,6 +299,20 @@ fn settled_notice(settled: &Settled, done: &'static str, some: &'static str) -> 
         .into_response()
 }
 
+/// Has the bridge do `what` (a route under `/operator/failures`) to each failure of `settling`.
+///
+/// # Errors
+/// Returns the refusal of the bridge.
+async fn done(
+    bridge: &Bridge,
+    token: &AccessToken,
+    (what, settling): (&str, Settling),
+) -> Result<Settled, BridgeError> {
+    let at = ["operator", "failures", what];
+    let body = Settle::from(settling);
+    bridge.send(Method::POST, token, &at, &body).await
+}
+
 /// `POST /failures/retry`: runs each selected failure again through its
 /// lane.
 ///
@@ -275,12 +323,7 @@ pub async fn retry(
     OperatorToken(token): OperatorToken,
     Valid(settling): Valid<Settling>,
 ) -> laravel::Result<Response> {
-    let body = Settle::from(settling);
-    let at = ["operator", "failures", "retry"];
-    match bridge
-        .send::<_, Settled>(Method::POST, &token, &at, &body)
-        .await
-    {
+    match done(&bridge, &token, ("retry", settling)).await {
         Ok(settled) => Ok(settled_notice(
             &settled,
             "failures-retried",
@@ -306,16 +349,46 @@ pub async fn dismiss(
     OperatorToken(token): OperatorToken,
     Valid(settling): Valid<Settling>,
 ) -> laravel::Result<Response> {
-    let body = Settle::from(settling);
-    let at = ["operator", "failures", "dismiss"];
-    let settled = bridge
-        .send::<_, Settled>(Method::POST, &token, &at, &body)
-        .await
-        .map_err(|error| refused(&error))?;
+    let settled = done(&bridge, &token, ("dismiss", settling)).await;
+    let settled = settled.map_err(|error| refused(&error))?;
+    let is_merge_left = settled
+        .outcomes
+        .iter()
+        .any(|one| one.outcome == OutcomeKind::MergeStays);
+    let some = if is_merge_left {
+        "failures-dismissed-merge"
+    } else {
+        "failures-dismissed-some"
+    };
+    Ok(settled_notice(&settled, "failures-dismissed", some))
+}
+
+/// `POST /failures/same-patient`: says of each selected failure, held because its number names
+/// another person, that both are one patient.
+///
+/// # Errors
+/// Fails with the status of a refusal.
+pub async fn same_patient(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    Valid(settling): Valid<Settling>,
+) -> laravel::Result<Response> {
+    let settled = done(&bridge, &token, ("same-patient", settling)).await;
+    let settled = settled.map_err(|error| refused(&error))?;
+    let outcomes = &settled.outcomes;
+    if outcomes
+        .iter()
+        .any(|one| one.outcome == OutcomeKind::SenderResends)
+    {
+        return Ok(Redirect::back()
+            .status(303)
+            .with(NOTICE, "same-patient-resend")
+            .into_response());
+    }
     Ok(settled_notice(
         &settled,
-        "failures-dismissed",
-        "failures-dismissed-some",
+        "failures-same-patient",
+        "failures-same-patient-some",
     ))
 }
 

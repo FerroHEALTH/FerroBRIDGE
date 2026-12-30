@@ -30,8 +30,8 @@ use crate::identity::death::{Death, Detail};
 use crate::identity::message::MessageKey;
 use crate::identity::subject::identifiers_of;
 use crate::identity_source::domains::Domains;
+use crate::inbound::bodies::Body;
 use crate::inbound::event::{Change, DedupeKey, Event};
-use crate::inbound::store::Body;
 use crate::sources::document::Tenant;
 
 /// The triggers whose `Patient` is stored as an upsert.
@@ -95,6 +95,8 @@ pub struct PatientEvent {
     pub event: Event,
     /// The record the worker applies.
     pub patient: Value,
+    /// Whether an operator said of its message that the patient is the one who has the number.
+    pub is_said_the_same: bool,
 }
 
 /// What a message says of one detail of its patient.
@@ -115,10 +117,22 @@ impl std::fmt::Debug for PatientEvent {
 }
 
 impl PatientEvent {
-    /// Returns the record as the body its event carries.
+    /// Returns the record as the body its event carries, with the patient a merge goes into.
     #[must_use]
     pub fn body(&self) -> Body {
+        let other = self
+            .patient
+            .get("link")
+            .and_then(Value::as_array)
+            .and_then(|links| links.first())
+            .and_then(|link| link.get("other"));
+        let survivor = other
+            .and_then(|other| other.get("identifier"))
+            .and_then(|identifier| identifier.get("value"))
+            .and_then(Value::as_str);
         Body::new(written(&self.patient))
+            .said_the_same(self.is_said_the_same)
+            .into_merge(survivor.map(str::to_owned))
     }
 
     /// Returns what `message` says of the detail its `fields` hold, and this record
@@ -237,6 +251,7 @@ pub fn events(
         },
         tenant,
         patient,
+        is_said_the_same: false,
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {
@@ -259,7 +274,8 @@ pub fn events(
                 .map(|(index, mrg)| {
                     let patient = patients.get(index).ok_or(PID_3)?;
                     let pair = pair((patient, pids.get(index).copied()), mrg, domains)?;
-                    let merged = merge_statement(pair.system, pair.prior, pair.survivor);
+                    let mut merged = merge_statement(pair.system, pair.prior, pair.survivor);
+                    crate::inbound::told::name_survivor(&mut merged, patient);
                     let (system, prior) = (pair.system.to_owned(), pair.prior.to_owned());
                     Ok(event(index, system, prior, merged))
                 })
@@ -480,7 +496,7 @@ fn segments<'a>(message: &'a Message, id: &str) -> Vec<&'a Segment> {
 }
 
 /// Returns the `Patient` resources of `bundle`, in entry order.
-fn patients(bundle: &Value) -> Vec<&Value> {
+pub(super) fn patients(bundle: &Value) -> Vec<&Value> {
     let Some(Value::Array(entries)) = bundle.get("entry") else {
         return Vec::new();
     };

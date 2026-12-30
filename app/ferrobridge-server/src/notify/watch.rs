@@ -109,13 +109,21 @@ impl Notifier {
 async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
     let rows: Vec<(i64, String, String)> = sqlx::query_as(
         "SELECT f.id, f.lane, f.record FROM failure f \
-         WHERE f.state = 'parked' AND f.reason_code = $1 \
+         WHERE f.state = 'parked' AND f.reason_code = ANY($1) \
            AND f.last_seen > now() - interval '1 hour' \
            AND NOT EXISTS (SELECT 1 FROM notification_sent s \
              WHERE s.event = $2 AND s.key = f.id::text) \
          ORDER BY f.id LIMIT $3",
     )
-    .bind(crate::failures::PARKED)
+    .bind(
+        [
+            crate::failures::PARKED,
+            crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON,
+        ]
+        .into_iter()
+        .chain(crate::inbound::asks::codes())
+        .collect::<Vec<_>>(),
+    )
     .bind(Event::Parked.name())
     .bind(PARKED_MOST)
     .fetch_all(pool)

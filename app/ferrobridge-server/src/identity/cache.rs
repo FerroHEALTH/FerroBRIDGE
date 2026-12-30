@@ -28,7 +28,8 @@ use crate::store::seal::KeyId;
 
 /// A map of at most `capacity` entries that drops the oldest entry first.
 ///
-/// An entry is never replaced: the rows it copies are written once.
+/// An entry is never replaced: the rows it copies are written once. What is learned of one later
+/// is noted with [`Bounded::amend`].
 pub struct Bounded<K, V> {
     /// The most entries it holds; `0` holds none.
     capacity: usize,
@@ -103,6 +104,14 @@ impl<K: Ord + Clone, V: Clone> Bounded<K, V> {
         entries.next = sequence.wrapping_add(1);
         entries.order.insert(sequence, key.clone());
         entries.values.insert(key, (sequence, value));
+    }
+
+    /// Lets `amended` change the value of `key` while the map is locked, when the map holds one.
+    /// The entry keeps its age.
+    pub fn amend(&self, key: &K, amended: impl FnOnce(&mut V)) {
+        if let Some((_, value)) = self.entries().values.get_mut(key) {
+            amended(value);
+        }
     }
 
     /// Drops the entry of `key`, when the map holds one.

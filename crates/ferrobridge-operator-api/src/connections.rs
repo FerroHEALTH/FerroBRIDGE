@@ -26,6 +26,8 @@ pub enum Kind {
     Terminology,
     /// The FHIR facade's identity store.
     IdentityStore,
+    /// The patient index, listed while it offers no patient search.
+    PatientIndex,
     /// The OMOP CDM database the ETL writes to.
     OmopDatabase,
     /// The bridge's state store.

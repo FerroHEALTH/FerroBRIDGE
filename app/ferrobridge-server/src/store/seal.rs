@@ -222,6 +222,15 @@ impl LookupKey {
         Self(hmac::Key::new(hmac::HMAC_SHA256, key.bytes()))
     }
 
+    /// Returns a key drawn now, for digests that live no longer than this process.
+    ///
+    /// # Errors
+    /// Returns [`Unspecified`](aws_lc_rs::error::Unspecified) when the system gives no randomness.
+    pub fn drawn() -> Result<Self, aws_lc_rs::error::Unspecified> {
+        let random = aws_lc_rs::rand::SystemRandom::new();
+        hmac::Key::generate(hmac::HMAC_SHA256, &random).map(Self)
+    }
+
     /// Returns the digest of `value` for the column `purpose` names, so one
     /// value gives unrelated digests in two columns.
     #[must_use]

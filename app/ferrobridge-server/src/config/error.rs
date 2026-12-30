@@ -219,6 +219,11 @@ pub enum Error {
         /// The credentials table, such as `terminology.endpoint.credentials`.
         section: String,
     },
+    /// The identity source is asked about merges and offers no patient search.
+    #[error(
+        "identity_source.pdqm is true and identity_source.offers_patient_search is false: a read asks whether a patient was merged over the patient search (ITI-78), which this identity source does not offer"
+    )]
+    NoPatientSearch,
     /// A base URL is no http or https base without a query or a fragment.
     #[error("{key} holds `{value}`, which is no http or https base without a query or a fragment")]
     FetchBase {
@@ -539,6 +544,20 @@ pub enum Error {
         value: ferrohealth_config::units::Duration,
         /// Why it is refused.
         reason: &'static str,
+    },
+    /// A call may last as long as the hold on the item it is made for.
+    #[error(
+        "{key} is {value} and {bound} is {limit}; the first has to be shorter, or a replica that lost an item can still send what is old by then"
+    )]
+    Outlasts {
+        /// The key that bounds the call.
+        key: &'static str,
+        /// The span it holds.
+        value: ferrohealth_config::units::Duration,
+        /// The key that bounds the hold.
+        bound: &'static str,
+        /// The span that one holds.
+        limit: ferrohealth_config::units::Duration,
     },
 }
 

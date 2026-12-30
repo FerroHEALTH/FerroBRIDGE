@@ -314,7 +314,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `a-create-got-no-answer`, `message-refused`, `message-rejected`, `clinician-not-named`, `source-paused`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `visit-begins-at-its-end`, `visit-to-be-ended`, `visit-before-of-another-patient`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
 `not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `an-earlier-message-gets-no-answer`, `may-stand-twice`, `left-out-at-first-delivery`, `differs-from-first-delivery`, `visit-not-withdrawn`, `document-empty`, `value-lost`, `file-type-unknown`, `file-encoding-unknown`, `file-unreadable`, `result-taken-back`, `changed-result-replaced`, `changed-result-stands`, `changed-result-unclear`, `changed-document-replaced`, `changed-document-unclear`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `organism-unclear`, `organism-renamed`, `organism-taken-back`, `organism-beside-final`, `organism-beside-earlier`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-absent-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `result-stands-twice`, `result-not-found-again`, `correction-unnumbered`, `correction-unclear`, `changed-while-stored`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
-`patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-awaits-decision`, `vaccination-date-left-out`, `test-map-unanswered`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `authority-without-universal-id`, `authority-id-of-wrong-type`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `patient-removed-at-source`, `draft-open`,
+`number-of-another-person`, `patient-index-without-patient-search`, `merge-awaits-registration`, `merge-older-than-applied`, `merge-behind-discarded`, `merge-number-in-question`, `merge-into-another-person`, `patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-awaits-decision`, `vaccination-date-left-out`, `test-map-unanswered`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `authority-without-universal-id`, `authority-id-of-wrong-type`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `patient-removed-at-source`, `draft-open`,
 `allergy-left-out`, `allergy-awaits-earlier-message`, `allergies-deleted`, `allergy-without-allergen`, `allergy-action-unknown`, `allergy-in-words`, `allergy-stored-in-words`, `allergy-in-words-beside-another`, `allergy-not-taken`, `allergy-erroneous`, `allergy-called-erroneous`, `allergy-update-unknown`, `allergy-delete-unknown`, `allergy-unclear`, `allergy-contradicted`, `allergy-not-the-same`, `allergy-list-differs`, `allergy-late`, `allergy-changed-in-record`, `allergy-without-template`, `allergy-refused`, `allergy-awaits-decision`, `allergy-in-other-record`, `allergy-not-changed`,
 `segment-not-in-record`, `result-not-in-record`, `result-without-value`, `result-value-deleted`, `range-not-in-record`, `file-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
 `another-persons-record`, `mixed`, `number-not-kept`) and the
@@ -363,6 +363,10 @@ reason. An entry on allergies that came in words (`allergy-stored-in-words`,
 `allergy-in-words-beside-another`) also names what it `asks` about: each `composition`, the `ehr` it stands in and what a person
 `says` of it, once somebody did. It lists at most 50 without an answer and then at most 50 with one,
 the newest first, and `waiting` counts all without one. No document here holds the words.
+An open entry about a merge of two patients names both numbers in `merge`, `from` for the one that ends and `into` for the one that goes on.
+An open entry of a patient event also says what waits `behind` it: how many `messages`, and how many of them are `merges`,
+with the merges of other patients into this number that wait for the answer
+([the order of a sender's messages](hl7v2-face.md#the-order-of-a-senders-messages)).
 
 ### `POST /operator/failures/retry`
 
@@ -379,10 +383,21 @@ names nothing to read again, and a `resource-refused` one was in a file a load w
 given, so both answer `not-readable`. The answer names what became of
 each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
 `sender-resends`, `not-readable`, `report-not-reached` or `report-changed` for a dismissed HL7 v2 result whose report
-still says that it is in dispute, or `needs-decision` for one of the lane
+still says that it is in dispute, `merge-stays` for a dismissed patient event with a merge behind it, which stays open for a decision about the
+merge, and for one with an HL7 v2 merge in it that was retried together with others, which only a retry of its own applies, or `needs-decision` for one of the lane
 `patient-record`, which a person moves or dismisses) and the started `run`. A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
+
+### `POST /operator/failures/same-patient`
+
+Says of each selected `number-of-another-person` failure that both are one patient, although the
+given name and the birth date differ. The body and the answer are those of a retry, and the
+history keeps who said it and why. A registration in the lane `inbound` runs again and
+answers `done`. The bridge keeps no refused HL7 v2 message, so that one answers `sender-resends`: have it
+sent again. It holds for that message and for one other about the same two people, after which the failure stays open with a note, or for that registration. A failure for another
+reason answers `needs-decision`. See
+[A number of another person](hl7v2-face.md#a-number-of-another-person).
 
 ### `POST /operator/failures/dismiss`
 
@@ -1066,6 +1081,15 @@ when it is committed, so a trial does not show a refusal of the CDR itself.
 A source of another kind answers `422` [`invalid-source`](problems.md#invalid-source),
 a message with no readable header `400` [`bad-sample`](problems.md#bad-sample),
 and a bridge with no HL7 v2 face `404`.
+
+### `GET /operator/patients-to-look-at`
+
+The registered patients of whom something changed, or of whom the patient index warned, over all sources
+([Patients to look at](../integrate/inbound.md#patients-to-look-at)). `counts` holds how many `patients` each `source` has of each
+`kind` (`given-name`, `birth-date`, `patient`, `number`, `link`). `patients` holds the newest 200, each with its `source`, `tenant`,
+`entity`, `kinds` and `seen_at`, and never a name, a date or another number. Without a query these are the patients who can be
+another person: `given-name`, `birth-date` and `patient`. `?kind=number` lists one kind. An unknown kind answers `400`. With
+`[inbound]` off it answers `404` [`not-found`](problems.md#not-found).
 
 ### `GET /operator/sources/{id}/parked`
 

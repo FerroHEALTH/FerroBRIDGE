@@ -43,6 +43,7 @@ use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
 use crate::failures::words::{close_unasked, is_on_words};
 use crate::hl7v2::correction::signed::{self, Unaligned};
+use crate::inbound::settle;
 use crate::inbound::store::InboxStore;
 use crate::misfiled::carry::CarryError;
 use crate::misfiled::{CheckError, Misfiled, Scope};
@@ -102,6 +103,7 @@ pub(super) fn routes(failures: Failures) -> Router {
         .route("/operator/failures", get(page))
         .route("/operator/failures/retry", post(retry))
         .route("/operator/failures/dismiss", post(dismiss))
+        .route("/operator/failures/same-patient", post(same_patient))
         .route("/operator/failures/assign", post(assign))
         .route("/operator/failures/{id}", get(one))
         .route("/operator/failures/{id}/notes", post(note))
@@ -224,6 +226,82 @@ async fn dismiss(
     )
     .await;
     Ok(axum::Json(settled).into_response())
+}
+
+/// `POST /operator/failures/same-patient`: says of each selected failure, held because its
+/// number names another person, that both are one patient. A patient event is applied then; a
+/// message is taken when its sender sends it again.
+async fn same_patient(
+    Lane(queue): Lane<Queue>,
+    access: Access,
+    axum::Json(settle): axum::Json<Settle>,
+) -> Result<Response, Refused> {
+    let (decided, outcomes) = each_said_the_same(&queue, &access, &settle).await?;
+    audited!(
+        decided.by.as_str(),
+        "failures-same-patient",
+        StatusCode::OK,
+        reason = decided.reason.as_str(),
+        failures = settle.ids.len(),
+    )
+    .await;
+    let settled = Settled {
+        outcomes,
+        run: None,
+    };
+    Ok(axum::Json(settled).into_response())
+}
+
+/// Records for each failure of `settle` what the operator of `access` says of it, and returns that
+/// with what became of each.
+///
+/// # Errors
+/// Returns the refusals of [`decided`] and of a store that does not answer.
+async fn each_said_the_same(
+    queue: &Queue,
+    access: &Access,
+    settle: &Settle,
+) -> Result<(Decided, Vec<Outcome>), Refused> {
+    let decided = decided(access, Decision::Retry, settle)?;
+    let targets = queue.targets(&settle.ids).await;
+    let targets = targets.map_err(|error| unavailable(&error))?;
+    let mut outcomes = Vec::with_capacity(settle.ids.len());
+    for id in &settle.ids {
+        let outcome = match targets.iter().find(|target| target.id == *id) {
+            None => OutcomeKind::Unknown,
+            Some(target) if !target.open => OutcomeKind::Closed,
+            Some(target) if settle.ids.len() > 1 && has_merge(queue, target).await? => {
+                OutcomeKind::MergeStays
+            }
+            Some(target) => said_the_same(queue, target, &decided).await?,
+        };
+        outcomes.push(Outcome { id: *id, outcome });
+    }
+    Ok((decided, outcomes))
+}
+
+/// Records what `decided` says of the open failure `target`, and applies it when the bridge
+/// holds its patient event.
+///
+/// # Errors
+/// Returns the refusal of a store that could not be written.
+async fn said_the_same(
+    queue: &Queue,
+    target: &Target,
+    decided: &Decided,
+) -> Result<OutcomeKind, Refused> {
+    let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
+    let failure = (target.lane, target.record_key.as_str());
+    let by = (decided.by.as_str(), decided.reason.as_str());
+    let said = crate::failures::same_patient::say(&mut tx, failure, by).await;
+    if !said.map_err(|error| unavailable(&error))? {
+        return Ok(OutcomeKind::NeedsDecision);
+    }
+    tx.commit().await.map_err(|error| unavailable(&error))?;
+    match target.lane {
+        failures::Lane::Inbound => lane_settled((queue, None), target, decided).await,
+        _ => Ok(OutcomeKind::SenderResends),
+    }
 }
 
 /// `POST /operator/failures/assign`: assigns each selected failure, or takes
@@ -518,11 +596,37 @@ async fn settled(
             Some(target) if decided.decision == Decision::Retry && !target.can_retry() => {
                 OutcomeKind::NotReadable
             }
+            Some(target)
+                if decided.decision == Decision::Retry
+                    && ids.len() > 1
+                    && has_merge(queue, target).await? =>
+            {
+                OutcomeKind::MergeStays
+            }
             Some(target) => lane_settled((queue, facade), target, decided).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
     Ok(Settled { outcomes, run })
+}
+
+/// Whether a merge waits in `target`, which puts two patients together: an operator decides about
+/// it by itself, and never with others.
+///
+/// # Errors
+/// Returns the refusal of a store that could not be read.
+async fn has_merge(queue: &Queue, target: &Target) -> Result<bool, Refused> {
+    let Some(key) = &target.inbound else {
+        return Ok(false);
+    };
+    let waiting = async {
+        let mut connection = queue.pool().acquire().await?;
+        crate::inbound::order::behind(&mut connection, key).await
+    };
+    waiting
+        .await
+        .map(|waiting| waiting.has_merge())
+        .map_err(|error| unavailable(&error))
 }
 
 /// Settles the open failure `target` as `decided` says through its own
@@ -549,10 +653,18 @@ async fn lane_settled(
                     Refused::Problem(Kind::FailuresUnavailable, UNAVAILABLE)
                 })?
         }
-        (failures::Lane::Inbound, _, Some(key)) => InboxStore::new(queue.pool().clone())
-            .settle(key, decided)
-            .await
-            .map_err(|error| unavailable(&error))?,
+        (failures::Lane::Inbound, _, Some(key)) => {
+            let settled = InboxStore::new(queue.pool().clone())
+                .settle(key, decided)
+                .await
+                .map_err(|error| unavailable(&error))?;
+            return Ok(match settled {
+                settle::Settled::NotWaiting => OutcomeKind::Closed,
+                settle::Settled::Done => OutcomeKind::Done,
+                settle::Settled::MergeStays => OutcomeKind::MergeStays,
+            });
+        }
+
         (failures::Lane::PatientRecord, _, _) if decided.decision == Decision::Retry => {
             return Ok(OutcomeKind::NeedsDecision);
         }

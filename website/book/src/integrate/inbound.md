@@ -85,6 +85,13 @@ applies it through one handler, which feeds the identity source and ensures
 the patient's one EHR. [Inbound sources](inbound-sources.md) describes the
 resolution and the source templates.
 
+A patient whom the source merged into another one is merged in the identity source too. The merge waits while a registration of
+the other patient is on its way, whichever source sent it, and is tried again up to `max_attempts` times. After that it is
+parked with the reason `merge-awaits-registration`. While an operator is asked whose one of the two numbers is, the merge waits, and
+the answer starts it: at once when it is about the number that ends, and within a minute when it is about the number the merge goes into,
+since the bridge does not keep that number for a webhook source. When the message in question is discarded, the merge is parked as
+`merge-behind-discarded`. The entry of such a merge shows no numbers, and a retry of several entries runs it with the others.
+
 When the source removed a patient, the bridge tells the identity source nothing. What was registered stays: the
 number, the name, the birth date and the EHR. A result that comes later still finds the patient. The
 [failures queue](../operate/operator-api.md#get-operatorfailures) asks you to look, as `patient-removed-at-source` in the
@@ -102,13 +109,43 @@ listed at once.
 
 When the read of a told removal is refused or gets no answer, the item parks as any other does.
 
-**Before you retry or replay, check that the source still has the same person under this number.** The bridge does not
-compare the person. A number that the source gave to somebody else leads to the EHR of the first person, with the name of
-the second one in the identity source.
+**Before you retry or replay, check that the source still has the same person under this number.** The bridge holds the
+registration when the given name and the birth date are both different from the patient index
+([A number of another person](../operate/hl7v2-face.md#a-number-of-another-person)). With one of the two the same it registers
+the patient, so somebody else with the same birth date leads to the EHR of the first person.
 
 When the wrong person was registered, a dismissal repairs nothing: the EHR, what is stored in it and the entry in the
-identity source all stay. Look in the EHR, correct what belongs to somebody else there, and correct the person in the
-identity source.
+identity source all stay. Look in the EHR, correct what belongs to somebody else there, and give the second person
+a number of their own. When the identity source shows the second person under the number of the first, put the first one back.
+
+### Patients to look at
+
+A sender has its answer before the registration reaches the patient index. So what the index says of it cannot stand in
+that answer, and the bridge lists it for you: the page **Failures, Patients** of the console, or
+[`GET /operator/patients-to-look-at`](../operate/operator-api.md#get-operatorpatients-to-look-at). Nothing failed: each of these
+patients is registered and has an EHR. The list names no name, date or other number.
+
+| Kind | What it means | What to do |
+|---|---|---|
+| `given-name` | The source sent another given name than the index had, and the same birth date | See below |
+| `birth-date` | The source sent another birth date than the index had, and the same given name | See below |
+| `patient` | The index took the patient and warned about the whole of them. FerroPIX does so when a given name or a birth year changed or was left out, when the record no longer holds a number, and when another patient had the number of the source before | Open the patient in the index and compare them with the source |
+| `number` | The index does not find the patient by one of the numbers the source sent. The number of the source itself does find them | When it is most patients of a source, the index does not know the system of that number. Add its domain there, or leave the number out at the source |
+| `link` | The index does not keep a link the source sent | When the two records are of one patient, join them in the index |
+
+The first three can mean **another person**, and the list shows these when you pick no kind. Often it is normal: a newborn is
+named, or a birth date is corrected. It can also be a mistyped number, or one that was given to somebody else. Compare the
+patient at the source with the index. When they are two persons:
+
+1. Correct the number at the source, and let it send the second person under their own number.
+2. Correct the first person in the index, or let the source send them again.
+3. Look in the EHR for what belongs to the second person, and correct it there.
+
+One change can have two kinds, `given-name` of the bridge and `patient` of the index: it is one line. A message with results or a
+visit also tells its sender when one of the two differs, in the acknowledgment.
+
+A patient stays on the list for the first three kinds, and a newer change moves them up. There is nothing to close. `number` and
+`link` go once the source sends the patient again and the index keeps them. An erased patient goes from the list.
 
 A removal at the source is no request for erasure. For one, follow
 [An erased patient](../operate/patient-numbers.md#an-erased-patient).
@@ -131,6 +168,8 @@ settles it:
 - `POST /operator/sources/{id}/settle` with `tenant`, `entity`,
   `settlement` (`retry` or `discard`) and a `reason` settles one; the
   operator's subject and the reason are recorded.
+  A discard drops one message. A merge behind it stays in the list, as `merge-behind-discarded`
+  ([the order of a sender's messages](../operate/hl7v2-face.md#the-order-of-a-senders-messages)).
 - `POST /operator/sources/{id}/replay` with `tenant` and `entity`, or with
   `from` and `to` (RFC 3339, the last exclusive), runs the work of one entity,
   or of every entity an event received in that range named, again.

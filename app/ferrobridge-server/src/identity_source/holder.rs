@@ -1,0 +1,630 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Whether a message is about the patient who has the number it names.
+//!
+//! A source can give a number to somebody else, and the pseudonym then still leads to the
+//! record of the first. So the identity source is asked who has the number (ITI-78), and
+//! that is compared with what the message says of its patient. Nothing of the answer is
+//! kept. That it confirmed the patient is remembered while the pseudonym of the number is
+//! ([`super::cache`]). No specification governs the comparison: our own design.
+
+use std::sync::OnceLock;
+
+use fhir_types::codec::Value;
+use fhir_types::r4::patient::Patient;
+use ihe_atna::user::OnBehalfOf;
+use ihe_iti::pdqm::error::PdqmError;
+use ihe_iti::pdqm::matches::MatchedPatient;
+use ihe_iti::pixm::identifier::SourceIdentifier;
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::{Counter, Meter};
+use secrecy::{ExposeSecret as _, SecretString};
+
+use super::cache::PseudonymCache;
+use super::demographics::DemographicsError;
+use super::{IdentitySource, PseudonymError};
+
+/// The messages and events whose patient differs from the patient index, by what differs: it
+/// names no patient, no number and no sender.
+static COUNTED: OnceLock<Counter<u64>> = OnceLock::new();
+
+/// The messages and events whose patient was compared with nobody, since the configuration says
+/// that the identity source does not offer ITI-78.
+static UNCOMPARED: OnceLock<Counter<u64>> = OnceLock::new();
+
+/// Counts on `meter`, from now on, the patients who differ from the patient index. A second
+/// meter of the process is left out.
+pub fn count_on(meter: &Meter) {
+    COUNTED.get_or_init(|| {
+        meter
+            .u64_counter("ferrobridge.patient_number.differences")
+            .with_description(
+                "Messages and patient events whose patient differs from the patient index",
+            )
+            .build()
+    });
+    UNCOMPARED.get_or_init(|| {
+        meter
+            .u64_counter("ferrobridge.patient_number.uncompared")
+            .with_description(
+                "Messages and patient events whose patient was compared with nobody, since the patient index does not offer ITI-78",
+            )
+            .build()
+    });
+}
+
+/// Counts a patient who was compared with nobody.
+fn uncompared() {
+    if let Some(counted) = UNCOMPARED.get() {
+        counted.add(1, &[]);
+    }
+}
+
+/// What an identity source says when it is asked who has a number.
+#[derive(Debug)]
+pub enum WhoHas {
+    /// It answers.
+    Answered,
+    /// It does not offer the question (ITI-78).
+    NotOffered,
+    /// It refuses the question, for another reason than that.
+    Refused(DemographicsError),
+}
+
+/// How the patient of a message compares with the holder of the number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Compared {
+    /// Nothing says that they are two persons.
+    Same,
+    /// The birth date is the same and no given name is shared.
+    OtherName,
+    /// A given name is shared and the birth date is another one.
+    OtherBirth,
+    /// No given name is shared and the birth date is another one.
+    Another,
+}
+
+/// What a comparison found.
+#[derive(Debug)]
+pub struct Found {
+    /// How the patient compares with the holder of the number.
+    pub compared: Compared,
+    /// For another person, the number with what is stated of both, by which the same question is
+    /// known again. It is for a digest, never to be kept or shown.
+    pub people: Option<SecretString>,
+}
+
+impl From<Compared> for Found {
+    fn from(compared: Compared) -> Self {
+        Self {
+            compared,
+            people: None,
+        }
+    }
+}
+
+/// What is stated of a patient that tells one person from another.
+#[derive(Default, PartialEq, Eq)]
+pub struct Stated {
+    /// The parts of the given names, folded.
+    given: Vec<String>,
+    /// The birth date, to the precision it is stated with.
+    birth: Option<String>,
+}
+
+impl std::fmt::Debug for Stated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stated").finish_non_exhaustive()
+    }
+}
+
+/// Whether a name of the use `named` is one its bearer has: `temp` is given at birth or in an
+/// emergency, and `anonymous` hides who it is.
+// NOTE: FHIR R4 NameUse (https://hl7.org/fhir/R4/valueset-name-use.html); HL7 table 0200 is
+// mapped to it.
+fn is_a_name(named: Option<&str>) -> bool {
+    !matches!(named, Some("temp" | "anonymous"))
+}
+
+impl Stated {
+    /// Returns what the FHIR `patient` states.
+    #[must_use]
+    pub fn of(patient: &Value) -> Self {
+        let names = patient.get("name").and_then(Value::as_array);
+        let given = names
+            .unwrap_or_default()
+            .iter()
+            .filter(|name| is_a_name(name.get("use").and_then(Value::as_str)))
+            .filter_map(|name| name.get("given").and_then(Value::as_array))
+            .flatten()
+            .filter_map(Value::as_str);
+        Self::from_parts(given, patient.get("birthDate").and_then(Value::as_str))
+    }
+
+    /// Returns what `patient` states.
+    #[must_use]
+    pub fn of_typed(patient: &Patient) -> Self {
+        let given = patient
+            .name
+            .iter()
+            .filter(|name| {
+                let named = name.r#use.as_ref().and_then(|named| named.value.as_ref());
+                is_a_name(named.map(ToString::to_string).as_deref())
+            })
+            .flat_map(|name| &name.given)
+            .filter_map(|given| given.value.as_deref());
+        let birth = patient.birth_date.as_ref();
+        let birth = birth.and_then(|birth| birth.value.as_ref());
+        Self::from_parts(given, birth.map(ToString::to_string).as_deref())
+    }
+
+    /// Returns the given names `given` and the birth date `birth` as they are compared: each
+    /// part of a name by itself, since a source writes two names in one field or in two.
+    fn from_parts<'a>(given: impl Iterator<Item = &'a str>, birth: Option<&str>) -> Self {
+        Self {
+            given: given
+                .flat_map(|name| name.split(|c: char| c.is_whitespace() || matches!(c, '.' | '-')))
+                .map(fhir_search::string::fold)
+                .filter(|name| !name.is_empty())
+                .collect(),
+            birth: birth.map(str::to_owned),
+        }
+    }
+
+    /// Whether both a given name and a birth date are stated, without which nobody is
+    /// another person.
+    #[must_use]
+    pub const fn tells(&self) -> bool {
+        !self.given.is_empty() && self.birth.is_some()
+    }
+
+    /// Returns this as one text, the same one whatever the order of the names.
+    fn written(&self) -> String {
+        let mut given: Vec<&str> = self.given.iter().map(String::as_str).collect();
+        given.sort_unstable();
+        let birth = self.birth.as_deref().unwrap_or_default();
+        format!("{birth}\u{1f}{}", given.join("\u{1f}"))
+    }
+
+    /// Whether this states a given name and a birth date wherever `earlier` does, the birth date as
+    /// precisely, without which it says nothing of whom the earlier one was about.
+    #[must_use]
+    pub fn says_no_less_than(&self, earlier: &Self) -> bool {
+        let born = |stated: &Self| stated.birth.as_ref().map_or(0, String::len);
+        (earlier.given.is_empty() || !self.given.is_empty()) && born(self) >= born(earlier)
+    }
+
+    /// Compares this with `held`, what is stated of the holder of the number.
+    ///
+    /// One of the two alone may be corrected: a newborn is named, and a birth date is
+    /// mistyped. An initial is the name it begins, and two birth dates are compared to the
+    /// precision both have. A family name and the sex say nothing: a number can pass to a
+    /// relative, and a marriage changes a name.
+    #[must_use]
+    pub fn compared(&self, held: &Self) -> Compared {
+        let is_other_birth = match (&self.birth, &held.birth) {
+            (Some(born), Some(held)) => {
+                !born.starts_with(held.as_str()) && !held.starts_with(born.as_str())
+            }
+            _ => false,
+        };
+        let is_shared = self.given.iter().any(|one| {
+            held.given
+                .iter()
+                .any(|other| one.starts_with(other.as_str()) || other.starts_with(one.as_str()))
+        });
+        let is_other_name = !is_shared && !self.given.is_empty() && !held.given.is_empty();
+        match (is_other_name, is_other_birth) {
+            (true, true) => Compared::Another,
+            (true, false) => Compared::OtherName,
+            (false, true) => Compared::OtherBirth,
+            (false, false) => Compared::Same,
+        }
+    }
+
+    /// Compares this with each of `held`, whom the number names or named, and returns what the
+    /// nearest of them says: a merged patient is still who they were.
+    fn nearest<'a>(&self, held: impl Iterator<Item = &'a Self>) -> Compared {
+        let mut nearest = None;
+        for compared in held.map(|held| self.compared(held)) {
+            if compared == Compared::Same {
+                return compared;
+            }
+            if matches!(nearest, None | Some(Compared::Another)) {
+                nearest = Some(compared);
+            }
+        }
+        nearest.unwrap_or(Compared::Same)
+    }
+}
+
+/// Somebody the identity source names for a number.
+struct Named {
+    /// Whether they are not merged into another.
+    is_active: bool,
+    /// What it states of them.
+    stated: Stated,
+}
+
+impl Named {
+    /// Returns what the identity source answered of `patient`.
+    // NOTE: PIXm 3.1.0 §2:3.104.4.2: the subsumed patient is the one with `active` `false`.
+    fn of(patient: &Patient) -> Self {
+        let active = patient.active.as_ref().and_then(|active| active.value);
+        Self {
+            is_active: active != Some(false),
+            stated: Stated::of_typed(patient),
+        }
+    }
+}
+
+/// Compares `stated` with everybody `held` names for one number.
+///
+/// Of two active patients nothing says whose the pseudonym is, as around the day a number is
+/// handed on, so whoever is another person than one of them is another person. A merged patient
+/// of whom too little is stated to tell two persons apart vouches for nobody.
+fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
+    let active: Vec<&Named> = held.iter().filter(|one| one.is_active).collect();
+    let is_another = |one: &&Named| stated.compared(&one.stated) == Compared::Another;
+    if active.len() > 1 && active.iter().any(is_another) {
+        return Compared::Another;
+    }
+    let counts = |one: &&Named| one.is_active || one.stated.tells();
+    stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
+}
+
+/// Whom the identity source names for a number.
+pub struct Held {
+    /// The changes of the cache counted before it was asked.
+    changes: Option<u64>,
+    /// Everybody it names, `None` when it does not offer the question.
+    named: Option<Vec<Named>>,
+}
+
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Held").finish_non_exhaustive()
+    }
+}
+
+impl IdentitySource {
+    /// Asks who has the `number` and compares them with `stated`, on behalf of `on_behalf`.
+    ///
+    /// The identity source is not asked when `stated` cannot tell two persons apart. A
+    /// number nobody has is nobody else's. An identity source that does not offer the question
+    /// is compared with nobody when the configuration says so, and fails otherwise.
+    ///
+    /// # Errors
+    /// Returns [`DemographicsError::DomainUnknown`] for a number of a domain the identity source
+    /// does not know, and [`DemographicsError::Upstream`] when the exchange failed.
+    pub async fn holder_compared(
+        &self,
+        number: &SourceIdentifier,
+        stated: &Stated,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Found, DemographicsError> {
+        if !stated.tells() {
+            return Ok(Compared::Same.into());
+        }
+        let held = self.held(number, on_behalf).await?;
+        Ok(self.judged((number, stated), held).await)
+    }
+
+    /// Asks who has the `number`, on behalf of `on_behalf`, for [`IdentitySource::judged`].
+    ///
+    /// # Errors
+    /// Returns the errors of [`IdentitySource::holder_compared`].
+    pub async fn held(
+        &self,
+        number: &SourceIdentifier,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Held, DemographicsError> {
+        let changes = self.cache.as_ref().map(PseudonymCache::changes);
+        let named = match self.having(number, on_behalf).await {
+            Err(error) if !self.offers_patient_search && error.is_not_offered() => None,
+            held => Some(held?.iter().map(|one| Named::of(one.patient())).collect()),
+        };
+        Ok(Held { changes, named })
+    }
+
+    /// Whether what the identity source said when it was asked ahead can still be used: it names
+    /// somebody, and no pseudonym was forgotten since.
+    ///
+    /// A number nobody had can have been given out in the meantime.
+    #[must_use]
+    pub fn stands(&self, held: &Held) -> bool {
+        let is_nobodys = held.named.as_ref().is_some_and(Vec::is_empty);
+        !is_nobodys && held.changes == self.cache.as_ref().map(PseudonymCache::changes)
+    }
+
+    /// Compares what is `stated` of the patient of the `number` with whom the identity source
+    /// `held` it to be.
+    pub async fn judged(
+        &self,
+        (number, stated): (&SourceIdentifier, &Stated),
+        held: Held,
+    ) -> Found {
+        if !stated.tells() {
+            return Compared::Same.into();
+        }
+        let changes = held.changes;
+        let Some(held) = held.named else {
+            uncompared();
+            return Compared::Same.into();
+        };
+        let compared = self.nearest_holder(number, stated, &held).await;
+        if let (Some(cache), Some(changes)) = (&self.cache, changes)
+            && compared == Compared::Same
+            && matches!(held.as_slice(), [one] if one.stated.tells())
+        {
+            cache.confirm(changes, number, &stated.written());
+        }
+        let people = (compared == Compared::Another).then(|| {
+            let mut held: Vec<String> = held.iter().map(|one| one.stated.written()).collect();
+            held.sort_unstable();
+            let number = [number.system(), number.value().expose_secret()].map(str::to_owned);
+            let all = number.into_iter().chain([stated.written()]).chain(held);
+            SecretString::from(all.collect::<Vec<_>>().join("\u{1e}"))
+        });
+        Found { compared, people }
+    }
+
+    /// Returns whether who has the `number` can be the person a merge states as `named`, on behalf
+    /// of `on_behalf`: nobody has it, or they are not another person. Of a name or a birth date
+    /// that is stated alone, nothing may differ.
+    ///
+    /// # Errors
+    /// Returns the errors of [`IdentitySource::holder_compared`].
+    pub async fn holder_fits(
+        &self,
+        number: &SourceIdentifier,
+        named: &Stated,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<bool, DemographicsError> {
+        if named.given.is_empty() && named.birth.is_none() {
+            return Ok(true);
+        }
+        let Some(held) = self.held(number, on_behalf).await?.named else {
+            uncompared();
+            return Ok(true);
+        };
+        let compared = self.nearest_holder(number, named, &held).await;
+        Ok(compared == Compared::Same || named.tells() && compared != Compared::Another)
+    }
+
+    /// Compares `stated` with everybody `held` names for the `number`, counts a difference and
+    /// forgets a number that is of another person.
+    async fn nearest_holder(
+        &self,
+        number: &SourceIdentifier,
+        stated: &Stated,
+        held: &[Named],
+    ) -> Compared {
+        let compared = compared_with(stated, held);
+        if compared == Compared::Another {
+            self.forget_number(number).await;
+        }
+        if compared != Compared::Same {
+            if let Some(counted) = COUNTED.get() {
+                counted.add(1, &[KeyValue::new("differs", compared.differs())]);
+            }
+            tracing::info!(
+                name: "patient_number_compared",
+                differs = compared.differs(),
+                "what is said of a patient differs from the patient index"
+            );
+        }
+        compared
+    }
+
+    /// Whether the identity source confirmed before that the patient of whom `stated` is said has
+    /// the `number`, and its pseudonym is still kept.
+    #[must_use]
+    pub fn is_confirmed(&self, number: &SourceIdentifier, stated: &Stated) -> bool {
+        let cache = self.cache.as_ref();
+        cache.is_some_and(|cache| cache.is_confirmed(number, &stated.written()))
+    }
+
+    /// Asks for the pseudonym of the `number` ahead of whoever needs it, when the answer would be
+    /// kept and none is. It asks for no new pseudonym.
+    pub async fn look_ahead(&self, number: &SourceIdentifier, on_behalf: &OnBehalfOf) {
+        let is_wanted = |cache: &PseudonymCache| cache.serving() && cache.get(number).is_none();
+        if !self.cache.as_ref().is_some_and(is_wanted) {
+            return;
+        }
+        // NOTE: no specification governs this: our own design; whoever needs the pseudonym asks
+        // again, and is told then.
+        if let Err(error) = self.recorded(number, on_behalf).await {
+            tracing::debug!(error = %ferrohealth_server::run::chain(&error), "a pseudonym could not be asked ahead");
+        }
+    }
+
+    /// Forgets what is kept of the `number`, whose patient may be changed or in doubt, on every
+    /// replica.
+    pub(super) async fn forget_number(&self, number: &SourceIdentifier) {
+        let Some(cache) = &self.cache else {
+            return;
+        };
+        let named = (number.system(), number.value().expose_secret());
+        if let Err(error) = cache.forget([named]).await {
+            tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a patient number was forgotten on this replica and could not be announced to the others");
+        }
+    }
+
+    /// Asks for everybody the `number` names or named (ITI-78), and tells an unknown domain from
+    /// an identity source that offers no such question.
+    // NOTE: PDQm 3.2.0 §2:3.78.4.1.3 Case 4 answers an unknown domain with a 404 and a `not-found`
+    // issue, as a server without the resource does; ITI-83 has an answer of its own for the domain.
+    async fn having(
+        &self,
+        number: &SourceIdentifier,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Vec<MatchedPatient>, DemographicsError> {
+        let held = self.matching(number, on_behalf).await;
+        if let Err(DemographicsError::Upstream(error)) = &held
+            && matches!(**error, PdqmError::DomainNotRecognized)
+            && let Err(unknown @ PseudonymError::DomainUnknown { .. }) =
+                self.recorded(number, on_behalf).await
+        {
+            return Err(DemographicsError::DomainUnknown(unknown));
+        }
+        held
+    }
+
+    /// Returns what the identity source says when it is asked who has the number `named`.
+    ///
+    /// # Errors
+    /// Returns [`DemographicsError::Upstream`] when it may answer later.
+    pub async fn says_who_has(
+        &self,
+        named: &SourceIdentifier,
+    ) -> Result<WhoHas, DemographicsError> {
+        match self.having(named, &OnBehalfOf::System).await {
+            Ok(_) => Ok(WhoHas::Answered),
+            Err(error) if error.is_not_offered() => Ok(WhoHas::NotOffered),
+            Err(error) if error.transient() => Err(error),
+            Err(refused) => Ok(WhoHas::Refused(refused)),
+        }
+    }
+}
+
+impl Compared {
+    /// Returns what differs, as the log names it.
+    const fn differs(self) -> &'static str {
+        match self {
+            Self::Same => "nothing",
+            Self::OtherName => "given-name",
+            Self::OtherBirth => "birth-date",
+            Self::Another => "given-name-and-birth-date",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use fhir_types::codec::Value;
+
+    use super::{Compared, Stated};
+
+    /// What `given` and `birth` state.
+    fn stated(given: &[&str], birth: &str) -> Stated {
+        Stated::from_parts(given.iter().copied(), (!birth.is_empty()).then_some(birth))
+    }
+
+    /// Compares the message with the holder.
+    fn compared(message: (&[&str], &str), holder: (&[&str], &str)) -> Compared {
+        stated(message.0, message.1).compared(&stated(holder.0, holder.1))
+    }
+
+    #[test]
+    fn another_name_and_another_birth_date_are_another_person() {
+        let first = (&["Anna"][..], "1940-01-01");
+        assert_eq!(
+            Compared::Another,
+            compared((&["Bram"], "1985-06-15"), first)
+        );
+        assert_eq!(
+            Compared::Another,
+            compared((&["Bram"], "1940-06-15"), first)
+        );
+    }
+
+    #[test]
+    fn a_correction_of_one_of_the_two_is_the_same_person() {
+        let first = (&["Anna", "Maria"][..], "1940-01-01");
+        assert_eq!(
+            Compared::OtherName,
+            compared((&["Bram"], "1940-01-01"), first)
+        );
+        for given in [
+            "Anna",
+            "M.",
+            "ANNA",
+            "Maria Anna",
+            "Ann\u{e1}",
+            "Anna-Sofie",
+        ] {
+            assert_eq!(
+                Compared::OtherBirth,
+                compared((&[given], "1940-10-01"), first),
+                "{given}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_is_not_stated_makes_nobody_another_person() {
+        let first = (&["Anna"][..], "1940-01-01");
+        assert_eq!(Compared::OtherBirth, compared((&[], "1985-06-15"), first));
+        for birth in ["", "1940"] {
+            assert_eq!(Compared::OtherName, compared((&["Bram"], birth), first));
+        }
+        assert_eq!(
+            Compared::OtherBirth,
+            compared((&["Bram"], "1985-06-15"), (&["."], "1940-01-01"))
+        );
+    }
+
+    #[test]
+    fn what_states_less_says_nothing_of_whom_the_earlier_one_was_about() {
+        let earlier = stated(&["Bram"], "1985-06-15");
+        for (given, birth, is_full) in [
+            (&["Bram"][..], "1985-06-15", true),
+            (&["Anna"], "1940-01-01", true),
+            (&["Bram"], "", false),
+            (&["Bram"], "1985", false),
+            (&[], "1985-06-15", false),
+        ] {
+            let later = stated(given, birth);
+            assert_eq!(
+                is_full,
+                later.says_no_less_than(&earlier),
+                "{given:?} {birth}"
+            );
+            assert!(
+                later.says_no_less_than(&stated(&[], "")),
+                "nothing was stated"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_given_for_want_of_one_is_no_name() {
+        // FHIR R4 NameUse: `temp` is assigned at birth or in an emergency.
+        for named in ["temp", "anonymous"] {
+            let patient = format!(
+                r#"{{"resourceType":"Patient","birthDate":"1900-01-01","name":[{{"use":"{named}","given":["Nomen"]}}]}}"#
+            );
+            let patient = serde_json::from_str::<Value>(&patient).expect("a legal Patient");
+            assert!(!Stated::of(&patient).tells(), "{named}");
+        }
+    }
+
+    #[test]
+    fn a_merged_patient_is_still_who_they_were() {
+        let held = || {
+            [
+                stated(&["Nomen"], "1900-01-01"),
+                stated(&["Anna"], "1940-01-01"),
+            ]
+        };
+        let compared = |given, birth| stated(&[given], birth).nearest(held().iter());
+        assert_eq!(Compared::Same, compared("Nomen", "1900-01-01"));
+        assert_eq!(Compared::Same, compared("Anna", "1940-01-01"));
+        assert_eq!(Compared::OtherBirth, compared("Anna", "1941-01-01"));
+        assert_eq!(Compared::Another, compared("Bram", "1985-06-15"));
+        assert_eq!(
+            Compared::Same,
+            stated(&["Bram"], "1985-06-15").nearest(std::iter::empty())
+        );
+    }
+
+    #[test]
+    fn nothing_of_a_patient_is_in_the_debug_text() {
+        assert_eq!(
+            "Stated { .. }",
+            format!("{:?}", stated(&["Anna"], "1940-01-01"))
+        );
+    }
+}

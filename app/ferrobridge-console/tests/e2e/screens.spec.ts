@@ -104,6 +104,18 @@ test('the dismissed failures', async ({ page }) => {
     await capture(page, 'failures-dismissed');
 });
 
+test('the patients to look at, and those of one kind', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures');
+    await page.getByRole('link', { name: 'Patients', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Patients to look at' })).toBeVisible();
+    await expect(page.getByText('The number can be of another person')).toBeVisible();
+    await capture(page, 'failures-patients');
+    await page.goto('/failures/patients?kind=number');
+    await expect(page.getByText('northhosp-adt: 41,872')).toBeVisible();
+    await capture(page, 'failures-patients-number');
+});
+
 test('a retry of the selected failures tells how many it reached', async ({ page }) => {
     // With reduced motion the toast appears without its fade, so the screen shows it whole.
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -153,6 +165,35 @@ test('a patient whom the source removed', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Move to the right record' })).toHaveCount(0);
     await capture(page, 'failure-removed-at-source');
+});
+
+test('a refused registration with a merge behind it', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3117');
+    await expect(page.getByText('2 later messages wait, 1 of them is a merge')).toBeVisible();
+    await capture(page, 'failure-merge-behind');
+});
+
+test('a merge that waits for an operator', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3118');
+    await expect(page.getByRole('heading', { level: 1, name: 'A merge of two patients waits' })).toBeVisible();
+    await expect(page.getByText('Goes on under', { exact: true })).toBeVisible();
+    await expect(page.getByText('Retry puts the two patients together.')).toBeVisible();
+    await capture(page, 'failure-merge-held');
+});
+
+test('a message whose number is of another person', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3116');
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await capture(page, 'failure-another-person');
+    await page.getByRole('button', { name: 'One patient' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('button', { name: 'One patient' })).toBeDisabled();
+    await dialog.getByLabel('Reason').fill('The registry corrected both');
+    await expect(dialog.getByRole('button', { name: 'One patient' })).toBeEnabled();
+    await capture(page, 'failure-another-person-same');
 });
 
 test('what a person says of an allergy that came in words', async ({ page }) => {
@@ -564,6 +605,7 @@ const LISTS = [
     '/runs/5b0c2e94-6d5e-4f3a-9a51-2f0f7c1d8e11',
     '/failures',
     '/failures?tab=resolved',
+    '/failures/patients',
     '/failures?tab=dismissed',
     '/mappings',
     '/mappings/omocl',

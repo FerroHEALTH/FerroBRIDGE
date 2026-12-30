@@ -38,6 +38,7 @@ use crate::identity::derive::DERIVATION;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::CompositionBinding;
 use crate::identity::record::ConsumedSource;
+use crate::identity::record::Delivered;
 use crate::identity::record::EhrSubject;
 use crate::identity::record::Identifier;
 use crate::identity::record::IdentifierQuery;
@@ -564,6 +565,27 @@ impl Store for StateStore {
         .fetch_optional(&self.pool)
         .await?;
         row.map(|row| rows::committed_of_row(&row)).transpose()
+    }
+
+    async fn delivered(&self, entries: &[SourceVersion]) -> Result<Delivered, StoreError> {
+        let of = |part: fn(&SourceVersion) -> &str| entries.iter().map(part).collect::<Vec<_>>();
+        let (is_bound, is_unfinished) = sqlx::query_as(
+            "SELECT coalesce(bool_or(bound), false), coalesce(bool_or(sent AND NOT bound), false) \
+             FROM (SELECT EXISTS (SELECT 1 FROM consumed_source AS c WHERE c.resource_type = a.kind \
+                 AND c.source_id = a.id AND c.version_id = a.version) AS bound, \
+               EXISTS (SELECT 1 FROM committed_source AS c WHERE c.resource_type = a.kind \
+                 AND c.source_id = a.id AND c.version_id = a.version) AS sent \
+               FROM unnest($1::text[], $2::text[], $3::text[]) AS a (kind, id, version)) AS found",
+        )
+        .bind(of(SourceVersion::resource_type))
+        .bind(of(|entry| entry.id().as_str()))
+        .bind(of(rows::version_slot))
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(Delivered {
+            is_bound,
+            is_unfinished,
+        })
     }
 
     async fn record_committed(
