@@ -346,8 +346,11 @@ replayed event that finishes, a work item that is applied. A run that would have
 read the composition and did not resolves nothing, since the composition may be
 deleted, moved or out of the query; the failure stays open with a `not-seen` step
 until an operator dismisses it. A resolved
-failure the lane refuses again is open again; a dismissed one stays
-dismissed.
+failure the lane refuses again is open again. A dismissed one stays
+dismissed while the `reason_code` is the same, and opens again for another. A
+dismissed `patient-removed-at-source` is resolved when the patient is applied again, so
+a later removal asks again. These entries never close by themselves: filter them with
+`reason_code`, and dismiss up to 200 in one call.
 
 ### `GET /operator/failures/{id}`
 
