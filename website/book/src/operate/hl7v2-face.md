@@ -1839,6 +1839,7 @@ The bridge remembers what it stored, for each patient:
 |---|---|
 | The same number and the same content | `AA`. Nothing is stored again. Of a list, only what is new is stored |
 | The same document number, and a completion status (TXA-17) that is a step towards the signature, or another one before it from a newer message | `AA`. The composition gets a new version with the text of the new message ([below](#a-letter-that-is-signed-later)) |
+| Such a next version of a letter that somebody else changed in the record since | `AA`. The new version takes the place of what the other one wrote, and the version before still holds that. The sender gets a warning at TXA-12, and the failures queue lists it as `changed-document-replaced` with the version that held the change. Where nobody can tell who wrote what stood, the entry is `changed-document-unclear` |
 | The same document number and other content otherwise | `AE` at TXA-12. Nothing of the message is stored and the record stays as it is. The failures queue lists it as `document-number-reused` |
 | The same order number of a vaccination and other content | The vaccination stays as it stands, and the other ones of the message are stored ([below](#a-vaccination-that-was-corrected)) |
 | The same number from another assigning authority | A document or a vaccination of its own |
