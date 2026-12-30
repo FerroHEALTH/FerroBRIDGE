@@ -297,7 +297,7 @@ async fn a_cancelled_letter_is_taken_back_where_the_feed_sent_it() -> Result<(),
 }
 
 /// HL7 v2.5.1 §9.2.1.3 has a cancelled document removed, for which its text is not needed. The
-/// OBX is: the structure MDM_T02 requires one (§9.5.2).
+/// OBX is: the structure `MDM_T02` requires one (§9.5.2).
 #[tokio::test]
 async fn a_cancel_without_a_text_is_done() -> Result<(), Box<dyn Error>> {
     let Some(record) = Record::open(DOCUMENTS).await? else {
