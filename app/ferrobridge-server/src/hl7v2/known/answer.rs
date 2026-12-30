@@ -18,6 +18,18 @@ pub(super) const OTHER_PATIENT: (&str, &str) = (
     "this document is stored, and this receiver holds a document of another patient with the same number (TXA-12): ask the sender whether both patients are right",
 );
 
+/// Why a document that takes the place of what somebody else wrote is listed.
+pub(super) const DOCUMENT_CHANGED: (&str, &str) = (
+    "changed-document-replaced",
+    "somebody else changed this document in the record after its sender last sent it, and what this message says takes the place of that: the version before this one still shows it, and a person is asked to look at it",
+);
+
+/// Why a document is listed of which nobody can tell who wrote what it takes the place of.
+pub(super) const DOCUMENT_UNCLEAR: (&str, &str) = (
+    "changed-document-unclear",
+    "the bridge cannot tell whether somebody else changed this document in the record after its sender last sent it, and what this message says takes the place of what stood: the version before this one still shows it, and a person is asked to look at it",
+);
+
 /// Why something the first delivery of a message stored in other words is listed.
 pub(super) const DIFFERS_BEFORE: (&str, &str) = (
     "differs-from-first-delivery",
@@ -151,6 +163,8 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::Changed(why) => of_known(why).1,
         Note::Allergy(word) => word.told().1,
         Note::OtherPatient => OTHER_PATIENT.1,
+        Note::DocumentChanged => DOCUMENT_CHANGED.1,
+        Note::DocumentUnclear => DOCUMENT_UNCLEAR.1,
         Note::Beside => {
             "this is stored, and it may stand in the record twice: an earlier message that may have brought it too was never acknowledged, or came at the same time, so look in the record of the patient and delete one by hand if two are the same"
         }

@@ -34,7 +34,7 @@ const NOTHING_STORED: &str =
 
 /// Returns the refusal a CDR call that reached no usable documented answer
 /// renders as, through the status table.
-pub(super) fn cdr_refusal(error: &CdrError) -> Refused {
+pub(crate) fn cdr_refusal(error: &CdrError) -> Refused {
     Refused::of_answer(&status::of_client_error(error)).with_upstream(error.upstream_status())
 }
 
