@@ -15,8 +15,9 @@ use super::record::{Record, listed};
 use super::{DOCUMENTS, LETTER, PATIENT, mdm, told};
 use crate::hl7v2::meanwhile::{At, Way};
 
-/// What the letter says, and what somebody else makes of it.
-const SAID: [&str; 2] = ["Seen today.", "Seen today, by another application."];
+/// What the letter says, and what somebody else makes of it: "Seen today." and "Seen today!", in
+/// base64.
+const SAID: [&str; 2] = ["U2VlbiB0b2RheS4=", "U2VlbiB0b2RheSE="];
 
 /// The message `control` with the letter dictated.
 fn dictated(control: &str) -> String {
