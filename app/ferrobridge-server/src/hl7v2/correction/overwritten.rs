@@ -188,7 +188,7 @@ fn node<'v>(value: &'v Value, uid: &str) -> Option<&'v Value> {
 }
 
 /// Returns what `node` says, without what names it and who it came from.
-fn content(node: &Value) -> Value {
+pub(in crate::hl7v2) fn content(node: &Value) -> Value {
     match node {
         Value::Array(items) => items.iter().map(content).collect(),
         Value::Object(members) => {

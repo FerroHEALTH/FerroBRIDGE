@@ -18,6 +18,7 @@ use ferrobridge_hl7v2::parse::{Field, Location, Message, Segment};
 use fhir_types::codec::Value;
 
 use super::beside::Beside;
+use super::document_since::{Since, since};
 use super::{
     About, New, Note, Refusal, Settling, Stands, Unsettled, Why, answer, ehrs_of, first, row,
     stands,
@@ -137,6 +138,7 @@ fn said(store: &dyn Store, message: &Message, zones: &Zones<'_>) -> Document {
         content: digest(store, CONTENT, content(message)),
         completion: status.and_then(Completion::of),
         at: made.and_then(|made| instant(made, zones)),
+        version: None,
         before: Vec::new(),
     }
 }
@@ -226,6 +228,32 @@ async fn undecided(
 }
 
 impl<'f> Settling<'f> {
+    /// Notes for the sender and for a person that the message takes the place of what somebody else
+    /// made of its document, shown by the field `at`.
+    fn tell_since(&mut self, since: Since, at: &Location) {
+        let (version, note, (code, reason)) = match since {
+            Since::Same => return,
+            Since::Changed(version) => (version, Note::DocumentChanged, answer::DOCUMENT_CHANGED),
+            Since::Unclear(version) => (version, Note::DocumentUnclear, answer::DOCUMENT_UNCLEAR),
+        };
+        self.notes.push((at.clone(), note));
+        self.open.push(Open {
+            key: format!("{code}/{version}"),
+            code,
+            reason: Cow::Borrowed(reason),
+            composition: Some(version),
+        });
+    }
+
+    /// Leaves out what is told of a document that somebody else changed, for a message that is
+    /// stored already: what stands now is what it stored, and the change before it was told then.
+    pub(super) fn forget_changed(&mut self) {
+        let of_a_change = [Note::DocumentChanged, Note::DocumentUnclear];
+        self.notes.retain(|(_, note)| !of_a_change.contains(note));
+        let codes = [answer::DOCUMENT_CHANGED.0, answer::DOCUMENT_UNCLEAR.0];
+        self.open.retain(|open| !codes.contains(&open.code));
+    }
+
     /// Holds the document of the message against the one stored under its
     /// number for the same patient.
     pub(super) async fn document(
@@ -286,7 +314,7 @@ impl<'f> Settling<'f> {
                     waits = true;
                     continue;
                 }
-                let update = match stands {
+                let mut update = match stands {
                     Stands::Here(update) => update,
                     Stands::Elsewhere(_) => {
                         elsewhere = true;
@@ -304,6 +332,8 @@ impl<'f> Settling<'f> {
                         return Err(Unsettled::Refused(Box::new(Refusal::new(why, at))));
                     }
                     Plan::Change => {
+                        let since = since(facade, ingest, &document, &mut update).await?;
+                        self.tell_since(since, &at);
                         record.at = record.at.max(document.at);
                         record.before = document.before;
                         record.before.push(document.content);
@@ -356,6 +386,7 @@ mod tests {
             content: Digest::of(format!("{code}{text}").as_bytes()),
             completion: Completion::of(code),
             at: format!("2026-12-04T09:{minute:02}:00Z").parse().ok(),
+            version: None,
             before: Vec::new(),
         }
     }

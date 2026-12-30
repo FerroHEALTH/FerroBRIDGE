@@ -90,6 +90,8 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
+  here.
 - [Records under an earlier template](#records-under-an-earlier-template-0049): 0.0.49 reads them by their
   id again, and needs FerroEHR 6.0.0-rc19 to correct laboratory reports from before 0.0.48.
 - [Stop every older replica](#stop-every-older-replica-0049): every step to 0.0.49 in order, and what to look at in
@@ -137,6 +139,24 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Stop every older replica (0.0.50)
+
+0.0.50 keeps with each letter from HL7 v2 the version of the composition it was last set in. An older replica cannot
+read a row that holds it: it answers the next message about that letter with `AR`, so a signed letter does not take the
+place of the dictated one. Look first whether each sender keeps its messages while nobody answers.
+
+1. Stop every older replica, and wait until the last one is gone.
+2. Back up the database of the state store.
+3. Start one replica of 0.0.50, and wait until `GET /health/readiness` answers `200`.
+4. Start the other replicas, and the console of the same release.
+
+From an earlier release than 0.0.49, do [every step to 0.0.49](#stop-every-older-replica-0049) with the program of
+0.0.50 in its place.
+
+**To go back,** stop every replica of 0.0.50, restore the backup of the state store and start 0.0.49. Without the backup
+0.0.49 cannot read the letters that 0.0.50 wrote. What 0.0.50 stored in the CDR stays there. The backup holds everybody
+who was erased since, so [forget them again](patient-numbers.md#after-a-restore).
 
 ### Records under an earlier template (0.0.49)
 
