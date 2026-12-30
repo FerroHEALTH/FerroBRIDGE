@@ -53,14 +53,14 @@ async fn less_said_behind(merge: bool) -> Result<(), Box<dyn Error>> {
     backlog.work().await?;
     let settled = backlog.settle("one", Decision::Discard).await?;
     if merge {
-        assert_eq!(Settled::MergeStays, settled);
+        assert_eq!(Settled::MergeStays, settled, "the merge is kept");
         backlog.settle("one", Decision::Retry).await?;
     }
     backlog.work().await?;
-    assert_eq!(vec!["two"], backlog.index.sent());
+    assert_eq!(vec!["two"], backlog.index.sent(), "nothing is fed");
     let asks = waits("one", "number-of-another-person");
-    assert_eq!(vec![asks], backlog.parked().await?);
-    assert_eq!(1, backlog.open_entries().await?);
+    assert_eq!(vec![asks], backlog.parked().await?, "it is asked about");
+    assert_eq!(1, backlog.open_entries().await?, "in one entry");
     Ok(())
 }
 
