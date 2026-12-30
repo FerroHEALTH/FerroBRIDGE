@@ -450,7 +450,9 @@ impl Mapping {
             declare_note(&note, &mut warnings, &mut bundle);
         }
         let template = template.ok_or_else(|| refused(OperationError::CanonicalTemplate))?;
-        let program = select_by_template(self.programs.programs(), &template)
+        let read = (self.programs.reading(&template))
+            .map_or(template, |index| TemplateId::new(index.template_id()));
+        let program = select_by_template(self.programs.programs(), &read)
             .map_err(|source| refused(OperationError::Select { source }))?;
         claim(
             &mut bundle,

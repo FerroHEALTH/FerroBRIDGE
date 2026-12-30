@@ -37,6 +37,7 @@ use super::Written;
 use super::binding::Engined;
 use super::binding::canonical_as;
 use super::binding::canonical_of;
+use super::binding::refuse_newer;
 use super::binding::representation;
 use super::binding::resource_source;
 use super::binding::strict_read;
@@ -54,6 +55,7 @@ use super::refusal::ehr_refusal;
 use super::refusal::engine_refusal;
 use super::refusal::precondition_refusal;
 use super::refusal::store_refusal;
+use super::refusal::unprocessable;
 use super::refusal::upstream_refusal;
 use super::replace::Part;
 use super::replace::Sent;
@@ -524,11 +526,7 @@ impl Ingest<'_> {
                 (version, composition.clone())
             }
             CompositionUpdateOutcome::UnprocessableEntity { body } => {
-                return Err(upstream_refusal(
-                    status::UNPROCESSABLE,
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    &body,
-                ));
+                return Err(unprocessable(&body, composition));
             }
             CompositionUpdateOutcome::PreconditionFailed { body, headers } => {
                 return Err(precondition_refusal(
@@ -607,12 +605,13 @@ pub(super) fn rooted_at(program: &Loaded, entry: &engine::entry::Entry) -> Resul
 ///
 /// Returns a [`Refused`] when the standing composition does not read back,
 /// its entries cannot be named, or the program holds no root at the entry's
-/// place.
+/// place, and [`refuse_newer`] for a record that a newer release stored.
 pub(super) fn writing_under(
     program: &Loaded,
     revision: &Revision<'_>,
 ) -> Result<(Loaded, Option<Part>), Refused> {
     let index = program.index();
+    refuse_newer(revision.standing, index.template_id())?;
     let standing = canonical_as(revision.standing, index.template_id(), index.generation())?;
     match engine::entry::entry_named(program.program(), index, &standing, revision.entry_path)? {
         Some(entry) => Ok((rooted_at(program, &entry)?, Part::of(standing, entry))),

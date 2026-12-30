@@ -16,6 +16,7 @@ use openehr_mapping_core::index::WebTemplateIndex;
 
 use crate::resolve::program::Program;
 use crate::resolve::program::binding::TemplateId;
+use crate::resolve::versions::reads;
 
 /// Why a program does not join the set.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -81,6 +82,16 @@ impl ProgramSet {
     #[must_use]
     pub fn template(&self, id: &TemplateId) -> Option<&WebTemplateIndex> {
         self.templates.get(id.as_str())
+    }
+
+    /// Returns the index a record of the template `stored` is read through: that of the template
+    /// itself, or of another version of it that reads the record ([`reads`]).
+    #[must_use]
+    pub fn reading(&self, stored: &TemplateId) -> Option<&WebTemplateIndex> {
+        self.template(stored).or_else(|| {
+            (self.templates.values().rev())
+                .find(|index| reads(index.template_id(), stored.as_str()))
+        })
     }
 
     /// Returns whether the set holds no program.

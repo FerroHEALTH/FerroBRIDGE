@@ -108,7 +108,7 @@ pub(crate) async fn transaction(
         &resolved,
     );
     let base_url = &cx.facade.settings().base_url;
-    let plan = entry_plan::plan(cx.facade, bundle.document()).await?;
+    let plan = entry_plan::plan((cx.facade, &client), bundle.document()).await?;
     let entries = bundle
         .document()
         .get("entry")

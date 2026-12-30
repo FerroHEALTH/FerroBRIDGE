@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use fhir_types::codec::Value;
+use fhirconnect::resolve::versions::reads;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -33,7 +34,6 @@ use super::{
     Update, nodes,
 };
 use crate::cdr::ids::{ContributionUid, EhrId};
-use crate::cdr::versions::reads;
 use crate::facade::commit;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::identity::message::MessageKey;

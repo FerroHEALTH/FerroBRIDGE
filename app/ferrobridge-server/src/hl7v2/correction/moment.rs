@@ -139,6 +139,7 @@ pub(super) mod tests {
 
     use super::{join, of_another_report};
     use crate::hl7v2::correction::changes::planned;
+    use crate::hl7v2::correction::overwritten::Overwritten;
     use crate::hl7v2::correction::placing::{Doubt, Places, places};
     use crate::hl7v2::correction::read::{Order, orders};
     use crate::hl7v2::correction::refusal::Why;
@@ -206,6 +207,7 @@ pub(super) mod tests {
             of_one_device: true,
             block: unit.kin.block.clone(),
             own_time: unit.kin.own_time.clone(),
+            set_in: None,
             nodes: Vec::new(),
         });
         let time = order.units.first().and_then(|unit| unit.measured.clone());
@@ -357,7 +359,8 @@ pub(super) mod tests {
                 });
                 let sent: Vec<Sent<'_>> = sent.collect();
                 let report = record.reports.first().expect("the report");
-                let planned = planned(report, &sent).expect("no result is refused alone");
+                let planned = planned(report, &sent, &Overwritten::default())
+                    .expect("no result is refused alone");
                 found = places(report, &planned);
             });
         });

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::Path;
+use std::sync::Arc;
 
 use ferrobridge_server::cdr::CdrClient;
 use ferrobridge_server::cdr::config::CdrConfig;
@@ -46,6 +47,8 @@ use openehr_am::v2_4::aom2::archetype::authored_archetype::AuthoredArchetype;
 use openehr_am::v2_4::aom2::constraint_model::c_complex_object::CComplexObject;
 use openehr_am::v2_4::aom2::constraint_model::c_object::CObject;
 use openehr_am::v2_4::aom2::terminology::archetype_terminology::ArchetypeTerminology;
+use openehr_mapping_core::index::WebTemplateIndex;
+use openehr_mapping_core::template::TemplateSource;
 use openehr_rm::v1_2::composition::composition::Composition;
 use wiremock::Mock;
 use wiremock::MockServer;
@@ -80,6 +83,39 @@ pub(crate) fn library(names: &[&str]) -> Result<Library, Box<dyn Error>> {
 /// Returns a client of the CDR at `base`.
 pub(crate) fn client(base: &str) -> Result<CdrClient, Box<dyn Error>> {
     Ok(CdrClient::new(&CdrConfig::new(base.parse()?))?)
+}
+
+/// Returns the index of each template of `library` under the id `earlier` gives it, as the server
+/// builds that of a template it ships: the CDR serves the same nodes in ADL 2, with other names.
+pub(crate) fn indexes_under(
+    library: &Library,
+    earlier: impl Fn(&str) -> String,
+) -> Result<BTreeMap<String, Arc<WebTemplateIndex>>, Box<dyn Error>> {
+    let mut indexes = BTreeMap::new();
+    for shipped in library.iter() {
+        let id = earlier(shipped.id());
+        let index = match shipped.source() {
+            TemplateSource::Opt2 {
+                template,
+                prohibited_attributes,
+                ..
+            } if id != shipped.id() => {
+                let mut template = template.clone();
+                let (_, version) = id.rsplit_once(".v").ok_or("the id has a version")?;
+                version.clone_into(&mut template.archetype_id.release_version);
+                let source = TemplateSource::Opt2 {
+                    template,
+                    prohibited_attributes: prohibited_attributes.clone(),
+                    resolved_id: id.clone(),
+                };
+                Arc::new(WebTemplateIndex::build(&source)?)
+            }
+            _ => Arc::clone(shipped.index()),
+        };
+        assert_eq!(id, index.template_id(), "the index names the version");
+        indexes.insert(id, index);
+    }
+    Ok(indexes)
 }
 
 /// Settles `library` in the CDR `cdr` once and returns the keeper.
@@ -620,8 +656,8 @@ async fn a_held_template_holds_back_its_own_programs_until_the_cdr_serves_it()
         Some(keeper.library()),
     )
     .await?;
-    let compiled = programs::compile_sets(&sets, &templates)?
-        .with_holds(std::sync::Arc::clone(keeper.holds()));
+    let compiled =
+        programs::compile_sets(&sets, &templates)?.with_holds(Arc::clone(keeper.holds()));
 
     keeper.settle().await?;
     let refused = compiled

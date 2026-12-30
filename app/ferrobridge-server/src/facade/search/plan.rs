@@ -13,7 +13,6 @@
 //! paths, its values bound as AQL parameters.
 
 use crate::cdr::ids::EhrId;
-use crate::cdr::versions::reads;
 use crate::facade::search::Declared;
 use crate::facade::search::aql;
 use crate::facade::search::aql::Conditions;
@@ -29,6 +28,7 @@ use crate::identity::record::CompositionBinding;
 use fhir_search::date::DateValue;
 use fhir_search::prefix::Prefix;
 use fhir_search::token::{System, Token};
+use fhirconnect::resolve::versions::reads;
 use openehr_query::ast::IdentifiedPath;
 use openehr_query::ast::WhereExpr;
 use openehr_query::lexer::CompOp;

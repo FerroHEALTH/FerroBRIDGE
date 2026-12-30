@@ -23,6 +23,7 @@ use fhirconnect::engine::subject::SubjectIdentifier;
 use fhirconnect::engine::traverse::error::EngineError;
 use fhirconnect::engine::traverse::occurrence::split_into;
 use fhirconnect::operations::alone::at_the_time_of_its_results;
+use fhirconnect::resolve::versions::{is_later, reads};
 use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
@@ -60,6 +61,7 @@ use super::RepresentationError;
 use super::Update;
 use super::Written;
 use super::order::just_written;
+use super::refusal;
 use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
 use super::replace::Part;
@@ -117,6 +119,45 @@ pub(super) fn strict_read(composition: &CanonicalComposition) -> Result<Composit
     })
 }
 
+/// Where a composition names the archetype of its root and its template.
+const ROOT_ID: &str = "/archetype_node_id";
+const ROOT_ARCHETYPE: &str = "/archetype_details/archetype_id/value";
+const TEMPLATE_ID: &str = "/archetype_details/template_id/value";
+
+/// Returns the template that the body of `composition` names, which can be an earlier version
+/// of the one its program is over ([`as_the_record_stands`]).
+pub(super) fn stated_template(composition: &CanonicalComposition) -> &str {
+    let stated = composition.value().pointer(TEMPLATE_ID);
+    let stated = stated.and_then(serde_json::Value::as_str);
+    stated.unwrap_or_else(|| composition.template_id())
+}
+
+/// Returns `next`, which follows the version `standing`, under a template that can follow it.
+///
+/// The root of a composition over an ADL 2 template is named by the template with its version,
+/// and every version of one composition has the same root id (openEHR RM EHR,
+/// `VERSIONED_COMPOSITION.Archetype_node_id_valid`), so it stays under the version it was stored
+/// with. One over an OPT 1.4 template names an archetype there and moves to the present one.
+pub(super) fn as_the_record_stands(
+    next: CanonicalComposition,
+    standing: &CanonicalComposition,
+) -> CanonicalComposition {
+    let held = |place: &str| standing.value().pointer(place);
+    let stays = held(ROOT_ID).is_some() && held(ROOT_ID) == held(TEMPLATE_ID);
+    let (template_id, generation) = (next.template_id().to_owned(), next.generation());
+    let mut value = next.into_value();
+    if stays {
+        for place in [ROOT_ID, ROOT_ARCHETYPE, TEMPLATE_ID] {
+            if let (Some(named), Some(held)) = (value.pointer_mut(place), held(place)) {
+                *named = held.clone();
+            }
+        }
+    } else if let Some(named) = value.pointer_mut(TEMPLATE_ID) {
+        *named = serde_json::Value::String(template_id.clone());
+    }
+    CanonicalComposition::new(value, template_id, generation)
+}
+
 /// Returns the composition the CDR stored, or the built one.
 ///
 /// The CDR is the authority on what it stored, so its representation wins when
@@ -139,6 +180,24 @@ pub(super) fn representation(
     }
 }
 
+/// Refuses an update of `stored`, which stands under a later version of the template `mapped`.
+///
+/// A mapping over the earlier version knows nothing of what the later one added, so its next
+/// version would lose that (openEHR AM Identification §4.4.3).
+///
+/// # Errors
+///
+/// The refusal of a record that a newer release stored, naming both templates.
+pub(super) fn refuse_newer(stored: &Composition, mapped: &str) -> Result<(), Refused> {
+    let details = stored.archetype_details.as_ref();
+    match details.and_then(|details| details.template_id.as_ref()) {
+        Some(held) if is_later(&held.value, mapped) => {
+            Err(refusal::of_a_later_version(&held.value, mapped))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Returns the canonical form of a composition the CDR served, under the
 /// template and generation of `like`.
 ///
@@ -155,16 +214,22 @@ pub(super) fn canonical_of(
 }
 
 /// Returns the canonical form of a composition the CDR served, under
-/// `template_id` and `generation`.
+/// `template_id` and `generation`, whichever version of that template it names.
 ///
 /// # Errors
 ///
-/// The refusal of [`canonical_of`].
-pub(super) fn canonical_as(
+/// The refusal of [`canonical_of`], and [`refusal::of_another_template`] for a record that a
+/// mapping over `template_id` does not read ([`reads`]).
+pub(crate) fn canonical_as(
     stored: &Composition,
     template_id: &str,
     generation: Generation,
 ) -> Result<CanonicalComposition, Refused> {
+    let details = stored.archetype_details.as_ref();
+    let held = details.and_then(|details| details.template_id.as_ref());
+    if let Some(held) = held.filter(|held| !reads(template_id, &held.value)) {
+        return Err(refusal::of_another_template(&held.value, template_id));
+    }
     let value = openehr_its::json::to_canonical_json(stored)
         .parse::<serde_json::Value>()
         .map_err(|source| {
@@ -353,7 +418,7 @@ impl Ingest<'_> {
             traffic.record_run(program.program().context().as_str(), built.is_ok());
         }
         if let (Err(error), Some(queue)) = (&built, self.failures) {
-            super::refusal::queued(queue, program, inbound, error).await;
+            refusal::queued(queue, program, inbound, error).await;
         }
         let built = built.inspect_err(|_| {
             if let Some(usage) = self.usage {
@@ -490,14 +555,17 @@ impl Ingest<'_> {
         change: commit::Change,
         composition: &CanonicalComposition,
     ) -> Result<crate::cdr::commit::CommitContext, Refused> {
-        commit::context(change, &self.settings.system_id, composition.template_id()).map_err(
-            |error| {
-                Refused::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Issue::error(IssueType::Exception).diagnosing(chain(&error)),
-                )
-            },
+        commit::context(
+            change,
+            &self.settings.system_id,
+            stated_template(composition),
         )
+        .map_err(|error| {
+            Refused::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Issue::error(IssueType::Exception).diagnosing(chain(&error)),
+            )
+        })
     }
 
     /// Records the identity of a committed write that came in under `number`,

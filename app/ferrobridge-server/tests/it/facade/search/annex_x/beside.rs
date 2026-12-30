@@ -73,7 +73,7 @@ async fn entries_by_version(base: &str, address: &str) -> Result<Vec<usize>, Box
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn send(
+pub(super) async fn send(
     facade: &Arc<Facade>,
     method: &str,
     path: &str,
@@ -96,7 +96,7 @@ async fn send(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn resource(group: &Group) -> serde_json::Value {
+pub(super) fn resource(group: &Group) -> serde_json::Value {
     let mut resource = about(group.resource.clone(), NUMBER);
     resource["meta"] = serde_json::json!({ "profile": [group.profile] });
     resource
@@ -107,7 +107,7 @@ fn resource(group: &Group) -> serde_json::Value {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn composition(address: &str) -> Result<serde_json::Value, Box<dyn Error>> {
+pub(super) async fn composition(address: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(reqwest::Client::new()
         .get(address)
         .header("Accept", "application/json")
@@ -145,7 +145,7 @@ async fn written(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn stored(facade: &Arc<Facade>) -> Result<String, Box<dyn Error>> {
+pub(super) async fn stored(facade: &Arc<Facade>) -> Result<String, Box<dyn Error>> {
     let (compositions, mut whole) = written(facade, &group_condition()).await?;
     let (_, mut medicines) = written(facade, &group_medication_use()).await?;
     let (_, allergies) = written(facade, &group_allergy_intolerance()).await?;
@@ -215,7 +215,7 @@ fn unidentified(node: &mut serde_json::Value) {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn read(
+pub(super) async fn read(
     facade: &Arc<Facade>,
     kind: &str,
     address: &str,
@@ -247,7 +247,7 @@ async fn read(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn kept(stood: &serde_json::Value, stands: &serde_json::Value) {
+pub(super) fn kept(stood: &serde_json::Value, stands: &serde_json::Value) {
     for member in ["composer", "context", "category", "language", "territory"] {
         assert_eq!(stood[member], stands[member], "{member} stands as it stood");
     }

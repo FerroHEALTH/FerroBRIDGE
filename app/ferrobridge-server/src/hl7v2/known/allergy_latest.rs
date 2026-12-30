@@ -4,6 +4,8 @@
 //! How an allergy the bridge stored stands in the record now: as the bridge wrote it,
 //! as somebody else did, or not at all. No specification governs this: our own design.
 
+use std::sync::Arc;
+
 use http::StatusCode;
 
 use super::allergies::ALLERGY;
@@ -43,16 +45,22 @@ pub(super) async fn latest(
     ehrs: &[EhrId],
 ) -> Result<Latest, Unsettled> {
     let id = one.resource.as_deref().unwrap_or_default();
-    let Stands::Here(update) = stands(facade, (ALLERGY, id), ehrs).await? else {
+    let Stands::Here(mut update) = stands(facade, (ALLERGY, id), ehrs).await? else {
         return Ok(Latest::Gone);
     };
     let binding = &update.binding;
     let (ehr, container) = (binding.ehr(&update.id)?, binding.container(&update.id)?);
-    match ingest.latest(&ehr, &container).await {
-        Ok((version, _)) if one.version.as_deref() == Some(version.value()) => {
-            Ok(Latest::Ours(update, version.value().to_owned()))
+    match ingest.finished(&ehr, &container).await {
+        Ok(Some(standing)) => {
+            let version = standing.uid.value().to_owned();
+            update.standing = Some(Arc::new(standing));
+            Ok(if one.version.as_ref() == Some(&version) {
+                Latest::Ours(update, version)
+            } else {
+                Latest::Another(update, version)
+            })
         }
-        Ok((version, _)) => Ok(Latest::Another(update, version.value().to_owned())),
+        Ok(None) => Ok(Latest::Gone),
         Err(refused) => match refused.status() {
             StatusCode::GONE | StatusCode::NOT_FOUND => Ok(Latest::Gone),
             // An author is still writing it, so it is no longer what the bridge wrote.

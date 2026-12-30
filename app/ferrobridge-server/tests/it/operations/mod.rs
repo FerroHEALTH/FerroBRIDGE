@@ -11,6 +11,7 @@
 mod answers;
 mod display;
 mod dose_steps;
+mod earlier_medication;
 pub(crate) mod hl7v2_document;
 pub(crate) mod hl7v2_laboratory;
 pub(crate) mod hl7v2_laboratory_out;

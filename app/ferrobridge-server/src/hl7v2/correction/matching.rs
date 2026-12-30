@@ -169,6 +169,7 @@ pub(super) const fn why(refusal: plan::Refusal) -> Why {
         plan::Refusal::AlreadyFinal => Why::AlreadyFinal,
         plan::Refusal::TakenAway => Why::TakenAway,
         plan::Refusal::ReadsOtherwise => Why::ReadsOtherwise,
+        plan::Refusal::ChangedSince => Why::ChangedSince,
         plan::Refusal::OtherDevice => Why::OtherDevice,
         plan::Refusal::ValueOfOtherDevice => Why::ValueOfOtherDevice,
         plan::Refusal::ValueLeftOut => Why::ValueLeftOut,

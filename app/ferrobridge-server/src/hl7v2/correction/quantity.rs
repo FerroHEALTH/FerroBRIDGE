@@ -174,6 +174,18 @@ pub(super) fn quantity_of(
     })
 }
 
+/// Returns the digests that the `number` with the UCUM `unit` of a record can have in a message
+/// ([`quantity_of`]): with its unit as a code of UCUM, and as it is written there.
+pub(super) fn of_record(store: &dyn Store, number: &str, unit: &str) -> Vec<Digest> {
+    let number = canonical(number);
+    let hows = [UCUM, "written"].into_iter();
+    let digests = number.map(|number| {
+        hows.map(|how| digest(store, QUANTITY, [&number, how, unit]))
+            .collect()
+    });
+    digests.unwrap_or_default()
+}
+
 /// Returns the UCUM code of the unit of `result` (OBX-6), or the unit as it is written when
 /// it names none, each with what it is. The unit its source gives a test is told from one
 /// that is sent, and from none.

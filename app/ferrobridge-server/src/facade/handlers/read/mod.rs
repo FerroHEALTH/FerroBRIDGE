@@ -75,7 +75,7 @@ pub(crate) async fn read(
 ) -> Result<axum::response::Response, Refusal> {
     let (internal, binding) = bound(facade, (headers, uri), (resource_type, id), readable).await?;
     let placed = Placed::of(facade, &binding, &internal)?;
-    let read = placed.fetch(facade, client, &binding).await?;
+    let read = placed.fetch(client).await?;
     let modified = last_modified(&read)?;
     let rendered = placed
         .render(facade, client, &read, (resource_type, &internal, &binding))
@@ -145,7 +145,7 @@ pub(crate) async fn assembled(
         ));
     }
     let placed = Placed::of(facade, &binding, &internal)?;
-    let read = placed.fetch(facade, client, &binding).await?;
+    let read = placed.fetch(client).await?;
     read.goes_out(COMPOSITION, &internal)?;
     let bundle = assemble(
         facade,
@@ -307,7 +307,7 @@ pub(crate) async fn vread(
             )),
         ));
     }
-    let read = placed.read(facade, held, &binding)?;
+    let read = placed.read(held)?;
     let modified = last_modified(&read)?;
     let rendered = placed
         .render(facade, client, &read, (resource_type, &internal, &binding))
@@ -335,7 +335,7 @@ pub(crate) async fn current(
         return Ok(None);
     };
     let placed = Placed::of(facade, &binding, id)?;
-    let read = placed.fetch(facade, client, &binding).await?;
+    let read = placed.fetch(client).await?;
     let rendered = placed
         .render(facade, client, &read, (resource_type, id, &binding))
         .await?;
@@ -397,35 +397,20 @@ impl Placed {
         })
     }
 
-    /// Returns the version of the placed composition a read gives, read
-    /// against the template `binding` names.
-    async fn fetch(
-        &self,
-        facade: &Facade,
-        client: &CdrClient,
-        binding: &CompositionBinding,
-    ) -> Result<Read, Refusal> {
+    /// Returns the version of the placed composition a read gives, as
+    /// its program reads it.
+    async fn fetch(&self, client: &CdrClient) -> Result<Read, Refusal> {
         let (held, later_draft) = given(client, &self.ehr_id, &self.container).await?;
         Ok(Read {
             later_draft,
-            ..self.read(facade, held, binding)?
+            ..self.read(held)?
         })
     }
 
-    /// Returns `held` read against the template `binding` names.
-    fn read(
-        &self,
-        facade: &Facade,
-        held: Stored,
-        binding: &CompositionBinding,
-    ) -> Result<Read, Refusal> {
+    /// Returns `held` as the program of the placed resource reads it.
+    fn read(&self, held: Stored) -> Result<Read, Refusal> {
         Ok(Read {
-            composition: canonical(
-                facade,
-                &self.ehr_id,
-                &held.composition,
-                &binding.template_id,
-            )?,
+            composition: canonical(&self.ehr_id, &held.composition, self.program.index())?,
             version: held.uid,
             audit: held.audit,
             state: held.state,

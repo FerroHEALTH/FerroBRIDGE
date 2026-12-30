@@ -19,6 +19,7 @@ use ferrobridge_server::misfiled::{MISFILED, Misfiled, Scope};
 use ferrobridge_server::store::Store;
 
 use super::merged::{OLD, OTHER};
+use super::untraced::{UNTRACED, change};
 use super::{CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
 
 /// A test [`PANEL`] does not have.
@@ -165,6 +166,63 @@ async fn what_a_person_wrote_before_the_move_is_never_deleted() -> Result<(), Bo
         let left = if is_edited { left } else { Vec::new() };
         assert_eq!(left, laboratory.record_of(OLD).await?, "edited {is_edited}");
     }
+    Ok(())
+}
+
+/// Nobody can tell in the copy who wrote what stands, so nothing is put over it but a correction,
+/// which is never passed over (HL7 table 0085, `C`).
+#[tokio::test]
+async fn a_value_somebody_else_changed_before_the_move_gives_way_to_a_correction_alone()
+-> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = Arc::new(StateStore::open(&store).await?);
+    let opened = Laboratory::open_over(Policy::CreateOnFirstWrite, map).await?;
+    let laboratory = opened.ok_or("the harness is admitted")?;
+    let merge = laboratory.merged().await;
+    laboratory.accepted(PANEL).await?;
+    laboratory
+        .stored_as(|report| change(&mut report["content"]))
+        .await?;
+    drop(merge);
+    laboratory.accepted(OTHER).await?;
+    carried(&laboratory.facade, &store).await?;
+    let own = async || -> Result<_, Box<dyn Error>> {
+        let mut reports = laboratory.record_of(OLD).await?;
+        let (_, results) = reports.pop().ok_or("the report was moved")?;
+        assert!(reports.is_empty(), "one report was moved");
+        Ok(results)
+    };
+    let sodium = || analyte(SODIUM, 140.0, "Final");
+    let changed = vec![analyte(POTASSIUM, 4.5, "Final"), sodium()];
+    assert_eq!(changed, own().await?);
+
+    let again = Oru {
+        control: "ORU-2",
+        minute: 20,
+        results: &[(POTASSIUM, "5.4", "F")],
+        ..PANEL
+    };
+    let (code, ack) = laboratory.send(again).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(ack.contains(UNTRACED), "the sender is told: {ack}");
+    assert_eq!(changed, own().await?, "{ack}");
+
+    let corrected = Oru {
+        control: "ORU-3",
+        minute: 30,
+        results: &[(POTASSIUM, "5.4", "C")],
+        ..CORRECTED
+    };
+    let (code, ack) = laboratory.send(corrected).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(ack.contains(UNTRACED), "the sender is told: {ack}");
+    assert_eq!(
+        vec![analyte(POTASSIUM, 5.4, "Corrected"), sodium()],
+        own().await?,
+        "{ack}"
+    );
     Ok(())
 }
 

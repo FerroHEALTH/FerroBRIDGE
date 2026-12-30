@@ -499,7 +499,11 @@ async fn precondition(
     let (version, held) = read::version::version_of_etag(client, ehr_id, container, text).await?;
     let composition = match held {
         Some(composition) => composition,
-        None => read::version::followed_version(client, ehr_id, &version).await?,
+        None => {
+            read::version::followed_version(client, ehr_id, &version)
+                .await?
+                .composition
+        }
     };
     Ok((version, composition))
 }
@@ -580,7 +584,7 @@ pub(crate) fn store_refusal(error: &crate::identity::store::StoreError) -> Refus
 }
 
 /// Returns the refusal a malformed stored identifier renders as.
-fn store_identifier(error: &impl std::fmt::Display) -> Refusal {
+pub(super) fn store_identifier(error: &impl std::fmt::Display) -> Refusal {
     reply::refusal(
         StatusCode::INTERNAL_SERVER_ERROR,
         Issue::error(IssueType::Exception).diagnosing(format!(

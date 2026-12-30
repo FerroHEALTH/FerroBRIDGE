@@ -330,7 +330,7 @@ pub(super) fn told(stood: &Value, item: &Value) -> BTreeSet<Loss> {
 }
 
 /// Returns the JSON pointer of `node`, a value in `within`.
-fn pointer_to(within: &Value, node: &Value) -> Option<String> {
+pub(super) fn pointer_to(within: &Value, node: &Value) -> Option<String> {
     if std::ptr::eq(within, node) {
         return Some(String::new());
     }

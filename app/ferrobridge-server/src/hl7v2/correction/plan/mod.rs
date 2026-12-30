@@ -96,6 +96,12 @@ pub enum Plan {
     /// What stands stays, and the message says something else beside its value
     /// that is not taken in.
     Kept,
+    /// Somebody else changed what stands since, and the message only says again what was reported
+    /// before that.
+    Overwritten,
+    /// It takes its place, and what somebody else wrote beside the value and it says nothing of
+    /// stays.
+    Beside,
     /// A newer message set what stands.
     Older,
 }
@@ -113,6 +119,9 @@ pub enum Refusal {
     /// reference range, flag or method, and does not say that it corrects the
     /// first.
     ReadsOtherwise,
+    /// Somebody else changed the final result since, and it is sent again otherwise than it was
+    /// first and does not say that it corrects one.
+    ChangedSince,
     /// Another device gives another value for a final result.
     OtherDevice,
     /// A device is said to give no result while the value of another one stands.
@@ -236,7 +245,7 @@ pub fn decide(stored: &Stored, said: &Said) -> Result<Plan, Refusal> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::BTreeMap;
 
     use super::super::devices::is_apart;
@@ -247,7 +256,7 @@ mod tests {
 
     /// What a message of `minute` says with the OBX-11 `status` and `value`,
     /// which is empty for none, and no comment.
-    pub(super) fn said(status: &str, value: &str, minute: u8) -> Said {
+    pub(in crate::hl7v2::correction) fn said(status: &str, value: &str, minute: u8) -> Said {
         commented(status, (value, &[]), minute)
     }
 
@@ -284,7 +293,7 @@ mod tests {
     }
 
     /// The result `said` left.
-    pub(super) fn stored(said: &Said) -> Stored {
+    pub(in crate::hl7v2::correction) fn stored(said: &Said) -> Stored {
         Stored {
             what: said.what.clone(),
             apart: said.apart.clone(),
@@ -303,15 +312,18 @@ mod tests {
             of_one_device: true,
             block: None,
             own_time: None,
+            set_in: None,
             nodes: Vec::new(),
         }
     }
 
     /// The result takes the place of the other without correcting it.
-    pub(super) const REPLACES: Result<Plan, Refusal> = Ok(Plan::Replace { corrects: false });
+    pub(in crate::hl7v2::correction) const REPLACES: Result<Plan, Refusal> =
+        Ok(Plan::Replace { corrects: false });
 
     /// The result corrects the other.
-    pub(super) const CORRECTS: Result<Plan, Refusal> = Ok(Plan::Replace { corrects: true });
+    pub(in crate::hl7v2::correction) const CORRECTS: Result<Plan, Refusal> =
+        Ok(Plan::Replace { corrects: true });
 
     #[test]
     fn a_correction_takes_the_place_of_whatever_stands() {

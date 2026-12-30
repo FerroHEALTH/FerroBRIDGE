@@ -48,8 +48,21 @@ impl Hospital {
         map: Arc<dyn identity::store::Store>,
     ) -> Result<Self, Box<dyn Error>> {
         let cdr = containers::cdr().await?;
+        let address = cdr.base_url().to_owned();
+        let opened = Self::open_at((cdr, &address), template, (postgres, store), map);
+        Box::pin(opened).await
+    }
+
+    /// Starts what [`Hospital::open_over`] starts over `cdr`, which the bridge reaches at
+    /// `address`.
+    pub(super) async fn open_at(
+        (cdr, address): (containers::Cdr, &str),
+        template: &str,
+        (postgres, store): (containers::Postgres, Store),
+        map: Arc<dyn identity::store::Store>,
+    ) -> Result<Self, Box<dyn Error>> {
         crate::facade_e2e::upload_published(cdr.base_url(), template).await?;
-        let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
+        let client = CdrClient::new(&CdrConfig::new(address.parse()?))?;
         let set = programs::read_set(std::path::Path::new(MAPPING))?;
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;

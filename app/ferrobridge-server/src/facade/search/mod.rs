@@ -34,7 +34,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 
-use crate::cdr::versions::reads;
 use crate::facade::engine;
 use crate::facade::programs::Programs;
 use crate::facade::search::aql::Conditions;
@@ -45,6 +44,7 @@ use crate::facade::search::declaration::Parameter;
 use crate::facade::search::declaration::ParameterType;
 use crate::facade::search::template::Placement;
 use crate::mappings::tree::Tree;
+use fhirconnect::resolve::versions::reads;
 use openehr_query::ast::IdentifiedPath;
 use openehr_query::lexer::CompOp;
 

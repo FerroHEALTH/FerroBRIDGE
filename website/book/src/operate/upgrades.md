@@ -90,6 +90,11 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Records under an earlier template](#records-under-an-earlier-template-0049): 0.0.49 reads them by their
+  id again, and needs FerroEHR 6.0.0-rc19 to correct laboratory reports from before 0.0.48.
+- [Stop every older replica](#stop-every-older-replica-0049): every step to 0.0.49 in order, and what to look at in
+  the record afterwards. Begin here. It needs FerroEHR 6.0.0-rc19, and no new
+  template, grant or migration.
 - [Templates that forbid a provider](#templates-that-forbid-a-provider-0049): 0.0.49 names who provides the
   results of a report. A CDR with a template of your own that forbids it refuses the report.
 - [Stop every older replica](#stop-every-older-replica-0048): every step to 0.0.48 in order, from 0.0.47 and
@@ -132,6 +137,76 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
   answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Records under an earlier template (0.0.49)
+
+A record stays under the version of the template it was stored with. 0.0.48 answered `500` to a read by
+id of each laboratory report that 0.0.44 to 0.0.47 stored from HL7 v2, and of its results. 0.0.44 to
+0.0.48 do the same for the records that 0.0.43 and earlier stored over `mpd` and `annex-x`. 0.0.49 reads
+them. Nothing in the record was changed, and you have nothing to repair.
+
+A correction of such a laboratory report is stored under the present template. FerroEHR takes that
+from 6.0.0-rc19 on. An earlier FerroEHR refuses the correction, so upgrade it first.
+
+An update of a record of `mpd` or `annex-x` stays under the version it was stored with, because openEHR
+wants one root id in every version of a composition. What only the present version has a place for is
+refused with `422`, which names both versions, and nothing is changed. Store that as a new record.
+
+Go back to an earlier release only when you have to. A release that ships an earlier version of a
+template reads the records of the later one without what only that version holds, and from 0.0.49 on
+it refuses to update them with `422`.
+
+### Stop every older replica (0.0.49)
+
+0.0.49 is not rolled out one replica at a time. It adds no template, no migration, no grant and no key of the
+configuration to what 0.0.48 asks. From an earlier release, do
+[every step to 0.0.48](#stop-every-older-replica-0048) with the program of 0.0.49 in its place, and these steps too.
+
+**In the days before, while the old release runs:**
+
+1. Bring FerroEHR to 6.0.0-rc19 or later. An earlier one refuses the correction of laboratory reports that stand under
+   [an earlier version of their template](#records-under-an-earlier-template-0049).
+2. When you store laboratory reports from HL7 v2 under a template of your own, look whether it
+   [forbids a provider](#templates-that-forbid-a-provider-0049).
+3. Tell the makers of your FHIR clients that `POST /fhir/toopenehr?format=flat` takes no document any more, that a
+   transaction checks `request.ifMatch` of a `PUT` entry, and that a discharge report with a medicine without a name is
+   [refused as a whole](../integrate/operations.md#from-a-document-to-the-record).
+4. Run `config check`, `mapping check` and `ferrobridge check` of 0.0.49 with your configuration.
+
+**In the night:**
+
+1. Stop every older replica, and wait until the last one is gone. 0.0.49 keeps with each result the version of the
+   composition it was last set in, and an older replica cannot read a row that holds it: it answers the next message
+   about that order with `AR`. Look first whether each sender keeps its messages while nobody answers.
+2. Back up the database of the state store.
+3. Start one replica of 0.0.49, and wait until `GET /health/readiness` answers `200`.
+4. Start the other replicas, and the console of the same release.
+
+**In the days after,** look at what earlier releases stored. The upgrade changes none of it:
+
+1. **Discharge letters** that gave a medicine as a `Medication` resource, stored since 0.0.23: the order has no name of
+   its medicine. The original document in the composition has it, unless you asked for `format=flat`. Convert the letter
+   again and replace the composition.
+2. **Laboratory results that a client changed over FHIR.** 0.0.48 and earlier could answer a correction of the
+   laboratory with `AA` and not store it. Compare these reports with the laboratory, and
+   [find those whose results the bridge cannot find](hl7v2-face.md#a-message-stored-in-part), with the query under
+   "A result that somebody else changed in the record".
+3. **Medicine orders that a client updated to another strength under the same code.** The total daily amount and the
+   directions of the old strength can stand beside the new one.
+4. **Prescriptions** that gave the medicine as a `Medication` resource: its name stands in the medication details and not
+   in the medication item (`at0070`).
+5. **Reports that a client wrote over FHIR** with results of another time than the report: the results stand at the
+   time of the report.
+6. **Reports that another observer corrected:** the corrected value stands under the first author, until the laboratory
+   sends it again.
+7. **Events that the outbound FHIR lane set aside as failed.** A change of a record that stands under
+   [an earlier version of its template](#records-under-an-earlier-template-0049) was not sent.
+   [Retry each such event](../integrate/change-feed.md#poisoned-events-and-the-dead-letter-store).
+
+**To go back,** stop every replica of 0.0.49, restore the backup of the state store and start 0.0.48. Without the backup
+0.0.48 starts too, since the store holds no migration it does not know. It then cannot read the results of the orders
+that 0.0.49 wrote. What 0.0.49 stored in the CDR stays there. The backup holds everybody who was erased since, so
+[forget them again](patient-numbers.md#after-a-restore).
 
 ### Templates that forbid a provider (0.0.49)
 

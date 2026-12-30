@@ -22,6 +22,7 @@ mod culture_changed;
 mod devices;
 pub(super) mod disputed;
 mod doctors;
+mod earlier;
 mod ended;
 mod files;
 mod ids;
@@ -29,14 +30,18 @@ mod inr;
 mod kept;
 mod local_codes;
 mod local_values;
+mod meanwhile;
 mod merged;
 pub(super) mod moved;
 mod none;
 mod observers;
+mod overruled;
+mod overruled_beside;
 mod partly;
 mod pending;
 mod remarked;
 mod resent;
+mod settled;
 mod sources;
 mod specimens;
 mod statuses;
@@ -45,6 +50,7 @@ mod tried;
 mod unitless;
 mod unnamed;
 mod untold;
+mod untraced;
 mod withdrawn;
 
 use std::error::Error;
@@ -284,8 +290,22 @@ impl Laboratory {
             return Ok(None);
         }
         let cdr = containers::cdr().await?;
+        let address = cdr.base_url().to_owned();
+        let kept = (ehr_policy, template);
+        let opened = Self::open_at((cdr, &address), kept, map, failures);
+        Box::pin(opened).await.map(Some)
+    }
+
+    /// Starts what [`Laboratory::open_on`] starts over `cdr`, which the bridge reaches at
+    /// `address`.
+    async fn open_at(
+        (cdr, address): (containers::Cdr, &str),
+        (ehr_policy, template): (Policy, &str),
+        map: Arc<dyn Store>,
+        failures: Option<Arc<Queue>>,
+    ) -> Result<Self, Box<dyn Error>> {
         crate::facade_e2e::upload_published(cdr.base_url(), template).await?;
-        let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
+        let client = CdrClient::new(&CdrConfig::new(address.parse()?))?;
         let set = programs::read_set(std::path::Path::new(MAPPING))?;
         let templates =
             programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
@@ -314,13 +334,13 @@ impl Laboratory {
                 .with_search(catalog, search::Limits::default()),
         );
         let (serving, source) = Self::serve(Arc::clone(&facade), failures).await?;
-        Ok(Some(Self {
+        Ok(Self {
             cdr,
             answering: (pix, names),
             facade,
             serving,
             source,
-        }))
+        })
     }
 
     /// Starts the face over `facade`, with `failures` as the queue, and returns it with the

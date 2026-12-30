@@ -1,1 +1,0 @@
-- **A report that names its order by a number in the reference no longer stores the number of the one who asked as the number of the laboratory.** A `DiagnosticReport.basedOn.identifier` typed `PLAC` in HL7 v2-0203 is named as not stored, and so is each of several orders, of which the last one was stored (#3746).

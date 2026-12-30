@@ -280,7 +280,7 @@ async fn count_entries(
         };
         *budget = left;
         for (position, row) in rows.iter().enumerate() {
-            let read = read_row(facade, plan, row, position)?;
+            let read = read_row(plan, row, position)?;
             for entry in matched(plan, &read, row, position)? {
                 if !entry.is_about_patient() || !entry.is_admitted() {
                     continue;
