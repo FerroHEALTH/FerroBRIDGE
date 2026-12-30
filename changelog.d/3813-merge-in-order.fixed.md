@@ -7,9 +7,9 @@
 - **A correction frees what waits behind a refused registration.** It is applied in the place of the refused message, and the merges
   behind it follow. A message that leaves out the given name or the birth date the refused one stated corrects nothing and waits, and a
   correction may keep the time it had at first (#3813).
-- **Nobody is merged into a number that is in question.** A merge is parked while one of its two numbers waits for an operator
-  (`merge-number-in-question`), and when the patient index has another person under the number it goes into than the merge names
-  (`merge-into-another-person`). The entry of a merge shows both numbers and what a retry does, and a retry of several entries leaves
+- **Nobody is merged into a number that is in question.** A merge waits while an operator is asked whose one of its two numbers is,
+  and the correction starts it. It is parked when the patient index has another person under the number it goes into than the merge
+  names (`merge-into-another-person`). The entry of a merge shows both numbers and what a retry does, and a retry of several entries leaves
   a merge where it is (#3813).
 - **An update that is older than what the bridge has of the patient is no longer left out without a word.** The sender reads a
   warning at EVN-2, or MSH-7 (#3813).

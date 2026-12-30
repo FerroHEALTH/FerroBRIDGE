@@ -3059,10 +3059,12 @@ alone is applied when it states no less; a merge is a fact nothing replaces. It 
 the retry policy of `[inbound]`, while an earlier event about either of them is
 on its way: a registration, from whichever source, or a merge into the patient
 that ends, which the event names beside its sealed body (`survivor`). After the
-last attempt it is parked as `merge-awaits-registration` (#3813). While an earlier event about
-either number waits for an operator the merge is parked at once, as `merge-number-in-question`. The sealed body
+last attempt it is parked as `merge-awaits-registration` (#3813). While an
+operator is asked whose one of the numbers is, the merge waits with no attempt taken and no entry of its own, and what answers
+the question wakes it in the same transaction (`inbound::question`). It is parked as `merge-number-in-question` only when the
+message in question is cleared, and as `merge-behind-discarded` when it is discarded and the merge names nobody. The sealed body
 holds the name and the birth date the message states of the survivor (PID-5, PID-7), and these are compared with who has that number
-(ITI-78): another person parks it as `merge-into-another-person`. Before each event is fed the
+(ITI-78): another person, or another name or birth date when it states that alone, parks it as `merge-into-another-person`. Before each event is fed the
 worker holds its item for another lease, and stops when another replica took the item since. An item that is
 due keeps its place in the queue when more is said of its patient; a merge goes to
 the end, behind the registrations it needs. The body is cleared once its event is

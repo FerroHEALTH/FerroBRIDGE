@@ -28,10 +28,11 @@ use secrecy::{ExposeSecret as _, SecretString};
 use uuid::Uuid;
 
 use super::asks::{
-    AWAITS_REGISTRATION, INTO_ANOTHER_PERSON, NUMBER_IN_QUESTION, OLDER_THAN_APPLIED,
+    AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, NUMBER_IN_QUESTION,
+    OLDER_THAN_APPLIED,
 };
 use super::event::Change;
-use super::order::{Merge, Turn};
+use super::question::{Merge, Turn};
 use super::store::{Claimed, InboxStore, WorkKey};
 use super::told::{Told, is_merge, is_replaced_by, named_survivor};
 use super::worker::{Attempt, Came, Failed, Handler};
@@ -321,8 +322,8 @@ impl Apply {
         let patient = typed(&minimised(resolved, tenant, entity))?;
         let survivor = survivor_of(resolved, tenant)?;
         if let Some(survivor) = &survivor {
-            self.in_turn(item, event, survivor).await?;
             let named = named_survivor(resolved);
+            self.in_turn(item, event, (survivor, &named)).await?;
             self.is_survivor(survivor, &named).await?;
         }
         self.is_the_holder(&item.key, &local, &patient).await?;
@@ -366,25 +367,29 @@ impl Apply {
     }
 
     /// Fails a merge when the patient index has another person under `survivor`, the number it goes
-    /// into, than the one it states as `named`. A merge that states less is not compared.
+    /// into, than the one it states as `named`. A merge that states nobody is not compared.
     async fn is_survivor(&self, survivor: &SourceIdentifier, named: &Stated) -> Result<(), Failed> {
-        let compared = self
+        let fits = self
             .identity
-            .holder_compared(survivor, named, &OnBehalfOf::System);
-        match held_by(compared.await)? {
-            Compared::Another => Err(refused(INTO_ANOTHER_PERSON)),
-            Compared::Same | Compared::OtherName | Compared::OtherBirth => Ok(()),
+            .holder_fits(survivor, named, &OnBehalfOf::System);
+        if held_by(fits.await)? {
+            Ok(())
+        } else {
+            Err(refused(INTO_ANOTHER_PERSON))
         }
     }
 
     /// Refuses, for now, the merge of the patient of `item` into `survivor` that `event` says,
-    /// while something about either of them that came before it is still on its way, and until a
-    /// person decides while it is in question itself.
+    /// while something about either of them that came before it is still on its way, and has it wait
+    /// for the answer while a person is asked whose one of the numbers is.
+    ///
+    /// When the last message about `survivor` was refused or dismissed, only a merge that says in
+    /// full whom it takes the survivor for, `named`, goes on, since that is compared.
     async fn in_turn(
         &self,
         item: &Claimed,
         event: Option<Uuid>,
-        survivor: &SourceIdentifier,
+        (survivor, named): (&SourceIdentifier, &Stated),
     ) -> Result<(), Failed> {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(());
@@ -400,11 +405,19 @@ impl Apply {
             .map_err(|_unread| unavailable())?;
         match turn {
             Turn::Now => Ok(()),
+            Turn::Dismissed | Turn::Refused { .. } if named.tells() => Ok(()),
+            Turn::Dismissed => Err(refused(BEHIND_DISCARDED)),
             Turn::Early => Err(Failed {
                 failure: Failure::Transient,
                 reason: Cow::Borrowed(AWAITS_REGISTRATION),
             }),
-            Turn::InQuestion => Err(refused(NUMBER_IN_QUESTION)),
+            Turn::Refused { is_cleared: false } | Turn::InQuestion => Err(Failed {
+                failure: Failure::Transient,
+                reason: Cow::Borrowed(NUMBER_IN_QUESTION),
+            }),
+            Turn::Refused { is_cleared: true } | Turn::Unanswered => {
+                Err(refused(NUMBER_IN_QUESTION))
+            }
         }
     }
 
@@ -549,7 +562,7 @@ impl Handler for Apply {
 
 /// Returns how a patient `compared` with who has the number, or how a failed question fails the
 /// item.
-fn held_by(compared: Result<Compared, DemographicsError>) -> Result<Compared, Failed> {
+fn held_by<T>(compared: Result<T, DemographicsError>) -> Result<T, Failed> {
     compared.map_err(|error| {
         if error.transient() {
             Failed {

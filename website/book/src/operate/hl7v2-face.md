@@ -745,12 +745,18 @@ faster than the bridge applies them, as when an interface engine sends what it k
 - A merge that waits is tried again after each wait of [`[inbound]`](configuration.md#inbound) `backoff`, up to `max_attempts` tries.
   Then it is parked with the reason `merge-awaits-registration`, and the [failures queue](operator-api.md#get-operatorfailures) lists it.
   Settle the registration it waits for, and retry the merge.
-- A merge is not applied while one of its two numbers has a parked entry that came before it, from whichever source: it is not certain
-  then whose number it is. It is parked at once as `merge-number-in-question`. Settle that entry first, by a correction or a decision, and
-  then retry the merge. A correction does not start it by itself.
+- A merge waits while an operator is asked whose one of its two numbers is (`number-of-another-person`), from whichever source that
+  message came. It has no entry of its own then: the entry of the number counts it among what waits behind it. The correction, or
+  "One patient", starts it by itself. When you discard the message in question, a merge that does not name the patient it goes into is
+  parked as `merge-behind-discarded`. When the bridge cleared that message meanwhile (`parked_body_retention`), the merge is parked as
+  `merge-number-in-question`, and a later message about the number that is applied starts it still.
+- A merge into a number whose registration was refused for another reason is sent to the identity source when it names the patient it goes
+  into, and waits when it does not. When the identity source refuses it, it is parked as `feed-refused`. The correction of the
+  registration starts it by itself in both cases.
 - A merge states the patient it goes into (PID-5 and PID-7). When the patient index has another person under that number, by the rule of
   [another person](#a-number-of-another-person), nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
-  again. A merge without a given name or a birth date is not compared.
+  again. When the message names only one of the two, a given name or a birth date, that one has to agree. A merge that names neither is
+  not compared.
 - A merge recorded before the last message about its old number is not applied by itself, since the number can be
   somebody else's by now. The answer is `AA` with a warning at MRG-1, and the merge is parked with the reason
   `merge-older-than-applied`. Look in the source system whether both numbers are of one patient. Retry the entry to have the

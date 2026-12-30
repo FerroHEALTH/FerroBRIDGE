@@ -364,7 +364,8 @@ reason. An entry on allergies that came in words (`allergy-stored-in-words`,
 `says` of it, once somebody did. It lists at most 50 without an answer and then at most 50 with one,
 the newest first, and `waiting` counts all without one. No document here holds the words.
 An open entry about a merge of two patients names both numbers in `merge`, `from` for the one that ends and `into` for the one that goes on.
-An open entry of a patient event also says what waits `behind` it: how many `messages`, and how many of them are `merges`
+An open entry of a patient event also says what waits `behind` it: how many `messages`, and how many of them are `merges`,
+with the merges of other patients into this number that wait for the answer
 ([the order of a sender's messages](hl7v2-face.md#the-order-of-a-senders-messages)).
 
 ### `POST /operator/failures/retry`

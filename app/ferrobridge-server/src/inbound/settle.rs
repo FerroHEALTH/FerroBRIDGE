@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::asks::{self, BEHIND_DISCARDED, OLDER_THAN_APPLIED};
 use super::bodies::clear_bodies;
 use super::order::behind;
+use super::question::answered;
 use super::store::{InboxStore, Replay, WorkKey, listed};
 use crate::failures::REMOVED;
 use crate::retry::{Decided, Decision};
@@ -97,6 +98,7 @@ impl InboxStore {
         }
         if decided.decision == Decision::Discard {
             became = dropped(&mut tx, key).await?;
+            answered(&mut tx, key, false).await?;
         }
         tx.commit().await?;
         Ok(became)
@@ -154,7 +156,7 @@ async fn dropped(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
 ) -> Result<Settled, sqlx::Error> {
-    let behind = behind(&mut **tx, key).await?;
+    let behind = behind(tx, key).await?;
     let next: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM inbound_event \
          WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL \

@@ -19,8 +19,10 @@ use std::time::Duration;
 use sqlx::postgres::PgPool;
 use uuid::Uuid;
 
+use super::asks::NUMBER_IN_QUESTION;
 use super::bodies::{body_context, clear_bodies};
 use super::event::{Change, Event};
+use super::question::{LOOKS_AGAIN, answered};
 use crate::failures::same_patient::{NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS};
 use crate::failures::{Failed, Link, REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
 use crate::store::claim::{Claim, millis};
@@ -155,6 +157,9 @@ pub enum Returned {
     Park(std::borrow::Cow<'static, str>),
     /// Not attempted: no slot was free, or the source is disabled.
     Defer(Duration),
+    /// It waits for what an operator is asked about, which wakes it: not attempted, and nobody is
+    /// asked about it.
+    Await,
 }
 
 /// One parked item, as the operator API lists it.
@@ -426,6 +431,7 @@ impl InboxStore {
             Returned::Retry(delay) => ("retry", delay, None),
             Returned::Park(reason) => ("park", Duration::ZERO, Some(reason)),
             Returned::Defer(delay) => ("defer", delay, None),
+            Returned::Await => ("defer", LOOKS_AGAIN, Some(NUMBER_IN_QUESTION.into())),
         };
         let mut tx = self.pool.begin().await?;
         let kept: Option<(bool, Option<Uuid>)> = sqlx::query_as(
@@ -442,7 +448,7 @@ impl InboxStore {
                next_at = CASE \
                  WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
                  ELSE now() + $6 * interval '1 millisecond' END, \
-               park_reason = CASE WHEN $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
+               park_reason = CASE WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
                holder = NULL, leased_until = NULL, updated_at = now() \
              WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
                AND holder = $8 AND state = 'running' \
@@ -470,6 +476,9 @@ impl InboxStore {
         {
             clear_bodies(&mut tx, &item.key, item.event).await?;
         }
+        if is_applied && same.is_some() {
+            answered(&mut tx, &item.key, true).await?;
+        }
         if same == Some(true) && is_applied {
             crate::failures::resolved(
                 &mut tx,
@@ -493,6 +502,7 @@ impl InboxStore {
             })
         };
         if same == Some(true)
+            && how != "defer"
             && let Some(asks) = asks
         {
             listed(&mut tx, &item.key, asks).await?;

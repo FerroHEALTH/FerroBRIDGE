@@ -18,6 +18,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use super::asks::NUMBER_IN_QUESTION;
 use super::store::{Claimed, InboxStore, Outcome, Returned};
 use crate::retry::{Failure, Next, Policy};
 use crate::sources::{Source, Sources};
@@ -30,6 +31,13 @@ pub struct Failed {
     pub failure: Failure,
     /// The reason a parked item carries, which names no value of a record.
     pub reason: Cow<'static, str>,
+}
+
+impl Failed {
+    /// Whether the item is no failure: it waits for what an operator is asked about.
+    fn awaits_an_answer(&self) -> bool {
+        self.failure == Failure::Transient && self.reason == NUMBER_IN_QUESTION
+    }
 }
 
 /// What an attempt at a work item came to.
@@ -180,6 +188,7 @@ impl Pool {
                 Next::Retry(delay) => Returned::Retry(delay),
                 Next::Park => Returned::StillHeld,
             },
+            Err(failed) if failed.awaits_an_answer() => Returned::Await,
             Err(failed) => match self.next(failed.failure, item) {
                 Next::Retry(delay) => Returned::Retry(delay),
                 Next::Park => Returned::Park(failed.reason),

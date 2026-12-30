@@ -194,6 +194,35 @@ impl IdentitySource {
         if !stated.tells() {
             return Ok(Compared::Same);
         }
+        self.nearest_holder(number, stated, on_behalf).await
+    }
+
+    /// Returns whether who has the `number` can be the person a merge states as `named`, on behalf
+    /// of `on_behalf`: nobody has it, or they are not another person. Of a name or a birth date
+    /// that is stated alone, nothing may differ.
+    ///
+    /// # Errors
+    /// Returns [`DemographicsError::Upstream`] when the exchange failed.
+    pub async fn holder_fits(
+        &self,
+        number: &SourceIdentifier,
+        named: &Stated,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<bool, DemographicsError> {
+        if named.given.is_empty() && named.birth.is_none() {
+            return Ok(true);
+        }
+        let compared = self.nearest_holder(number, named, on_behalf).await?;
+        Ok(compared == Compared::Same || named.tells() && compared != Compared::Another)
+    }
+
+    /// Asks who has the `number`, compares them with `stated` and counts a difference.
+    async fn nearest_holder(
+        &self,
+        number: &SourceIdentifier,
+        stated: &Stated,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<Compared, DemographicsError> {
         let held = self.matching(number, on_behalf).await?;
         let compared = stated.nearest(held.iter().map(|one| Stated::of_typed(one.patient())));
         if compared != Compared::Same {

@@ -605,8 +605,12 @@ async fn has_merge(queue: &Queue, target: &Target) -> Result<bool, Refused> {
     let Some(key) = &target.inbound else {
         return Ok(false);
     };
-    let waiting = crate::inbound::order::behind(queue.pool(), key).await;
+    let waiting = async {
+        let mut connection = queue.pool().acquire().await?;
+        crate::inbound::order::behind(&mut connection, key).await
+    };
     waiting
+        .await
         .map(|waiting| waiting.has_merge())
         .map_err(|error| unavailable(&error))
 }

@@ -353,10 +353,14 @@ impl Queue {
             tenant,
             entity,
         };
-        let waiting = crate::inbound::order::behind(&self.pool, &key).await?;
-        let behind = (waiting.messages > 0).then(|| Behind {
-            messages: waiting.messages.cast_unsigned(),
-            merges: waiting.merges.cast_unsigned(),
+        let waiting = crate::inbound::order::behind(&mut *self.pool.acquire().await?, &key).await?;
+        let messages = waiting.messages.saturating_add(waiting.joining);
+        let behind = (messages > 0).then(|| Behind {
+            messages: messages.cast_unsigned(),
+            merges: waiting
+                .merges
+                .saturating_add(waiting.joining)
+                .cast_unsigned(),
         });
         let from = key.entity;
         Ok((waiting.into.map(|into| Merge { from, into }), behind))

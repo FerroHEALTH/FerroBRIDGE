@@ -17,3 +17,6 @@ CREATE INDEX inbound_event_survivor ON inbound_event (tenant, survivor)
     WHERE survivor IS NOT NULL;
 CREATE INDEX inbound_event_waiting ON inbound_event (source_id, tenant, entity_key, id)
     WHERE body IS NOT NULL;
+-- A merge that waits for an answer about a number is woken by it.
+CREATE INDEX inbound_work_in_question ON inbound_work (source_id)
+    WHERE state = 'pending' AND park_reason = 'merge-number-in-question';

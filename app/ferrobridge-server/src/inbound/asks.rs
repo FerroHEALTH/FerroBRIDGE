@@ -11,10 +11,11 @@ pub(super) const AWAITS_REGISTRATION: &str = "merge-awaits-registration";
 /// It is older than what its patient applied, and the number it ends can be somebody else's since.
 pub(super) const OLDER_THAN_APPLIED: &str = "merge-older-than-applied";
 
-/// What stood before it about its old number was discarded.
+/// What stood before it about one of its two numbers was discarded.
 pub(super) const BEHIND_DISCARDED: &str = "merge-behind-discarded";
 
-/// Something that came before it about one of its two numbers waits for a person itself.
+/// Whose one of its two numbers is waits for a person. The merge waits too, and is listed under this
+/// reason only when the message in question is cleared.
 pub(super) const NUMBER_IN_QUESTION: &str = "merge-number-in-question";
 
 /// Who has the number it goes into is another person than the one it names.
@@ -32,15 +33,15 @@ const ASKS: [(&str, &str); 5] = [
     ),
     (
         BEHIND_DISCARDED,
-        "a message about the number that ends was dismissed, and this merge came after it. Look in the source system whether both numbers are of one patient. Retry this to put the two patients together, or dismiss it to leave them apart",
+        "the message before this merge, about one of its two numbers, was dismissed. Look in the source system whether both numbers are of one patient. Retry this to put the two patients together, or dismiss it to leave them apart",
     ),
     (
         NUMBER_IN_QUESTION,
-        "one of the two numbers of this merge has an entry of its own in this queue, so it is not certain whose number it is. Settle that entry first. Retry this to put the two patients together then, or dismiss it to leave them apart",
+        "one of the two numbers of this merge has an entry of its own in this queue, so it is not certain whose number it is. Settle that entry first. This merge goes on by itself once a message about that number is applied. Retry this to put the two patients together when none comes, or dismiss it to leave them apart",
     ),
     (
         INTO_ANOTHER_PERSON,
-        "the patient index has another person under the number this merge goes into than the merge names: the given name and the birth date are both different. Nobody was merged. Correct the number at the source, or the person in the patient index. A retry compares them again, and puts the two patients together only when they fit. Dismiss this to leave them apart",
+        "the patient index has another person under the number this merge goes into than the merge names: the given name and the birth date are both different, or the one of them that the merge names is. Nobody was merged. Correct the number at the source, or the person in the patient index. A retry compares them again, and puts the two patients together only when they fit. Dismiss this to leave them apart",
     ),
 ];
 

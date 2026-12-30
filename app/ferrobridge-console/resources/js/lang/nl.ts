@@ -425,9 +425,9 @@ export const nl: ConsoleMessages = {
                     'Een van de twee patiënten is niet op tijd geregistreerd. Kijk of beiden geregistreerd zijn.',
                 'merge-older-than-applied':
                     'De samenvoeging is ouder dan wat is toegepast op het nummer dat vervalt, dat nu van iemand anders kan zijn.',
-                'merge-behind-discarded': 'Een eerder bericht over het nummer dat vervalt is afgewezen.',
+                'merge-behind-discarded': 'Een eerder bericht over een van de twee nummers is afgewezen.',
                 'merge-number-in-question':
-                    'Een van de twee nummers staat hier zelf nog open, dus het is niet zeker van wie het is. Handel dat eerst af.',
+                    'Een van de twee nummers staat hier zelf nog open, dus het is niet zeker van wie het is. Handel dat eerst af. Een juist bericht over dat nummer start deze samenvoeging vanzelf.',
                 'merge-into-another-person':
                     'De patiëntenindex heeft een andere persoon onder het nummer waar deze in opgaat. Verbeter het nummer bij de bron, of de persoon in de patiëntenindex, voordat je opnieuw probeert.',
                 parked: 'Deze samenvoeging van twee patiënten is niet toegepast.',
