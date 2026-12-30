@@ -130,8 +130,8 @@ pub(crate) async fn asked_ahead(
 }
 
 /// Compares `patient`, a FHIR `Patient`, with the one who has their number at the identity
-/// source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number.
-/// One without a number is compared with nobody.
+/// source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number
+/// when that answer still stands. One without a number is compared with nobody.
 ///
 /// # Errors
 ///
@@ -153,6 +153,7 @@ pub(crate) async fn compared(
     let is_of = |ahead: &Ahead| {
         ahead.number.system() == number.system()
             && ahead.number.value().expose_secret() == number.value().expose_secret()
+            && !matches!(&ahead.held, Ok(held) if !identity.stands(held))
     };
     let compared = if let Some(ahead) = ahead.filter(is_of) {
         match ahead.held {

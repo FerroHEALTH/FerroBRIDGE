@@ -313,6 +313,15 @@ impl IdentitySource {
         Ok(Held { changes, named })
     }
 
+    /// Whether what the identity source said when it was asked ahead can still be used: it names
+    /// somebody, and no pseudonym was forgotten since. A number nobody had can have been given
+    /// out in the meantime.
+    #[must_use]
+    pub fn stands(&self, held: &Held) -> bool {
+        let is_nobodys = held.named.as_ref().is_some_and(Vec::is_empty);
+        !is_nobodys && held.changes == self.cache.as_ref().map(PseudonymCache::changes)
+    }
+
     /// Compares what is `stated` of the patient of the `number` with whom the identity source
     /// `held` it to be.
     pub async fn judged(

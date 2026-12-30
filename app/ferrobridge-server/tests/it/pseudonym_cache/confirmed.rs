@@ -27,7 +27,7 @@ use wiremock::MockServer;
 
 use super::e2e::{BRIDGE, PSEUDONYMS, SECRET, STATUS_EVERY, SUBJECTS, bridge_config, until};
 use super::order::{Replica, replicas};
-use crate::support::{PDQ_PATH, mount_holder, mount_pseudonym};
+use crate::support::{PDQ_PATH, mount_holder, mount_nobody_once, mount_pseudonym};
 
 /// The one who has each number at the index.
 const HOLDER: (&str, &str) = ("Sam", "1980-01-01");
@@ -237,5 +237,26 @@ async fn whatever_passes_about_a_number_forgets_who_has_it() -> Result<(), Box<d
     let settled = after(&bed.replicas, [2, 1]);
     one.identity.forget_answers().await?;
     forgotten(&bed.replicas, &settled, "n-4").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_answer_from_ahead_stands_until_something_passes_about_a_number()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let bed = started().await?;
+    let [one, _] = bed.replicas.as_slice() else {
+        return Err("two replicas".into());
+    };
+    let asked = number("n-1")?;
+    let held = one.identity.held(&asked, &OnBehalfOf::System).await?;
+    assert!(one.identity.stands(&held), "nothing passed since");
+    one.running.cache.forget([(SUBJECTS, "n-1")]).await?;
+    assert!(!one.identity.stands(&held), "the number was forgotten");
+    mount_nobody_once(&bed.index).await;
+    let held = one.identity.held(&asked, &OnBehalfOf::System).await?;
+    assert!(!one.identity.stands(&held), "nobody had the number");
     Ok(())
 }
