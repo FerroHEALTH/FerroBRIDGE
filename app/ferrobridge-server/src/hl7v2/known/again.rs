@@ -126,6 +126,7 @@ impl Settling<'_> {
     /// Tells what `ingested`, finished from an earlier delivery of the message, found
     /// that the sender or a person has to know.
     pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested) {
+        self.forget_changed();
         let leftover = ingested.leftover();
         let removed: BTreeSet<String> = (self.allergies.removals.iter())
             .map(|(_, one)| one.container().value().to_owned())

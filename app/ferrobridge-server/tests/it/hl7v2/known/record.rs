@@ -48,7 +48,7 @@ pub(super) struct Record {
     /// The facade the face stores through.
     pub(super) facade: Arc<Facade>,
     /// The face.
-    serving: Serving,
+    pub(super) serving: Serving,
     /// The source its messages are tried as.
     source: Arc<Source>,
 }
@@ -69,16 +69,25 @@ impl Record {
             return Ok(None);
         }
         let cdr = containers::cdr().await?;
+        let base = cdr.base_url().to_owned();
+        Self::listing_at((cdr, &base), set, queue).await.map(Some)
+    }
+
+    /// Starts the same over `cdr`, which the bridge reaches at `url`.
+    pub(super) async fn listing_at(
+        (cdr, url): (containers::Cdr, &str),
+        set: Set,
+        queue: Option<Arc<Queue>>,
+    ) -> Result<Self, Box<dyn Error>> {
         crate::facade_e2e::upload_published(cdr.base_url(), set.template).await?;
-        let client = CdrClient::new(&CdrConfig::new(cdr.base_url().parse()?))?;
+        let client = CdrClient::new(&CdrConfig::new(url.parse()?))?;
         let mappings = programs::read_set(std::path::Path::new(set.mappings))?;
         let sets = std::slice::from_ref(&mappings);
         let templates = programs::fetch_templates(sets, &client, None).await?;
         let compiled = programs::compile_sets(sets, &templates)?;
         let (lane, store) = (super::lane(), Arc::new(MemoryStore::default()));
         let searched = (compiled, search::Catalog::default());
-        let started = Self::over((cdr, client), searched, (lane, queue), store).await;
-        started.map(Some)
+        Self::over((cdr, client), searched, (lane, queue), store).await
     }
 
     /// Starts the same over the set `name` the server ships, whose templates the
@@ -196,7 +205,7 @@ impl Record {
 
     /// Returns the one letter the CDR holds: its version, its status and its
     /// whole content.
-    async fn letter(&self) -> Result<(String, Vec<String>, String), Box<dyn Error>> {
+    pub(super) async fn letter(&self) -> Result<(String, Vec<String>, String), Box<dyn Error>> {
         let query = "SELECT c/uid/value, c FROM EHR e CONTAINS COMPOSITION c";
         let rows = self.rows(query).await?;
         let [row] = rows.as_slice() else {
