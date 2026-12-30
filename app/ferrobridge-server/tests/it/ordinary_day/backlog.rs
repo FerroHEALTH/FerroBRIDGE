@@ -4,11 +4,6 @@
 //! Messages sent without a pause, as an interface engine sends what it kept in an outage, over the
 //! whole bridge with a CDR and a patient index (#3813).
 
-#![expect(
-    clippy::disallowed_types,
-    reason = "the test's fixtures and wire assertions are JSON"
-)]
-
 use std::collections::BTreeSet;
 use std::error::Error;
 
