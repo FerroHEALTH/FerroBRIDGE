@@ -245,6 +245,16 @@ async fn changed(
             resource["meta"]["tag"].take();
             resource["class"].take();
             resource["category"].take();
+            if let Some(notes) = resource["note"].as_array_mut() {
+                notes.retain(|one| {
+                    !one["text"]
+                        .as_str()
+                        .is_some_and(|text| text.contains(SETTING))
+                });
+                if notes.is_empty() {
+                    resource["note"].take();
+                }
+            }
         }
     }
     // The device of a statement and the medicine of an order have another id since each is a

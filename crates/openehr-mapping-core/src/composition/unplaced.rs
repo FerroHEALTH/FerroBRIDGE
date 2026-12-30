@@ -14,6 +14,7 @@
 )]
 
 use openehr_rm::v1_2::paths::PathSegment;
+use openehr_rm::v1_2::paths::RmPath;
 use openehr_sdt::rm_instance::validate_composition;
 use serde_json::Map;
 use serde_json::Value;
@@ -84,6 +85,32 @@ impl WebTemplateIndex {
             below(root, &nodes, &At::default(), &mut found);
         }
         found
+    }
+
+    /// Whether a slot that this template leaves open admits `one`, which it has no node for.
+    ///
+    /// A template names no node for what may stand in such a slot (AOM 1.4 `ARCHETYPE_SLOT`), so
+    /// a CDR can take it all the same.
+    #[must_use]
+    pub fn leaves_open(&self, one: &Unplaced) -> bool {
+        // NOTE: no specification governs this: our own design; the walk writes each path, so one
+        // that does not parse names no slot.
+        let Ok(path) = one.path.parse::<RmPath>() else {
+            return false;
+        };
+        let is_there = |slot: &RmPath| {
+            slot.segments.len() == path.segments.len()
+                && (slot.segments.iter().zip(&path.segments)).all(|(open, held)| {
+                    let ids = [open, held].map(|one| one.predicate.archetype_node_id.as_deref());
+                    open.attribute == held.attribute
+                        && match ids {
+                            [Some(wanted), Some(held)] => node_id_matches(held, wanted),
+                            _ => true,
+                        }
+                })
+        };
+        (self.open_slots().iter())
+            .any(|slot| is_there(slot.attribute()) && slot.admits(&one.node_id))
     }
 
     /// Wraps canonical JSON a caller handed in under a later minor version of this template,

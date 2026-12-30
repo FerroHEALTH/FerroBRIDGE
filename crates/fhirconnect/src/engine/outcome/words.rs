@@ -157,7 +157,7 @@ fn replaced(f: &mut fmt::Formatter<'_>, about: &str) -> fmt::Result {
 fn earlier_template(f: &mut fmt::Formatter<'_>, template: &str) -> fmt::Result {
     write!(
         f,
-        "this element is not stored: the record stands under {template}, an earlier version of its template that has no place for it. The rest of the update is stored"
+        "this element is not stored: the record stands under {template}, an earlier version of its template that has no place for it. What the record says of it in another place stays as it was. The rest of the update is stored"
     )
 }
 

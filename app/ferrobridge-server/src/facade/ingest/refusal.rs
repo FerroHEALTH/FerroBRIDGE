@@ -267,6 +267,19 @@ pub(super) fn of_a_later_version(held: &str, mapped: &str) -> Refused {
     )
 }
 
+/// Returns the refusal of an update whose `element` the record under `held` has no place for, while
+/// what it says elsewhere reads as another value of it. `mapped` is the present template.
+///
+/// Neither value is in it. It is a `422` (no specification governs this: our own design).
+pub(super) fn of_another_value(element: &str, held: &str, mapped: &str) -> Refused {
+    Refused::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Issue::error(IssueType::NotSupported).diagnosing(format!(
+            "the record stands under the template {held}, which has no place for {element}, and what it says of it in another place would still read as another value than the one sent; nothing is changed; correct it in the openEHR record, or store it as a new record, which stands under {mapped}"
+        )),
+    )
+}
+
 /// Returns the refusal of a resource whose entry is about somebody else than
 /// the patient: `named` is no resource of the patient, so it is a `404` that
 /// says why (no specification governs this: our own design).

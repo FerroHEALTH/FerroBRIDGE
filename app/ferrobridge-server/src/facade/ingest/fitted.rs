@@ -9,14 +9,23 @@
 //! has no place for. A sender can leave such an element out, unless R4 requires
 //! it: then no update of the record could ever be stored. So an element that R4
 //! requires is left out here and told, and the rest is stored. One that R4 does
-//! not require stays, and the CDR refuses it by name. No specification governs
-//! this: our own design.
+//! not require stays, and the CDR refuses it by name. So does a modifier element,
+//! such as a status, since the rest means something else without it
+//! (<https://hl7.org/fhir/R4/conformance-rules.html#isModifier>). What an open slot
+//! of the template admits has a place.
+//!
+//! The record can say the same as such an element in a place of its own, as an
+//! earlier release kept the class of a visit in the setting of care. An update
+//! cannot correct that there, so one that says something else is refused. No
+//! specification governs this: our own design.
 
 use std::collections::BTreeSet;
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
+use fhir_types::r4::schema::SCHEMAS;
 use fhirconnect::engine::arrival::Arrival;
+use fhirconnect::engine::kept::settled::within;
 use fhirconnect::engine::outcome::Location;
 use fhirconnect::engine::outcome::Loss;
 use fhirconnect::engine::outcome::Warning;
@@ -40,6 +49,7 @@ use super::linked::Linker;
 use super::order::just_written;
 use super::refusal::engine_refusal;
 use super::refusal::held_template_refusal;
+use super::refusal::of_another_value;
 use super::refusal::unreadable_template;
 use super::replace::left_out;
 
@@ -91,8 +101,9 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the refusal of the call when the CDR does not give the template, and a `500` when
-    /// it cannot be read.
+    /// Returns the refusal of the call when the CDR does not give the template, a `500` when
+    /// it cannot be read, and a `422` when the record says something else than the element in a
+    /// place that the update does not change.
     pub(super) async fn fitted(
         &self,
         inbound: &Inbound,
@@ -109,22 +120,36 @@ impl Ingest<'_> {
         let (_source, index) = held_template(&self.client, held)
             .await
             .map_err(|error| held_template_refusal(&error))?;
-        let unplaced = index.unplaced(built.0);
+        let mut unplaced = index.unplaced(built.0);
+        unplaced.retain(|one| !index.leaves_open(one));
         let names = without_a_place(program.index(), &unplaced, built)
             .map_err(|error| unreadable_template(&error))?;
         let kind = inbound.resource_type();
         let names: Vec<String> = (document.keys())
             .filter(|name| names.contains(name.as_str()) && is_required(document, name, kind))
+            .filter(|name| !is_modifier(name, kind))
             .cloned()
             .collect();
         if names.is_empty() {
             return Ok(None);
         }
+        let stands = self.standing_read(program, revision).await?;
         let mut body = document.clone();
-        for name in &names {
-            body.remove(name);
+        let mut left_out = Vec::new();
+        for name in names {
+            let sent = body.remove(&name);
+            let stated = stands.as_ref().and_then(|stands| stands.get(&name));
+            match stated.filter(|stated| is_stated(stated)) {
+                Some(stated) if sent.is_some_and(|sent| within(stated, &sent)) => {}
+                Some(_) => {
+                    let element = format!("{kind}.{name}");
+                    let mapped = program.index().template_id();
+                    return Err(of_another_value(&element, held, mapped));
+                }
+                None => left_out.push(name),
+            }
         }
-        let told = names.iter().map(|name| {
+        let told = left_out.iter().map(|name| {
             let template = held.to_owned();
             let at = Location::default().with_fhir(format!("{kind}.{name}"));
             Warning::new(Loss::EarlierTemplate { template }, at)
@@ -170,6 +195,21 @@ fn without_a_place<'a>(
         }
     }
     Ok(out.difference(&stands).copied().collect())
+}
+
+/// Whether `value`, an element of a resource that a record reads as, says something: more than
+/// that the value is absent, which an extension alone says.
+fn is_stated(value: &Value) -> bool {
+    (value.as_object()).is_none_or(|members| members.keys().any(|name| name != "extension"))
+}
+
+/// Whether R4 marks the element `name` of the type `kind` as one that modifies the meaning of the
+/// resource (`ElementDefinition.isModifier`).
+fn is_modifier(name: &str, kind: &str) -> bool {
+    SCHEMAS
+        .type_named(kind)
+        .and_then(|schema| schema.member(name))
+        .is_some_and(|member| member.field.is_modifier)
 }
 
 /// Whether R4 requires the element `name`, which the resource `document` of the type `kind` has.

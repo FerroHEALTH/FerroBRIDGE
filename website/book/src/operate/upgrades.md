@@ -145,12 +145,21 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 This concerns you when 0.0.43 or an earlier release stored records over `annex-x`.
 
 - **A visit can be updated.** 0.0.49 refuses it, because the template of the record has no place for the class of
-  the visit, which FHIR requires. 0.0.50 stores the rest, and the answer names the class as left out.
+  the visit, which FHIR requires. 0.0.50 stores the rest. The answer marks the resource as `SUBSETTED` and names
+  `Encounter.class` in the tag, and with `Prefer: return=OperationOutcome` it says why. A visit that stands as an
+  emergency or as care at home keeps reading as that, so an update to another class is refused with `422`. Correct
+  such a visit in the CDR.
+- **An update never leaves out an element that changes the meaning of the rest**, such as a status. Where the
+  template has no place for one, the answer is `422` and nothing is changed.
 - **The class of a visit and the category of an administration** stand in the record as the setting of care alone.
   A read gives neither of them from it. It marks the resource as `SUBSETTED` and names the place, `/context/setting`:
-  look there in the composition.
+  look there in the composition. An administration says so in a `note` too, which the outbound feed sends as well. A
+  visit has no `note` in FHIR, so the feed sends its class as unknown and does not name the place.
+- **The day a medicine statement was made** (`dateAsserted`): 0.0.43 stored it as the start time of the composition, and
+  a read of such a record does not give it. Look at `/context/start_time` in the composition.
 - **A `Medication` and a `Device`** that such a record gives have another id than they had in 0.0.43. The id from
-  before answers `404`. A client that keeps it has to search the medicines and devices of the patient again.
+  before answers `404`, since 0.0.44 already. A client that keeps it takes the new one from
+  `MedicationStatement?patient=…&_include=MedicationStatement:medication` or `DeviceUseStatement?patient=…`.
 - **Summaries of a patient:** FerroEHR refuses the file of the template `ferrobridge_patient_summary.v1.0.0` as
   0.0.43 shipped it, because its section names have no node identifier. So a site either has no records under it, or
   repaired the file itself. 0.0.50 reads and updates the records under a copy whose section names have the
