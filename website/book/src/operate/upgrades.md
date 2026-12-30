@@ -152,14 +152,47 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 ### Stop every older replica (0.0.50)
 
-0.0.50 keeps with each letter from HL7 v2 the version of the composition it was last set in. An older replica cannot
-read a row that holds it: it answers the next message about that letter with `AR`, so a signed letter does not take the
-place of the dictated one. Look first whether each sender keeps its messages while nobody answers.
+0.0.50 is not rolled out one replica at a time. It keeps with each letter from HL7 v2 the version of the composition it
+was last set in. An older replica cannot read a row that holds it: it answers the next message about that letter with
+`AR`, so a signed letter does not take the place of the dictated one. This list holds every step, in order, from 0.0.49.
 
-1. Stop every older replica, and wait until the last one is gone.
-2. Back up the database of the state store.
-3. Start one replica of 0.0.50, and wait until `GET /health/readiness` answers `200`.
-4. Start the other replicas, and the console of the same release.
+**In the days before, while the old release runs:**
+
+1. Give the bridge the right to [search patients in the patient index](#numbers-of-another-person-0050). Without it
+   0.0.50 stores nothing.
+2. Run `ferrobridge check` of 0.0.50, which says when that right is missing.
+3. With a webhook source: ask the state store for the
+   [patients who were removed](#patients-removed-at-the-source-0050), and keep the list.
+4. When your patient index does not offer ITI-78, set `offers_patient_search = false`, and read there what that
+   leaves unprotected.
+5. Look that `timeout` of `[identity_source.endpoint]` is shorter than `lease` of `[inbound]` (10 seconds and 1 minute as
+   shipped). Otherwise 0.0.50 does not start.
+6. Tell the administrator of your interface engine that the
+   [cancel of a letter the record does not hold](#letters-that-were-cancelled-0050) and a message under the
+   [number of another person](#numbers-of-another-person-0050) are answered `AE`.
+
+**In the night:**
+
+1. Look whether each sender keeps its messages while nobody answers, and hold them there.
+2. Let the queue of 0.0.49 run empty: repeat the query below until it returns nothing. 0.0.49 does not write down which
+   number a merge goes into, so in 0.0.50 a later message does not wait for a merge that 0.0.49 still had. This is read
+   in the code and not tried.
+3. Stop every older replica, and wait until the last one is gone.
+4. Back up the database of the state store.
+5. Start one replica of 0.0.50, and wait until `GET /health/readiness` answers `200`.
+6. Start the other replicas, and the console of the same release.
+
+The query of step 2, in the database of the state store:
+
+```sql
+SELECT state, count(*) FROM inbound_work WHERE state IN ('pending', 'running') GROUP BY state;
+```
+
+**After it:**
+
+1. Look at the failures queue for [numbers of another person](#numbers-of-another-person-0050).
+2. Repair the [patients who were removed](#patients-removed-at-the-source-0050), those who died first.
+3. Have the [letters that were cancelled](#letters-that-were-cancelled-0050) cancelled again.
 
 From an earlier release than 0.0.49, do [every step to 0.0.49](#stop-every-older-replica-0049) with the program of
 0.0.50 in its place.
@@ -187,7 +220,8 @@ went into the record of the first patient. 0.0.50 asks the patient index before 
 4. **Set your interface engine so that one refused patient does not stop the line.** An `AE` for one patient can hold the
    messages of the whole hospital behind it. On an `AE` the engine has to put the message on its error list, tell somebody and send
    the next one. On an `AR` it has to keep the message and repeat it. Test both. While the patient index is down,
-   0.0.50 answers `AR` for every patient, also those whose pseudonym it has in its cache.
+   0.0.50 answers `AR` for every patient whom the index did not confirm in the last `max_age` of `[identity_source.cache]`
+   (5 minutes as shipped), also those whose pseudonym it has in its cache.
 
 **On the first day,** look at the failures queue for `number-of-another-person`. A patient whose given name and birth date both differ
 between a sender and the patient index is held there. That can be a number that was given again, and
