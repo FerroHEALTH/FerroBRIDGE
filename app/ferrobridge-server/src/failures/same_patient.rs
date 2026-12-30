@@ -13,6 +13,9 @@ use super::{kind_name, lane_name};
 /// The reason code of what is held because its number names another person.
 pub(crate) const NUMBER_OF_ANOTHER_PERSON: &str = "number-of-another-person";
 
+/// What [`NUMBER_OF_ANOTHER_PERSON`] asks of a person about a registration.
+pub(crate) const REGISTRATION_ASKS: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. The patient index was told nothing. Look whose number it is. When both are one patient, say so here. Otherwise correct the number at the source, or the person in the patient index, and retry this";
+
 /// Records on `connection` that `by` said, for `reason`, that the open failure `record_key` of
 /// `lane` is about the patient who has the number, and returns whether it asks for that.
 ///

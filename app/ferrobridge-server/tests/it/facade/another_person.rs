@@ -14,10 +14,12 @@ use std::error::Error;
 
 use axum::body::Body;
 use http::{Request, StatusCode, header};
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use serde_json::{Value, json};
+use wiremock::{Mock, ResponseTemplate, matchers};
 
-use super::stub::{ECHOED, Echo, mount_echo, mount_ehr};
-use super::{EHR_ID, call, condition, harness};
+use super::stub::{ECHOED, Echo, mount_echo, mount_ehr, mount_read, mount_version_two};
+use super::{EHR_ID, VERSION_ONE, call, condition, create_one, harness, named, revised_condition};
 use crate::support::{PATIENT_SYSTEM, PDQ_PATH, mount_holder};
 
 /// The patient the write names.
@@ -106,6 +108,51 @@ async fn a_write_for_the_patient_who_has_the_number_is_not_refused_for_that()
             assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
             assert_eq!(1, asked, "{named}");
         }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_update_that_names_another_person_is_refused_and_changes_nothing()
+-> Result<(), Box<dyn Error>> {
+    for (holder, answered) in [(OTHER, StatusCode::CONFLICT), (NAMED, StatusCode::OK)] {
+        let harness = harness().await;
+        let id = create_one(&harness).await?;
+        mount_read(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+        mount_version_two(&harness).await;
+        mount_holder(&harness.cdr, holder, 1).await;
+        let mut revised = named(revised_condition(), &id);
+        revised["contained"] = json!([patient()]);
+        let request = Request::put(format!("/fhir/Condition/{id}"))
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(revised.to_string()))?;
+        let (status, answer) = call(harness.app(), request).await?;
+        assert_eq!(answered, status, "{answer}");
+        let path = format!("/ehr/{EHR_ID}/composition");
+        let changed = harness.received("PUT", &path).await;
+        assert_eq!(usize::from(status == StatusCode::OK), changed, "{answer}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_index_says_at_the_start_whether_it_tells_who_has_a_number()
+-> Result<(), Box<dyn Error>> {
+    for (status, said) in [(200, Some(true)), (403, Some(false)), (503, None)] {
+        let harness = harness().await;
+        let nobody = r#"{"resourceType":"Bundle","type":"searchset","total":0,"link":[{"relation":"self","url":"https://pix.example.org/fhir/Patient/_search"}]}"#;
+        Mock::given(matchers::method("POST"))
+            .and(matchers::path(PDQ_PATH))
+            .respond_with(
+                ResponseTemplate::new(status).set_body_raw(nobody, "application/fhir+json"),
+            )
+            .with_priority(1)
+            .mount(&harness.cdr)
+            .await;
+        let number = secrecy::SecretString::from("ferrobridge-check");
+        let named = SourceIdentifier::new(PATIENT_SYSTEM, number)?;
+        let identity = harness.facade.settings().subject.identity();
+        assert_eq!(said, identity.says_who_has(&named).await.ok(), "{status}");
     }
     Ok(())
 }

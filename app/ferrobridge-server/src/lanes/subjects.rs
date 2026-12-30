@@ -50,6 +50,34 @@ pub(super) fn cached(lane: &mut FacadeSettings, state: AppState) -> anyhow::Resu
     Ok(state.with_pseudonyms(Arc::new(running)))
 }
 
+/// Says at the start when the identity source of `facade` refuses to say who has a number, since
+/// nothing that names its patient is stored then.
+///
+/// One that does not answer now is asked again by each message.
+pub(super) async fn ask_who_has_a_number(facade: &crate::facade::Facade) {
+    let identity = facade.settings().subject.identity();
+    for domain in identity.source_domains().accepted() {
+        let nobody = secrecy::SecretString::from("ferrobridge-check");
+        let Ok(named) = ihe_iti::pixm::identifier::SourceIdentifier::new(domain, nobody) else {
+            continue;
+        };
+        match identity.says_who_has(&named).await {
+            Ok(true) => {}
+            Ok(false) => tracing::error!(
+                lane = "identity_source",
+                domain = domain.as_str(),
+                "the identity source refuses to say who has a number (ITI-78), so nothing that names its patient is stored: give the client of [identity_source] the right to search patients"
+            ),
+            Err(error) => tracing::warn!(
+                lane = "identity_source",
+                domain = domain.as_str(),
+                error = %ferrohealth_server::run::chain(&error),
+                "the identity source did not say whether it tells who has a number"
+            ),
+        }
+    }
+}
+
 /// Says at the start when `facade` cannot search by pseudonym: with no
 /// `Patient` party context the id of a `Patient` is a pseudonym, and the
 /// identity source has to say which others the person has.

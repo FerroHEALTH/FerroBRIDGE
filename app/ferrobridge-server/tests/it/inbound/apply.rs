@@ -108,8 +108,9 @@ pub(crate) fn held(entity: &str) -> Value {
 }
 
 /// Mounts on `server` an identity source that takes every ITI-104 update
-/// with `status`.
+/// with `status` and knows nobody by a number (ITI-78).
 pub(crate) async fn mount_feed(server: &MockServer, status: u16) {
+    mount_nobody(server).await;
     Mock::given(matchers::method("PUT"))
         .and(matchers::path(FEED_PATH))
         .respond_with(ResponseTemplate::new(status))
@@ -156,7 +157,6 @@ impl Upstreams {
     async fn feeding(status: u16) -> Self {
         let cdr = MockServer::start().await;
         mount_feed(&cdr, status).await;
-        mount_nobody(&cdr).await;
         Mock::given(matchers::method("POST"))
             .and(matchers::path(PIX_PATH))
             .respond_with(pseudonym_answer(DOMAIN, PSEUDONYM))

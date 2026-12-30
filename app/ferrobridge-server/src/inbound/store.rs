@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use super::bodies::{body_context, clear_bodies};
 use super::event::{Change, Event};
+use crate::failures::same_patient::{NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS};
 use crate::failures::{REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
@@ -475,8 +476,12 @@ impl InboxStore {
         let asks = if let Some(asks) = removal {
             Some((REMOVED, asks, State::NeedsDecision))
         } else {
-            let parked = |reason| (crate::failures::PARKED, reason, State::Parked);
-            reason.as_deref().map(parked)
+            reason.as_deref().map(|reason| match reason {
+                NUMBER_OF_ANOTHER_PERSON => {
+                    (NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS, State::Parked)
+                }
+                _ => (crate::failures::PARKED, reason, State::Parked),
+            })
         };
         if same == Some(true)
             && let Some((reason_code, reason, state)) = asks
