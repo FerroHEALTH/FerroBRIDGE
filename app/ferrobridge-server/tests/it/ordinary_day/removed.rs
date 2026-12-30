@@ -126,10 +126,16 @@ async fn webhook(hospital: &Hospital) -> Result<String, Box<dyn Error>> {
     hospital.source("webhook", document).await
 }
 
-/// One patient with one number, one with two after a merge (HL7 v2.5.1 §3.3.40), and one with two
-/// that are both in use: the source removes them, and a result comes after it under each number.
-/// The index answers a search with the number that a merge retired with nobody, so the person is
-/// asked by the other.
+/// Waits until the index has the registered patient `number`: the intake answers before it feeds.
+async fn known(hospital: &Hospital, number: &str) -> Result<(), Box<dyn Error>> {
+    let found = hospital.person(&pid(&[number]), PERSON).await?;
+    assert_eq!(PERSON, found, "{number}: the index has the person");
+    Ok(())
+}
+
+/// One patient with one number, and one with two after a merge (HL7 v2.5.1 §3.3.40): the source
+/// removes them, and a result comes after it under each number. The index answers a search with the
+/// number that a merge retired with nobody, so the person is asked by the other.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_result_after_a_removal_finds_the_same_record() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
@@ -138,22 +144,21 @@ async fn a_result_after_a_removal_finds_the_same_record() -> Result<(), Box<dyn 
     Box::pin(hospital::open(async |hospital: &mut Hospital| {
         let source = webhook(hospital).await?;
         let (several, merged) = ("4700902", "4700903");
-        let (first, second) = ("4700904", "4700905");
-        let registered = [&["4700901"][..], &[several], &[merged], &[first, second]];
-        for numbers in registered {
-            taken(hospital, &registration(numbers, &format!("REG-{}", numbers[0]))).await?;
+        for number in ["4700901", several, merged] {
+            taken(hospital, &registration(&[number], &format!("REG-{number}"))).await?;
+            known(hospital, number).await?;
         }
         let merge = format!(
             "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130130000||ADT^A40^ADT_A39|MERGE-1|P|2.5.1\rEVN||20261130130000\r{}\rMRG|{merged}^^^&2.999.1.1&ISO^PI\r",
             pid(&[several])
         );
         taken(hospital, &merge).await?;
+        let retired = hospital.person(&pid(&[merged]), "").await?;
+        assert_eq!("", retired, "the index has the merge");
 
         let mut nth = 0;
-        for numbers in [vec!["4700901"], vec![several, merged], vec![first, second]] {
+        for numbers in [vec!["4700901"], vec![several, merged]] {
             let number = numbers[0];
-            let known = hospital.person(&pid(&[number]), PERSON).await?;
-            assert_eq!(PERSON, known, "{number}");
             let mut stood = BTreeSet::new();
             for later in &numbers {
                 nth += 1;
@@ -162,8 +167,7 @@ async fn a_result_after_a_removal_finds_the_same_record() -> Result<(), Box<dyn 
             assert_eq!(1, stood.len(), "{numbers:?} are one patient with one record");
 
             let entry = removed(hospital, number).await?;
-            let found = hospital.person(&pid(&[number]), PERSON).await?;
-            assert_eq!(PERSON, found, "{number}: the index keeps the person");
+            known(hospital, number).await?;
             for later in &numbers {
                 nth += 1;
                 let ehr = landed(hospital, &result(later, nth)).await?;
@@ -182,6 +186,39 @@ async fn a_result_after_a_removal_finds_the_same_record() -> Result<(), Box<dyn 
     .await
 }
 
+/// A registration with two numbers of one domain: the index keeps the first alone, so a result under
+/// the second is refused by name (HL7 table 0357, `204`), before the source removes the patient and
+/// after it, and one under the first lands in the same record both times.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_changes_nothing_for_a_second_number() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open(async |hospital: &mut Hospital| {
+        webhook(hospital).await?;
+        let (first, second) = ("4700904", "4700905");
+        taken(hospital, &registration(&[first, second], "REG-1")).await?;
+        known(hospital, first).await?;
+        let mut stood = BTreeSet::new();
+        for nth in [1, 3] {
+            if nth == 3 {
+                let entry = removed(hospital, first).await?;
+                let said = entry["reason_code"].as_str();
+                assert_eq!(Some("patient-removed-at-source"), said);
+            }
+            stood.insert(landed(hospital, &result(first, nth)).await?);
+            let ack = hospital
+                .exchange(result(second, nth + 1).as_bytes())
+                .await?;
+            assert!(ack.contains("\rMSA|AE|"), "it is refused: {ack}");
+            assert!(ack.contains("|204^"), "the number is unknown: {ack}");
+        }
+        assert_eq!(1, stood.len(), "one record");
+        Ok(())
+    }))
+    .await
+}
+
 /// A letter, a visit and a new registration after a removal: each finds the same person and the same
 /// record.
 #[tokio::test(flavor = "multi_thread")]
@@ -194,6 +231,7 @@ async fn a_letter_a_visit_and_a_registration_after_a_removal_find_the_same_recor
         webhook(hospital).await?;
         let number = "4700911";
         taken(hospital, &registration(&[number], "REG-1")).await?;
+        known(hospital, number).await?;
         let stood = landed(hospital, &result(number, 1)).await?;
         let entry = removed(hospital, number).await?;
         assert_eq!(
