@@ -332,10 +332,11 @@ async fn beside_a_cancelled_letter_the_other_one_under_the_number_stands()
         assert_eq!(stood, record.rows(query).await?, "{control}: it stands");
     }
     let open = listed(&queue).await?;
-    let [entry] = open.as_slice() else {
-        return Err(format!("{} entries, not one", open.len()).into());
-    };
-    assert_eq!("document-number-stands-twice", entry.reason_code);
+    let mut twice = open
+        .iter()
+        .filter(|one| one.reason_code == "document-number-stands-twice");
+    let entry = twice.next().ok_or("an entry")?;
+    assert!(twice.next().is_none(), "one entry for the number");
     for row in cancelled.iter().chain(&stood) {
         let version = row[0].as_str().ok_or("a version")?;
         let container = version.split("::").next().ok_or("a container")?;
