@@ -31,6 +31,7 @@ use super::refused::Refused;
 use super::save::subject_of;
 use crate::inbound::intake::Intake;
 use crate::inbound::recover::Recoverer;
+use crate::inbound::settle::Settled;
 use crate::inbound::store::{self, WorkKey};
 use crate::problem::Kind;
 use crate::retry::Decision;
@@ -272,13 +273,13 @@ async fn settle(
                 .settle(&key, decided)
                 .await
                 .map_err(unavailable("a parked inbound item could not be settled"))?;
-            if settled {
-                Ok(())
-            } else {
+            if settled == Settled::NotWaiting {
                 Err(Refused::Problem(
                     Kind::NotParked,
                     "no parked item has this entity",
                 ))
+            } else {
+                Ok(())
             }
         },
     )

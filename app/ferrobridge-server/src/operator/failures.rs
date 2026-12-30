@@ -43,6 +43,7 @@ use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
 use crate::failures::words::{close_unasked, is_on_words};
 use crate::hl7v2::correction::signed::{self, Unaligned};
+use crate::inbound::settle;
 use crate::inbound::store::InboxStore;
 use crate::misfiled::carry::CarryError;
 use crate::misfiled::{CheckError, Misfiled, Scope};
@@ -269,6 +270,9 @@ async fn each_said_the_same(
         let outcome = match targets.iter().find(|target| target.id == *id) {
             None => OutcomeKind::Unknown,
             Some(target) if !target.open => OutcomeKind::Closed,
+            Some(target) if settle.ids.len() > 1 && has_merge(queue, target).await? => {
+                OutcomeKind::MergeStays
+            }
             Some(target) => said_the_same(queue, target, &decided).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
@@ -592,11 +596,37 @@ async fn settled(
             Some(target) if decided.decision == Decision::Retry && !target.can_retry() => {
                 OutcomeKind::NotReadable
             }
+            Some(target)
+                if decided.decision == Decision::Retry
+                    && ids.len() > 1
+                    && has_merge(queue, target).await? =>
+            {
+                OutcomeKind::MergeStays
+            }
             Some(target) => lane_settled((queue, facade), target, decided).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
     Ok(Settled { outcomes, run })
+}
+
+/// Whether a merge waits in `target`, which puts two patients together: an operator decides about
+/// it by itself, and never with others.
+///
+/// # Errors
+/// Returns the refusal of a store that could not be read.
+async fn has_merge(queue: &Queue, target: &Target) -> Result<bool, Refused> {
+    let Some(key) = &target.inbound else {
+        return Ok(false);
+    };
+    let waiting = async {
+        let mut connection = queue.pool().acquire().await?;
+        crate::inbound::order::behind(&mut connection, key).await
+    };
+    waiting
+        .await
+        .map(|waiting| waiting.has_merge())
+        .map_err(|error| unavailable(&error))
 }
 
 /// Settles the open failure `target` as `decided` says through its own
@@ -623,10 +653,18 @@ async fn lane_settled(
                     Refused::Problem(Kind::FailuresUnavailable, UNAVAILABLE)
                 })?
         }
-        (failures::Lane::Inbound, _, Some(key)) => InboxStore::new(queue.pool().clone())
-            .settle(key, decided)
-            .await
-            .map_err(|error| unavailable(&error))?,
+        (failures::Lane::Inbound, _, Some(key)) => {
+            let settled = InboxStore::new(queue.pool().clone())
+                .settle(key, decided)
+                .await
+                .map_err(|error| unavailable(&error))?;
+            return Ok(match settled {
+                settle::Settled::NotWaiting => OutcomeKind::Closed,
+                settle::Settled::Done => OutcomeKind::Done,
+                settle::Settled::MergeStays => OutcomeKind::MergeStays,
+            });
+        }
+
         (failures::Lane::PatientRecord, _, _) if decided.decision == Decision::Retry => {
             return Ok(OutcomeKind::NeedsDecision);
         }

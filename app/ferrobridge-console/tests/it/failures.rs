@@ -53,7 +53,7 @@ fn page(failures: Vec<FailureSummary>) -> Page {
     }
 }
 
-fn settle(ids: &[u64], reason: &str) -> Settle {
+pub(crate) fn settle(ids: &[u64], reason: &str) -> Settle {
     Settle {
         ids: ids.to_vec(),
         reason: reason.to_owned(),
@@ -86,7 +86,7 @@ fn operators() -> Operators {
     }
 }
 
-fn settled(outcomes: &[(u64, OutcomeKind)]) -> Settled {
+pub(crate) fn settled(outcomes: &[(u64, OutcomeKind)]) -> Settled {
     Settled {
         outcomes: outcomes
             .iter()
@@ -436,6 +436,8 @@ async fn a_failure_shows_whole_with_its_history() {
         similar: vec![40],
         asks: Vec::new(),
         waiting: 0,
+        merge: None,
+        behind: None,
     };
     mount(
         &console.bridge,
@@ -636,32 +638,6 @@ async fn a_dismissal_sends_the_selection_and_its_reason() {
 }
 
 #[tokio::test]
-async fn one_patient_is_said_with_its_reason_and_a_message_is_asked_for_again() {
-    for (outcome, notice) in [
-        (OutcomeKind::Done, "failures-same-patient"),
-        (OutcomeKind::SenderResends, "same-patient-resend"),
-        (OutcomeKind::NeedsDecision, "failures-same-patient-some"),
-    ] {
-        let console = Console::start().await.expect("the console starts");
-        let (session, _) = console.sign_in().await.expect("the operator signs in");
-        Mock::given(method("POST"))
-            .and(path("/operator/failures/same-patient"))
-            .and(body_json(settle(&[41], "test data")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(settled(&[(41, outcome)])))
-            .expect(1)
-            .mount(&console.bridge)
-            .await;
-        let said = console
-            .app
-            .post("/failures/same-patient")
-            .json(settle(&[41], "test data"))
-            .cookie(SESSION_COOKIE, &session)
-            .await;
-        said.assert_session_has("notice", notice);
-    }
-}
-
-#[tokio::test]
 async fn a_move_sends_its_reason_and_says_how_it_went() {
     for (answer, notice) in [
         (
@@ -821,6 +797,8 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
         similar: Vec::new(),
         asks: Vec::new(),
         waiting: 0,
+        merge: None,
+        behind: None,
     };
     failure.summary.mapping = Some(String::from("no_such_mapping"));
     mount(
@@ -947,6 +925,8 @@ async fn an_allergy_in_words_names_its_compositions_and_no_word() {
             says: Some(Says::NamesAnAllergen),
         }],
         waiting: 0,
+        merge: None,
+        behind: None,
     };
     for (at, answer) in [
         (

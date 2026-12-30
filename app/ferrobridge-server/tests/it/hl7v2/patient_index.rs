@@ -151,8 +151,9 @@ impl Desk {
             tenant,
             entity: String::from(PATIENT),
         };
-        let body = self.inbox.body(&key, generation).await?.ok_or("a body")?;
-        Ok((generation, serde_json::from_slice(body.as_bytes())?))
+        let mut waiting = self.inbox.waiting(&key, generation).await?;
+        let newest = waiting.pop().ok_or("a body")?;
+        Ok((generation, serde_json::from_slice(newest.body.as_bytes())?))
     }
 }
 
@@ -420,6 +421,31 @@ async fn a_death_the_index_did_not_take_goes_with_the_next_message() -> Result<(
 }
 
 #[tokio::test]
+async fn a_merge_older_than_the_last_update_is_told_at_the_number_that_ends()
+-> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(UPDATE).await?;
+    for (minute, warnings) in [(10, 1), (30, 0)] {
+        let merge = Adt {
+            event: "A40",
+            minute,
+            ..UPDATE
+        };
+        let ended = format!("\rMRG|{PATIENT}^^^&2.999.1&ISO^MR\rPV1");
+        let message = merge.message().replace(PATIENT, "synthetic-subject-0002");
+        let message = message.replace("\rPV1", &ended);
+        let ack = desk.running.send(message.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA|"), "{ack}");
+        let told = segments(&ack, "ERR");
+        let told = told.iter().filter(|err| err.starts_with("ERR||MRG^1^1|"));
+        assert_eq!(warnings, told.count(), "minute {minute}: {ack}");
+    }
+    desk.running.stop().await
+}
+
+#[tokio::test]
 async fn a_death_older_than_its_denial_is_told_and_not_taken() -> Result<(), Box<dyn Error>> {
     for (event, visit) in [("A31", ""), ("A03", "VISIT-1"), ("A03", "")] {
         let Some(desk) = Desk::open().await? else {
@@ -461,6 +487,7 @@ impl Adt<'_> {
         let structure = match event {
             "A03" => "ADT_A03",
             "A31" => "ADT_A05",
+            "A40" => "ADT_A39",
             _ => "ADT_A01",
         };
         let at = format!("2026092514{minute:02}00+0200");
@@ -629,5 +656,29 @@ async fn a_refused_message_still_says_what_became_of_its_patient() -> Result<(),
     assert!(desk.listed("patient-detail-lost").await?, "a person looks");
     let (_, patient) = desk.handed().await?;
     assert_eq!(json!(true), patient["deceasedBoolean"], "{patient}");
+    desk.running.stop().await
+}
+
+/// An update that is older than what the intake has is left out, and its sender is told at the
+/// time that orders it, also when the message is sent again.
+#[tokio::test]
+async fn an_update_older_than_the_last_one_is_told_at_its_time() -> Result<(), Box<dyn Error>> {
+    let Some(desk) = Desk::open().await? else {
+        return Ok(());
+    };
+    desk.send(UPDATE).await?;
+    let older = Adt {
+        minute: 10,
+        ..UPDATE
+    };
+    for time in ["first", "again"] {
+        let ack = desk.send(older).await?;
+        assert!(ack.contains("MSA|AA|"), "{time}: {ack}");
+        let told = segments(&ack, "ERR");
+        let told = told.iter().filter(|err| err.starts_with("ERR||EVN^1^2|"));
+        assert_eq!(1, told.count(), "{time}: {ack}");
+    }
+    let (events, _) = desk.handed().await?;
+    assert_eq!(1, events, "it moves nothing");
     desk.running.stop().await
 }

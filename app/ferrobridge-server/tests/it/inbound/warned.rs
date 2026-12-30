@@ -20,8 +20,9 @@ use ferrobridge_operator_api::inbound::{
 };
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::failures::queue::{Filter, Queue};
+use ferrobridge_server::inbound::bodies::Body;
 use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
-use ferrobridge_server::inbound::store::{Body, InboxStore, Returned};
+use ferrobridge_server::inbound::store::{InboxStore, Returned};
 use ferrobridge_server::inbound::worker::Handler as _;
 use ferrobridge_server::sources::Source;
 use ferrobridge_testkit::containers;

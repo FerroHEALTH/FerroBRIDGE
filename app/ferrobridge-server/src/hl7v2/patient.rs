@@ -74,14 +74,25 @@ const LATE: (&str, &str) = (
     "the patient index took a newer message about the patient already, so the death this message states or takes back is not in the index yet: send an A08 of the patient as they are now",
 );
 
+/// What the sender is told of a merge that is older than what its patient applied.
+const LATE_MERGE: &str = "the bridge took a newer message about this number already, so the two patients are not merged: a person decides about the merge";
+
+/// What the sender is told of a message that is older than what the bridge has of its patient.
+const OLDER: &str = "the bridge has a newer message about this patient, by the time in this field, so nothing of this message goes to the patient index: to correct the patient, send the message again with the time of the correction here";
+
 /// What of a message did not reach the patient index, or left it.
 enum Unsent {
     /// Nothing was handed on, since the message leaves this field out.
     Withheld(usize),
     /// The death, or its end, came after a newer message.
     Late,
+    /// The message is older than what the bridge has, by the time in this field.
+    Older(Location),
     /// The index lost these details, each with the field that says it.
     Lost(Vec<(Detail, usize)>),
+    /// These merges, each by its place among the MRG segments, are older than what the patient who
+    /// ends applied, and wait for a person.
+    Merges(Vec<usize>),
 }
 
 /// What became of the patient of a message.
@@ -115,10 +126,17 @@ impl Admitted {
         match &self.unsent {
             Some(Unsent::Withheld(field)) => death::list(at(*field), WITHHELD, key, tally),
             Some(Unsent::Late) => death::list(at(intake::PID_30), LATE, key, tally),
+            Some(Unsent::Older(at)) => tally.notices.push((at.clone(), OLDER)),
             Some(Unsent::Lost(details)) => {
                 for (detail, field) in details {
                     let key = key.map(|key| format!("{key}/PID-{field}"));
                     death::list(at(*field), lost(*detail), key.as_deref(), tally);
+                }
+            }
+            Some(Unsent::Merges(places)) => {
+                for place in places {
+                    let at = Location::segment("MRG", *place).with_field(1);
+                    tally.notices.push((at, LATE_MERGE));
                 }
             }
             None => {}
@@ -164,7 +182,7 @@ impl Known {
     /// took of this one is not known: the death counts as not given, and a detail as
     /// given.
     fn hand(&mut self, message: &Message, patient: &PatientEvent, accepted: Accepted) {
-        if accepted == Accepted::Superseded {
+        if matches!(accepted, Accepted::Superseded | Accepted::Held) {
             return;
         }
         let stored = accepted == Accepted::Stored;
@@ -317,14 +335,27 @@ impl Face {
         if matches!(registration, Registration::Stored | Registration::Death) {
             let recorded = recorded.map(|at| at.event().to_string());
             let accepted = self.hand_on(&mut events, routed, recorded).await?;
+            let held: Vec<usize> = (1..)
+                .zip(&accepted)
+                .filter_map(|(place, one)| (*one == Accepted::Held).then_some(place))
+                .collect();
+            if !held.is_empty() {
+                admitted.unsent = Some(Unsent::Merges(held));
+            }
             if let (Some(known), Some(patient), Some(accepted)) =
-                (known.as_mut(), events.first(), accepted)
+                (known.as_mut(), events.first(), accepted.first().copied())
             {
                 let changed = known.stood.death() != known.next.death();
                 match accepted {
-                    Accepted::Stored => {}
+                    Accepted::Stored | Accepted::Held => {}
                     Accepted::Superseded => {
-                        admitted.unsent = (changed && moved).then_some(Unsent::Late);
+                        admitted.unsent = Some(if changed && moved {
+                            Unsent::Late
+                        } else {
+                            let zone = routed.mllp().zone();
+                            let zones = Zones::of(message, local(zone.as_ref()));
+                            Unsent::Older(times::recorded_at(message, &zones))
+                        });
                     }
                     // What the first delivery handed on was told then, unless it failed half way.
                     Accepted::Repeated if changed => {}
@@ -387,10 +418,10 @@ impl Face {
         events: &mut [PatientEvent],
         routed: &Routed,
         recorded: Option<String>,
-    ) -> Result<Option<Accepted>, Settled> {
-        let mut last = None;
+    ) -> Result<Vec<Accepted>, Settled> {
+        let mut became = Vec::with_capacity(events.len());
         let Some(inbox) = self.inbox.as_ref() else {
-            return Ok(last);
+            return Ok(became);
         };
         for patient in events {
             patient.event.stamp.clone_from(&recorded);
@@ -402,9 +433,9 @@ impl Face {
                     tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a patient event could not be stored");
                     Settled::Unstored
                 })?;
-            last = Some(accepted);
+            became.push(accepted);
         }
-        Ok(last)
+        Ok(became)
     }
 
     /// Returns the row of `patient`.

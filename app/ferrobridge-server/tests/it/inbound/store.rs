@@ -16,6 +16,7 @@ use ferrobridge_server::failures::REMOVED;
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::hl7v2::wait::Standing;
 use ferrobridge_server::inbound::event::{Change, EventMap, Reading};
+use ferrobridge_server::inbound::settle::Settled;
 use ferrobridge_server::inbound::store::{
     Accepted, Claimed, InboxStore, Outcome, Parked, Replay, Returned, WorkKey,
 };
@@ -494,7 +495,8 @@ async fn a_failure_retries_parks_and_an_operator_settles_it() -> Result<(), Box<
         tenant: String::from("t1"),
         entity: String::from("7"),
     };
-    assert!(
+    assert_eq!(
+        Settled::Done,
         inbox
             .settle(
                 &retried,
@@ -506,13 +508,15 @@ async fn a_failure_retries_parks_and_an_operator_settles_it() -> Result<(), Box<
         entity: String::from("8"),
         ..retried.clone()
     };
-    assert!(
+    assert_eq!(
+        Settled::Done,
         inbox
             .settle(&discarded, &decided(Decision::Discard, "a test record"))
             .await?
     );
-    assert!(
-        !inbox
+    assert_eq!(
+        Settled::NotWaiting,
+        inbox
             .settle(&discarded, &decided(Decision::Retry, "again"))
             .await?,
         "a settled item is no longer parked"
@@ -593,7 +597,8 @@ async fn a_parked_item_enters_the_failures_queue_and_its_settlement_follows()
         tenant: String::from("t1"),
         entity: String::from("7"),
     };
-    assert!(
+    assert_eq!(
+        Settled::Done,
         inbox
             .settle(&key, &decided(Decision::Retry, "the patient was corrected"))
             .await?
@@ -671,9 +676,14 @@ async fn a_removal_is_no_failure_and_a_person_settles_it() -> Result<(), Box<dyn
             entity,
         };
         let retry = decided(Decision::Retry, "the source has the patient again");
-        assert!(inbox.settle(&key, &retry).await?, "{told}: a retry");
-        assert!(
-            !inbox.settle(&key, &retry).await?,
+        assert_eq!(
+            Settled::Done,
+            inbox.settle(&key, &retry).await?,
+            "{told}: a retry"
+        );
+        assert_eq!(
+            Settled::NotWaiting,
+            inbox.settle(&key, &retry).await?,
             "{told}: it is under way"
         );
         let worker = Uuid::new_v4();
@@ -682,7 +692,11 @@ async fn a_removal_is_no_failure_and_a_person_settles_it() -> Result<(), Box<dyn
         assert_eq!(Change::Upsert, again.change, "the source is read again");
         inbox.give_back(again, worker, Returned::Removed).await?;
         let dismiss = decided(Decision::Discard, "the patient left");
-        assert!(inbox.settle(&key, &dismiss).await?, "{told}: a dismissal");
+        assert_eq!(
+            Settled::Done,
+            inbox.settle(&key, &dismiss).await?,
+            "{told}: a dismissal"
+        );
         let kept = queue.one(asked.id).await?.ok_or("the entry is kept")?;
         assert_eq!(State::Dismissed, kept.summary.state);
         assert!(!emptied.step().await?, "nothing is left to do");

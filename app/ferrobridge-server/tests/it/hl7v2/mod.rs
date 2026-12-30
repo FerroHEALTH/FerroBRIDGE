@@ -827,12 +827,14 @@ fn assert_counted(counts: &Counts, (aa, ae, ar): (u64, u64, u64), mapping_failur
 mod another_person;
 mod answers;
 mod authors;
+mod backlog;
 mod certificate;
 mod clinician;
 mod correction_record;
 mod disposition;
 mod documents;
 mod domains;
+mod doubt;
 mod dry_run;
 mod facility;
 mod feeder_audit;

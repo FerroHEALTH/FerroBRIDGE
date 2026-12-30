@@ -351,11 +351,16 @@ pub async fn dismiss(
 ) -> laravel::Result<Response> {
     let settled = done(&bridge, &token, ("dismiss", settling)).await;
     let settled = settled.map_err(|error| refused(&error))?;
-    Ok(settled_notice(
-        &settled,
-        "failures-dismissed",
-        "failures-dismissed-some",
-    ))
+    let is_merge_left = settled
+        .outcomes
+        .iter()
+        .any(|one| one.outcome == OutcomeKind::MergeStays);
+    let some = if is_merge_left {
+        "failures-dismissed-merge"
+    } else {
+        "failures-dismissed-some"
+    };
+    Ok(settled_notice(&settled, "failures-dismissed", some))
 }
 
 /// `POST /failures/same-patient`: says of each selected failure, held because its number names

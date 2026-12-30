@@ -54,6 +54,13 @@ pub fn count_on(meter: &Meter) {
     });
 }
 
+/// Counts a patient who was compared with nobody.
+fn uncompared() {
+    if let Some(counted) = UNCOMPARED.get() {
+        counted.add(1, &[]);
+    }
+}
+
 /// What an identity source says when it is asked who has a number.
 #[derive(Debug)]
 pub enum WhoHas {
@@ -178,6 +185,14 @@ impl Stated {
         given.sort_unstable();
         let birth = self.birth.as_deref().unwrap_or_default();
         format!("{birth}\u{1f}{}", given.join("\u{1f}"))
+    }
+
+    /// Whether this states a given name and a birth date wherever `earlier` does, the birth date as
+    /// precisely, without which it says nothing of whom the earlier one was about.
+    #[must_use]
+    pub fn says_no_less_than(&self, earlier: &Self) -> bool {
+        let born = |stated: &Self| stated.birth.as_ref().map_or(0, String::len);
+        (earlier.given.is_empty() || !self.given.is_empty()) && born(self) >= born(earlier)
     }
 
     /// Compares this with `held`, what is stated of the holder of the number.
@@ -335,18 +350,58 @@ impl IdentitySource {
         }
         let changes = held.changes;
         let Some(held) = held.named else {
-            if let Some(counted) = UNCOMPARED.get() {
-                counted.add(1, &[]);
-            }
+            uncompared();
             return Compared::Same.into();
         };
-        let compared = compared_with(stated, &held);
+        let compared = self.nearest_holder(number, stated, &held).await;
         if let (Some(cache), Some(changes)) = (&self.cache, changes)
             && compared == Compared::Same
             && matches!(held.as_slice(), [one] if one.stated.tells())
         {
             cache.confirm(changes, number, &stated.written());
         }
+        let people = (compared == Compared::Another).then(|| {
+            let mut held: Vec<String> = held.iter().map(|one| one.stated.written()).collect();
+            held.sort_unstable();
+            let number = [number.system(), number.value().expose_secret()].map(str::to_owned);
+            let all = number.into_iter().chain([stated.written()]).chain(held);
+            SecretString::from(all.collect::<Vec<_>>().join("\u{1e}"))
+        });
+        Found { compared, people }
+    }
+
+    /// Returns whether who has the `number` can be the person a merge states as `named`, on behalf
+    /// of `on_behalf`: nobody has it, or they are not another person. Of a name or a birth date
+    /// that is stated alone, nothing may differ.
+    ///
+    /// # Errors
+    /// Returns the errors of [`IdentitySource::holder_compared`].
+    pub async fn holder_fits(
+        &self,
+        number: &SourceIdentifier,
+        named: &Stated,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<bool, DemographicsError> {
+        if named.given.is_empty() && named.birth.is_none() {
+            return Ok(true);
+        }
+        let Some(held) = self.held(number, on_behalf).await?.named else {
+            uncompared();
+            return Ok(true);
+        };
+        let compared = self.nearest_holder(number, named, &held).await;
+        Ok(compared == Compared::Same || named.tells() && compared != Compared::Another)
+    }
+
+    /// Compares `stated` with everybody `held` names for the `number`, counts a difference and
+    /// forgets a number that is of another person.
+    async fn nearest_holder(
+        &self,
+        number: &SourceIdentifier,
+        stated: &Stated,
+        held: &[Named],
+    ) -> Compared {
+        let compared = compared_with(stated, held);
         if compared == Compared::Another {
             self.forget_number(number).await;
         }
@@ -360,14 +415,7 @@ impl IdentitySource {
                 "what is said of a patient differs from the patient index"
             );
         }
-        let people = (compared == Compared::Another).then(|| {
-            let mut held: Vec<String> = held.iter().map(|one| one.stated.written()).collect();
-            held.sort_unstable();
-            let number = [number.system(), number.value().expose_secret()].map(str::to_owned);
-            let all = number.into_iter().chain([stated.written()]).chain(held);
-            SecretString::from(all.collect::<Vec<_>>().join("\u{1e}"))
-        });
-        Found { compared, people }
+        compared
     }
 
     /// Whether the identity source confirmed before that the patient of whom `stated` is said has
@@ -516,6 +564,29 @@ mod tests {
             Compared::OtherBirth,
             compared((&["Bram"], "1985-06-15"), (&["."], "1940-01-01"))
         );
+    }
+
+    #[test]
+    fn what_states_less_says_nothing_of_whom_the_earlier_one_was_about() {
+        let earlier = stated(&["Bram"], "1985-06-15");
+        for (given, birth, is_full) in [
+            (&["Bram"][..], "1985-06-15", true),
+            (&["Anna"], "1940-01-01", true),
+            (&["Bram"], "", false),
+            (&["Bram"], "1985", false),
+            (&[], "1985-06-15", false),
+        ] {
+            let later = stated(given, birth);
+            assert_eq!(
+                is_full,
+                later.says_no_less_than(&earlier),
+                "{given:?} {birth}"
+            );
+            assert!(
+                later.says_no_less_than(&stated(&[], "")),
+                "nothing was stated"
+            );
+        }
     }
 
     #[test]

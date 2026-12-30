@@ -141,6 +141,39 @@ pub struct Failure {
     /// How many compositions wait for an answer, also those `asks` has no place for.
     #[serde(default)]
     pub waiting: u64,
+    /// The merge it is about, which a retry applies, `None` when it is about none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge: Option<Merge>,
+    /// What the sender said later of the same patient number, which waits until this failure is
+    /// settled, `None` when nothing does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behind: Option<Behind>,
+}
+
+/// A merge of two patients that waits, by their numbers. Its `Debug` names neither.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Merge {
+    /// The number that ends.
+    pub from: String,
+    /// The number that goes on.
+    pub into: String,
+}
+
+impl std::fmt::Debug for Merge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Merge(..)")
+    }
+}
+
+/// The messages that wait behind an open failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Behind {
+    /// How many messages.
+    pub messages: u64,
+    /// How many of them merge the patient into another one.
+    pub merges: u64,
 }
 
 /// A composition with an allergy whose allergen came in words. The words themselves are
@@ -327,6 +360,9 @@ pub enum OutcomeKind {
     /// retry, or its move stopped half way, which a move alone ends, or it asks about
     /// words, which an answer alone closes; nothing changes.
     NeedsDecision,
+    /// A merge of two patients waits for a decision of its own, and the failure stays open: the
+    /// message before it is dropped, or it was retried or answered together with other failures.
+    MergeStays,
 }
 
 /// The body of `POST /operator/failures/{id}/move`: why the composition goes

@@ -57,6 +57,12 @@ export type Asked = { composition: string; ehr: string; says?: Says | null };
 /** What a person says of the words of an allergy (`ferrobridge_operator_api::failures::Says`). */
 export type Says = 'names-an-allergen' | 'says-there-is-none';
 
+/** The messages that wait behind an open failure (`ferrobridge_operator_api::failures::Behind`). */
+export type Behind = { messages: number; merges: number };
+
+/** The two numbers of the merge a failure is about (`ferrobridge_operator_api::failures::Merge`). */
+export type Merge = { from: string; into: string };
+
 /** One failure whole (`ferrobridge_operator_api::failures::Failure`). */
 export type Failure = FailureSummary & {
     place: { table?: string | null; column?: string | null; element?: string | null };
@@ -66,6 +72,8 @@ export type Failure = FailureSummary & {
     similar: number[];
     asks?: Asked[];
     waiting: number;
+    merge?: Merge | null;
+    behind?: Behind | null;
 };
 
 /** An operator a failure may be assigned to (`views::failures::Assignee`). */

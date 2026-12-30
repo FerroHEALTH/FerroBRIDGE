@@ -25,7 +25,7 @@ use ferrobridge_testkit::containers;
 use ferrobridge_testkit::stubs::its_rest;
 use fhir_types::codec::Value;
 use openehr_its::rest::generated::ehr::client::EhrGetBySubjectOutcome;
-use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
+use wiremock::{Mock, MockServer, Respond, ResponseTemplate, matchers};
 
 use crate::facade::{EHR_ID, client};
 use crate::support::{
@@ -136,6 +136,9 @@ pub(crate) fn item(entity: &str, change: Change) -> Claimed {
         generation: 1,
         change,
         attempts: 0,
+        event: None,
+        holder: uuid::Uuid::from_u128(7),
+        lease: super::store::LEASE,
     }
 }
 
@@ -177,6 +180,18 @@ impl Upstreams {
             cdr,
             store: Arc::new(MemoryStore::default()),
         }
+    }
+
+    /// Starts the upstreams of [`Self::start`] with `index` answering every feed.
+    pub(crate) async fn indexed(index: impl Respond + 'static) -> Self {
+        let started = Self::start().await;
+        Mock::given(matchers::method("PUT"))
+            .and(matchers::path(FEED_PATH))
+            .respond_with(index)
+            .with_priority(1)
+            .mount(&started.cdr)
+            .await;
+        started
     }
 
     /// Returns the handler over `resolve`.
@@ -770,7 +785,7 @@ async fn an_hl7v2_merge_carried_in_its_event_reaches_the_identity_source_as_reso
                 ]),
                 stamp: Some(String::from("2026-11-25T10:00:00Z")),
             },
-            &ferrobridge_server::inbound::store::Body::new(statement.to_string().into_bytes()),
+            &ferrobridge_server::inbound::bodies::Body::new(statement.to_string().into_bytes()),
         )
         .await?;
     let claimed = inbox

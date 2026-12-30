@@ -6,8 +6,8 @@
 
 use ferrobridge_operator_api::failures;
 use ferrobridge_operator_api::failures::{
-    Answer, Answered, Asked, Entry, EntryKind, Failure, FailureSummary, Outcome, OutcomeKind, Page,
-    Place, Says, Settled,
+    Answer, Answered, Asked, Behind, Entry, EntryKind, Failure, FailureSummary, Merge, Outcome,
+    OutcomeKind, Page, Place, Says, Settled,
 };
 use ferrobridge_operator_api::inbound::{
     NoticeCount, NoticeKind, NoticedPatient, PatientsToLookAt,
@@ -312,6 +312,36 @@ const ANOTHER: Fixture = (
     None,
 );
 
+/// A refused registration with a merge and a later update behind it.
+const HOLDS_A_MERGE: Fixture = (
+    3117,
+    failures::Lane::Inbound,
+    "4711009",
+    None,
+    "parked",
+    "feed-refused",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::Parked,
+    None,
+);
+
+/// A merge that waits for an operator.
+const HELD_MERGE: Fixture = (
+    3118,
+    failures::Lane::Inbound,
+    "4711010",
+    None,
+    "merge-number-in-question",
+    "one of the two numbers of this merge has an entry of its own in this queue, so it is not certain whose number it is. Settle that entry first. This merge goes on by itself once a message about that number is applied. Retry this to put the two patients together when none comes, or dismiss it to leave them apart",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::Parked,
+    None,
+);
+
 /// The failure `fixture` whole, about `composition` if it is about one.
 fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
     let summary = failure_summary(fixture);
@@ -329,6 +359,8 @@ fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
         similar: Vec::new(),
         asks: Vec::new(),
         waiting: 0,
+        merge: None,
+        behind: None,
     }
 }
 
@@ -412,6 +444,8 @@ fn in_words(fixture: &Fixture, asks: &[(&str, &str, Option<Says>)]) -> Failure {
         run: None,
         similar: Vec::new(),
         waiting: asks.iter().map(|one| u64::from(one.says.is_none())).sum(),
+        merge: None,
+        behind: None,
         asks,
     }
 }
@@ -517,6 +551,8 @@ fn failure() -> Failure {
         similar: vec![3107],
         asks: Vec::new(),
         waiting: 0,
+        merge: None,
+        behind: None,
     }
 }
 
@@ -671,6 +707,26 @@ pub(super) async fn mount(bridge: &MockServer) {
             .mount(bridge)
             .await;
     }
+    let mut holds = asked(&HOLDS_A_MERGE, None);
+    holds.behind = Some(Behind {
+        messages: 2,
+        merges: 1,
+    });
+    Mock::given(method("GET"))
+        .and(path(format!("/operator/failures/{}", HOLDS_A_MERGE.0)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(holds))
+        .mount(bridge)
+        .await;
+    let mut held = asked(&HELD_MERGE, None);
+    held.merge = Some(Merge {
+        from: String::from("4711010"),
+        into: String::from("4711009"),
+    });
+    Mock::given(method("GET"))
+        .and(path(format!("/operator/failures/{}", HELD_MERGE.0)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(held))
+        .mount(bridge)
+        .await;
     let ehrs = [
         "7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
         "15b8e0d3-62c4-4f7a-9e01-3a4b5c6d7e8f",
