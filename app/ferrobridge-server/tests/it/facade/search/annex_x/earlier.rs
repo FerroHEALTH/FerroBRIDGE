@@ -241,11 +241,13 @@ async fn changed(
         }
     }
     // The device of a statement and the medicine of an order have another id since each is a
-    // resource of its own.
+    // resource of its own, and the id from before answers `404`.
     for member in ["device", "medicationReference"] {
-        if let Some(reference) = read[member]["reference"].as_str() {
-            let (status, _) = got(now, reference).await?;
-            if status == StatusCode::OK {
+        let ids = [read, &before].map(|one| one[member]["reference"].as_str());
+        if let [Some(present), Some(earlier)] = ids {
+            let (status, _) = got(now, present).await?;
+            let (gone, _) = got(now, earlier).await?;
+            if (status, gone) == (StatusCode::OK, StatusCode::NOT_FOUND) {
                 before[member].take();
                 after[member].take();
             }

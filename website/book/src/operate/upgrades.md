@@ -149,8 +149,8 @@ This concerns you when 0.0.43 or an earlier release stored records over `annex-x
 - **The class of a visit and the category of an administration** stand in the record as the setting of care alone.
   A read gives neither of them from it. It marks the resource as `SUBSETTED` and names the place, `/context/setting`:
   look there in the composition.
-- **A `Medication` and a `Device`** that such a record gives have another id than they had in 0.0.43. A client that
-  keeps their ids has to search the medicines and devices of the patient again.
+- **A `Medication` and a `Device`** that such a record gives have another id than they had in 0.0.43. The id from
+  before answers `404`. A client that keeps it has to search the medicines and devices of the patient again.
 - **Summaries of a patient:** FerroEHR refuses the file of the template `ferrobridge_patient_summary.v1.0.0` as
   0.0.43 shipped it, because its section names have no node identifier. So a site either has no records under it, or
   repaired the file itself. 0.0.50 reads and updates the records under a copy whose section names have the
