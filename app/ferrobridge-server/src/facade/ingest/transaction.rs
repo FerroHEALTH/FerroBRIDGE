@@ -69,7 +69,7 @@ use super::reconcile::one_contribution;
 use super::reconcile::unbound_of;
 use super::refusal::cdr_refusal;
 use super::refusal::ehr_refusal;
-use super::refusal::naming_the_earlier;
+use super::refusal::of_contribution;
 use super::refusal::refuse_all;
 use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
@@ -767,7 +767,7 @@ impl Ingest<'_> {
                     .upstream_status()
                     .is_some_and(|status| status.is_client_error());
                 if refused {
-                    return Err(naming_the_earlier(cdr_refusal(&error), mapped));
+                    return Err(of_contribution(&error, mapped));
                 }
                 return match self.held_already(ehr_id, provenance).await {
                     Ok(Some(held)) => Ok((held, Returned::Minimal)),

@@ -28,6 +28,10 @@ use super::Mapped;
 use super::Refused;
 use super::binding::stated_template;
 
+/// What a refused contribution means for the Bundle it carries.
+const NOTHING_STORED: &str =
+    "the CDR refused the contribution, so no entry of this Bundle is stored";
+
 /// Returns the refusal a CDR call that reached no usable documented answer
 /// renders as, through the status table.
 pub(super) fn cdr_refusal(error: &CdrError) -> Refused {
@@ -96,7 +100,7 @@ pub(super) fn refuse_all(
     let mut issues = vec![
         Issue::error(row.issue())
             .diagnosing(detail.clone())
-            .detailing("the CDR refused the contribution, so no entry of this Bundle is stored"),
+            .detailing(NOTHING_STORED),
     ];
     for entry in mapped {
         issues.push(
@@ -202,9 +206,30 @@ fn under_an_earlier(next: &CanonicalComposition) -> Option<Issue> {
     })
 }
 
+/// Returns the refusal of a contribution of `mapped` that the CDR answered with `error`, a client
+/// error its operation does not document.
+///
+/// A `422` is about the content, as it is for one composition, so it answers as one, and says that
+/// no entry is stored.
+pub(super) fn of_contribution(error: &CdrError, mapped: &[Mapped]) -> Refused {
+    let answer = status::of_client_error(error);
+    let refused = match (error.upstream_status(), answer.issue().diagnostics()) {
+        // NOTE: ITS-REST 1.1.0, contribution_create, lists no 422; the reference CDR answers it for
+        // a version whose content is invalid, as composition_update does.
+        (Some(StatusCode::UNPROCESSABLE_ENTITY), Some(words)) => Refused::new(
+            status::UNPROCESSABLE.status(),
+            Issue::error(status::UNPROCESSABLE.issue())
+                .diagnosing(words)
+                .detailing(NOTHING_STORED),
+        ),
+        _ => Refused::of_answer(&answer),
+    };
+    naming_the_earlier(refused.with_upstream(error.upstream_status()), mapped)
+}
+
 /// Returns `refused`, what the CDR answered to a contribution of `mapped`, with why beside it for
 /// each entry whose record stays under an earlier version of its template, at its `fullUrl`.
-pub(super) fn naming_the_earlier(refused: Refused, mapped: &[Mapped]) -> Refused {
+fn naming_the_earlier(refused: Refused, mapped: &[Mapped]) -> Refused {
     let earlier = mapped.iter().filter_map(|entry| {
         let why = under_an_earlier(&entry.built)?;
         Some(why.at(entry.full_url.clone()))
