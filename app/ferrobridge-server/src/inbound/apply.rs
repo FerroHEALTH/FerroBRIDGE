@@ -332,8 +332,9 @@ impl Apply {
             self.is_survivor(survivor, &named).await?;
         }
         let key = &item.key;
+        let update = event.or(item.event).filter(|_| survivor.is_none());
         let differs = self
-            .is_the_holder((key, event.or(item.event)), &local, &patient)
+            .is_the_holder((key, update), &local, &patient)
             .await?;
         // Before the feed, since a second attempt finds the new one in the index. Two patients who
         // are joined can well be named otherwise.
@@ -463,8 +464,8 @@ impl Apply {
     /// Fails the item `key` when `patient` is another person than the one who has the number
     /// `local`, before the index replaces the one by the other, but when an operator said that they
     /// are the same. Returns which of the two differs when one does. While an operator is asked
-    /// whose the number is, or once that was dismissed after `event` came, a patient without a name
-    /// or a birth date answers nothing.
+    /// whose the number is, or once that was dismissed after the update `event` came, a patient
+    /// without a name or a birth date answers nothing.
     async fn is_the_holder(
         &self,
         (key, event): (&WorkKey, Option<Uuid>),
