@@ -346,16 +346,16 @@ async fn a_correction_with_its_first_time_is_taken() -> Result<(), Box<dyn Error
     Ok(())
 }
 
-/// An index whose first answer waits until the case lets it go.
+/// An index as one replica reaches it, whose first answer can wait until the case lets it go.
 #[derive(Debug)]
 struct Slow {
-    /// Whether the first update came.
-    is_asked: AtomicBool,
+    /// Whether the next answer waits.
+    is_held: AtomicBool,
     /// Tells the case that it came.
     came: tokio::sync::mpsc::UnboundedSender<()>,
     /// Lets the answer go.
     go: Mutex<mpsc::Receiver<()>>,
-    /// The birth date of each update, in the order they came.
+    /// The birth date of each update of every replica, in the order they came.
     born: Arc<Mutex<Vec<String>>>,
 }
 
@@ -371,7 +371,7 @@ impl Respond for Slow {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(born);
-        if !self.is_asked.swap(true, Ordering::Relaxed) {
+        if self.is_held.swap(false, Ordering::Relaxed) {
             self.came.send(()).expect("the case listens");
             let go = self.go.lock().unwrap_or_else(PoisonError::into_inner);
             go.recv().expect("the case lets it go");
@@ -392,9 +392,17 @@ async fn a_replica_that_lost_its_lease_applies_nothing_more() -> Result<(), Box<
     let (let_go, go) = mpsc::channel();
     let born = Arc::new(Mutex::new(Vec::new()));
     let slow = crate::inbound::apply::Upstreams::indexed(Slow {
-        is_asked: AtomicBool::new(false),
-        came,
+        is_held: AtomicBool::new(true),
+        came: came.clone(),
         go: Mutex::new(go),
+        born: Arc::clone(&born),
+    })
+    .await;
+    // The stand-in answers one call at a time, so the other replica reaches the index by its own.
+    let quick = crate::inbound::apply::Upstreams::indexed(Slow {
+        is_held: AtomicBool::new(false),
+        came,
+        go: Mutex::new(mpsc::channel().1),
         born: Arc::clone(&born),
     })
     .await;
@@ -402,8 +410,8 @@ async fn a_replica_that_lost_its_lease_applies_nothing_more() -> Result<(), Box<
         backlog.person = person;
         backlog.send("A31", "one", None).await?;
     }
-    let workers = || {
-        let handler = slow
+    let workers = |index: &crate::inbound::apply::Upstreams| {
+        let handler = index
             .handler(Arc::new(Holding))
             .with_inbox(Some(backlog.inbox.clone()));
         let sources = Arc::clone(&backlog.sources);
@@ -414,7 +422,7 @@ async fn a_replica_that_lost_its_lease_applies_nothing_more() -> Result<(), Box<
             settings(1),
         )
     };
-    let (first, second) = (workers(), workers());
+    let (first, second) = (workers(&slow), workers(&quick));
     let first = tokio::spawn(async move { first.step().await });
     asked.recv().await.ok_or("the first replica feeds")?;
     for table in ["inbound_work", "inbound_slot"] {
