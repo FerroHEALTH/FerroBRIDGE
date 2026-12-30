@@ -90,6 +90,9 @@ pub enum Level {
 pub struct Document {
     /// The logical id of the `DocumentReference` it is stored as.
     pub reference: String,
+    /// The version of its composition that the message that last set it made, `None` in a row of an
+    /// earlier release.
+    pub version: Option<String>,
     /// All the message that last set it said of it.
     pub content: Digest,
     /// Its completion status (TXA-17), `None` without one of the table.

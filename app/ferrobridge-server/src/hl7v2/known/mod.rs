@@ -24,6 +24,7 @@ pub(super) mod allergy_words;
 pub(super) mod answer;
 pub(super) mod beside;
 mod claimed;
+mod document_since;
 mod documents;
 pub mod doses;
 mod numbers;
@@ -175,6 +176,10 @@ pub enum Note {
     Parent,
     /// The number of the document names one of another patient too.
     OtherPatient,
+    /// Somebody else changed the document since its sender last sent it.
+    DocumentChanged,
+    /// Nobody can tell whether somebody else changed the document since its sender last sent it.
+    DocumentUnclear,
     /// It is stored although an earlier message may have brought it too.
     Beside,
     /// The first delivery of the message stored something that later messages did not
@@ -744,6 +749,7 @@ impl<'f> Settling<'f> {
             held.documents.retain(|document| document.reference != id);
             held.documents.push(Document {
                 reference: id,
+                version: Some(one.version.value().to_owned()),
                 ..new.record
             });
             if !placed::write(facade.store(), &key, &held, after).await? {
