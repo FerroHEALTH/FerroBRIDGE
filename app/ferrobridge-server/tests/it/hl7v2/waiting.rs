@@ -190,6 +190,47 @@ async fn a_result_whose_registration_failed_is_refused_with_its_reason()
     started.running.stop().await
 }
 
+/// A registration that failed, a result, and then the correction of the registration: the result
+/// is refused, and taken when the sender sends it again after the correction was applied.
+#[tokio::test]
+async fn a_refused_result_is_taken_once_its_registration_was_corrected()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut started = Registering::start(Duration::ZERO).await?;
+    let registered = started.running.unknown_patient().await;
+    started
+        .settle(Returned::Park("identity-source-refused".into()))
+        .await?;
+    let message = result_of(NUMBER)?;
+    let ack = started.running.send(&message).await?;
+    let refused = vec![format!("MSA|AE|{CONTROL_ID}")];
+    assert_eq!(refused, segments(&ack, "MSA"), "{ack}");
+    let correction = Event {
+        change: Change::Upsert,
+        tenant: Some(PATIENT_SYSTEM.to_owned()),
+        entity: NUMBER.to_owned(),
+        dedupe_key: DedupeKey::of(vec![serde_json::Value::from("correction")]),
+        stamp: None,
+    };
+    let source = started.item.key.source_id;
+    let inbox = started.inbox.clone();
+    inbox.accept(source, PATIENT_SYSTEM, &correction).await?;
+    started.item = inbox
+        .claim(started.worker, Duration::from_secs(60), 1)
+        .await?
+        .pop()
+        .ok_or("the correction is claimed")?;
+    registered.store(true, Ordering::SeqCst);
+    started.settle(Returned::Done).await?;
+    let again = started.running.send(&message).await?;
+    let taken = vec![format!("MSA|AA|{CONTROL_ID}")];
+    assert_eq!(taken, segments(&again, "MSA"), "{again}");
+    assert_eq!(1, started.running.contributions().await);
+    started.running.stop().await
+}
+
 #[tokio::test]
 async fn a_message_that_waits_holds_up_no_other_connection() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

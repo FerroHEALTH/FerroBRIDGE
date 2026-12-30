@@ -33,6 +33,9 @@ const TRIES: u32 = 4;
 /// Whom the messages are about, unless a case says otherwise.
 const FIRST: (&str, &str) = ("Anna", "19920304");
 
+/// The same person with a birth date that the stand-in refuses.
+const REFUSED: (&str, &str) = ("Anna", "19010101");
+
 /// The patients of the stand-in, each with the one it was merged into, and what it was sent.
 #[derive(Debug, Default)]
 struct Patients {
@@ -43,12 +46,13 @@ struct Patients {
 }
 
 impl Patients {
-    /// Takes an update of `number`, or its merge into `survivor`; returns whether it is accepted.
-    fn take(&mut self, number: &str, survivor: Option<&str>) -> bool {
+    /// Takes an update of `number` with its birth date, or its merge into `survivor`; returns
+    /// whether it is accepted.
+    fn take(&mut self, (number, born): (&str, &str), survivor: Option<&str>) -> bool {
         let is_active = |number: &str| matches!(self.known.get(number), Some(None));
         let is_taken = match survivor {
             Some(survivor) => is_active(survivor),
-            None => is_active(number) || !self.known.contains_key(number),
+            None => born != "1901-01-01" && (is_active(number) || !self.known.contains_key(number)),
         };
         let said = survivor.map_or_else(|| number.to_owned(), |new| format!("{number}>{new}"));
         if is_taken {
@@ -90,8 +94,9 @@ impl Respond for Index {
         let patient: serde_json::Value =
             serde_json::from_slice(&request.body).expect("an update is JSON");
         let survivor = patient["link"][0]["other"]["identifier"]["value"].as_str();
+        let born = patient["birthDate"].as_str().unwrap_or_default();
         let mut patients = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        ResponseTemplate::new(if patients.take(&number, survivor) {
+        ResponseTemplate::new(if patients.take((&number, born), survivor) {
             200
         } else {
             422
@@ -231,6 +236,22 @@ impl Backlog {
             assert_eq!(became, accepted, "{trigger} of {number}");
         }
         Ok(())
+    }
+
+    /// Stores a registration of `number` that the identity source refuses.
+    async fn send_refused(&mut self, number: &str) -> Result<(), Box<dyn Error>> {
+        self.person = REFUSED;
+        let sent = self.send("A28", number, None).await;
+        self.person = FIRST;
+        sent
+    }
+
+    /// How many entries of the failures queue ask a person.
+    async fn open_entries(&self) -> Result<i64, Box<dyn Error>> {
+        let open = "SELECT count(*) FROM failure WHERE state NOT IN ('resolved', 'dismissed')";
+        Ok(sqlx::query_scalar(open)
+            .fetch_one(self.inbox.pool())
+            .await?)
     }
 
     /// Stores the merge of `old` into `new` that the sender recorded before all it sent so far.
@@ -470,7 +491,7 @@ async fn a_patient_of_whom_more_is_said_keeps_the_place() -> Result<(), Box<dyn 
 
 /// A merge recorded before the last message about its old number, which can be somebody else's
 /// since: it is not applied and not lost, a newer message does not take its place, and an operator
-/// has it applied or drops it.
+/// has it applied or drops it. The newer merge behind it is asked about on its own then.
 #[tokio::test]
 async fn a_merge_older_than_what_was_applied_waits_for_an_operator() -> Result<(), Box<dyn Error>> {
     for decision in [Decision::Retry, Decision::Discard] {
@@ -498,7 +519,12 @@ async fn a_merge_older_than_what_was_applied_waits_for_an_operator() -> Result<(
             assert_eq!(Some("old>new"), merges.first().map(String::as_str));
         } else {
             assert!(merges.is_empty(), "{merges:?}");
-            assert_eq!(0, backlog.parked().await?.len());
+            let next = (String::from("old"), String::from("merge-behind-discarded"));
+            assert_eq!(
+                vec![next],
+                backlog.parked().await?,
+                "the newer one is asked about"
+            );
         }
     }
     Ok(())
@@ -541,6 +567,109 @@ async fn corrections_in_a_row_are_applied_as_the_newest() -> Result<(), Box<dyn 
     backlog.work().await?;
     assert_eq!(vec!["one"], backlog.index.sent());
     assert_eq!(0, backlog.parked().await?.len());
+    Ok(())
+}
+
+/// A registration that the identity source refuses, one or two merges behind it, and its
+/// correction: the correction is applied first, then what waited, and nobody has to look.
+#[tokio::test]
+async fn a_correction_takes_the_place_of_what_was_refused() -> Result<(), Box<dyn Error>> {
+    for (trigger, merges) in [
+        ("A28", vec!["new"]),
+        ("A08", vec!["new"]),
+        ("A31", vec!["new", "third"]),
+    ] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        for number in ["new", "third"] {
+            backlog.send("A28", number, None).await?;
+        }
+        backlog.send_refused("old").await?;
+        for new in &merges {
+            backlog.send("A40", new, Some("old")).await?;
+        }
+        backlog.work().await?;
+        let refused = (String::from("old"), String::from("feed-refused"));
+        assert_eq!(vec![refused], backlog.parked().await?, "{trigger}");
+        backlog.send(trigger, "old", None).await?;
+        backlog.work().await?;
+        let mut expected = vec![String::from("!old"), String::from("old")];
+        expected.extend(merges.iter().map(|new| format!("old>{new}")));
+        assert_eq!(expected, backlog.index.sent().split_off(3), "{trigger}");
+        assert!(backlog.parked().await?.is_empty(), "{trigger}");
+        assert_eq!(0, backlog.open_entries().await?, "{trigger}: it is closed");
+    }
+    Ok(())
+}
+
+/// What is sent after a refused registration and is refused too, or names somebody else, corrects
+/// nothing: the merge waits as it did.
+#[tokio::test]
+async fn what_is_no_correction_leaves_the_merge_waiting() -> Result<(), Box<dyn Error>> {
+    for person in [REFUSED, ("Bram", "19850615")] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        backlog.send("A28", "new", None).await?;
+        backlog.send_refused("old").await?;
+        backlog.send("A40", "new", Some("old")).await?;
+        backlog.person = person;
+        backlog.send("A28", "old", None).await?;
+        backlog.work().await?;
+        let sent = backlog.index.sent();
+        assert!(
+            !sent.iter().any(|one| one == "old" || one == "old>new"),
+            "{sent:?}"
+        );
+        let refused = (String::from("old"), String::from("feed-refused"));
+        assert_eq!(vec![refused], backlog.parked().await?);
+    }
+    Ok(())
+}
+
+/// An operator discards a refused registration with a merge behind it: the merge is listed on its
+/// own, and is applied or dropped by a decision about itself.
+#[tokio::test]
+async fn a_discard_never_takes_the_merge_behind_it_along() -> Result<(), Box<dyn Error>> {
+    for (decision, merged) in [(Decision::Retry, true), (Decision::Discard, false)] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        backlog.send("A28", "new", None).await?;
+        backlog.send_refused("old").await?;
+        backlog.send("A40", "new", Some("old")).await?;
+        backlog.work().await?;
+        backlog.settle("old", Decision::Discard).await?;
+        backlog.work().await?;
+        let listed = (String::from("old"), String::from("merge-behind-discarded"));
+        assert_eq!(vec![listed], backlog.parked().await?);
+        assert_eq!(1, backlog.open_entries().await?, "a person is asked");
+        backlog.settle("old", decision).await?;
+        backlog.work().await?;
+        let sent = backlog.index.sent();
+        assert_eq!(merged, sent.contains(&String::from("old>new")), "{sent:?}");
+        assert!(backlog.parked().await?.is_empty());
+        assert_eq!(0, backlog.open_entries().await?);
+    }
+    Ok(())
+}
+
+/// A message that is refused after an operator discarded an earlier one about the number is a new
+/// question, so it is listed again.
+#[tokio::test]
+async fn what_is_refused_after_a_discard_is_listed_again() -> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    backlog.send_refused("one").await?;
+    backlog.work().await?;
+    backlog.settle("one", Decision::Discard).await?;
+    assert_eq!(0, backlog.open_entries().await?, "it is discarded");
+    backlog.send_refused("one").await?;
+    backlog.work().await?;
+    assert_eq!(1, backlog.parked().await?.len());
+    assert_eq!(1, backlog.open_entries().await?);
     Ok(())
 }
 
