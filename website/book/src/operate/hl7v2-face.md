@@ -346,6 +346,10 @@ asked about each time, a warning included. A patient message that the bridge pas
 number end it at once. What is left is a change in the index of which the announcement is still under way or was lost: for at most `max_age` the bridge
 still takes that patient for the one who has the number, as it keeps the pseudonym for that time.
 
+**When the index names two active patients for one number, the bridge stores nothing for either,** unless both can be the
+patient of the message. That can be so around the day on which a number is handed on, and nothing then says whose record the number
+leads to. The message is answered `AE`. Have it sent again when the index names one of them. When it goes on, correct the last day of the first patient in the index.
+
 What to do with an entry `number-of-another-person`:
 
 1. Look whose number it is, at the department that registered the patient.

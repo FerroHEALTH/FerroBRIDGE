@@ -224,6 +224,39 @@ impl Stated {
     }
 }
 
+/// Somebody the identity source names for a number.
+struct Named {
+    /// Whether they are not merged into another.
+    is_active: bool,
+    /// What it states of them.
+    stated: Stated,
+}
+
+impl Named {
+    /// Returns what the identity source answered of `patient`.
+    // NOTE: PIXm 3.1.0 §2:3.104.4.2: the subsumed patient is the one with `active` `false`.
+    fn of(patient: &Patient) -> Self {
+        let active = patient.active.as_ref().and_then(|active| active.value);
+        Self {
+            is_active: active != Some(false),
+            stated: Stated::of_typed(patient),
+        }
+    }
+}
+
+/// Compares `stated` with everybody `held` names for one number.
+///
+/// Of two active patients nothing says whose the pseudonym is, as around the day a number is
+/// handed on, so whoever is another person than one of them is another person.
+fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
+    let active: Vec<&Named> = held.iter().filter(|one| one.is_active).collect();
+    let is_another = |one: &&Named| stated.compared(&one.stated) == Compared::Another;
+    if active.len() > 1 && active.iter().any(is_another) {
+        return Compared::Another;
+    }
+    stated.nearest(held.iter().map(|one| &one.stated))
+}
+
 impl IdentitySource {
     /// Asks who has the `number` and compares them with `stated`, on behalf of `on_behalf`.
     ///
@@ -253,13 +286,11 @@ impl IdentitySource {
             }
             held => held?,
         };
-        let held: Vec<Stated> = (held.iter())
-            .map(|one| Stated::of_typed(one.patient()))
-            .collect();
-        let compared = stated.nearest(held.iter());
+        let held: Vec<Named> = (held.iter()).map(|one| Named::of(one.patient())).collect();
+        let compared = compared_with(stated, &held);
         if let (Some(cache), Some(changes)) = (&self.cache, changes)
             && compared == Compared::Same
-            && matches!(held.as_slice(), [one] if one.tells())
+            && matches!(held.as_slice(), [one] if one.stated.tells())
         {
             cache.confirm(changes, number, &stated.written());
         }
@@ -277,7 +308,7 @@ impl IdentitySource {
             );
         }
         let people = (compared == Compared::Another).then(|| {
-            let mut held: Vec<String> = held.iter().map(Stated::written).collect();
+            let mut held: Vec<String> = held.iter().map(|one| one.stated.written()).collect();
             held.sort_unstable();
             let number = [number.system(), number.value().expose_secret()].map(str::to_owned);
             let all = number.into_iter().chain([stated.written()]).chain(held);
