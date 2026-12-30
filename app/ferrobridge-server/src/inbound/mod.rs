@@ -30,6 +30,7 @@ pub mod settle;
 mod standing;
 pub mod store;
 pub mod subscription;
+pub(crate) mod told;
 pub mod verify;
 pub mod worker;
 

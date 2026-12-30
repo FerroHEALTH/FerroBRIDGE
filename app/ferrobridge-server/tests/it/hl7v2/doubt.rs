@@ -337,10 +337,11 @@ async fn several_retried_at_once_take_no_merge_along() -> Result<(), Box<dyn Err
     let queue = Arc::new(Queue::new(backlog.inbox.pool().clone()));
     let running = Running::start(true, Duration::ZERO).await?;
     let desk = Desk::open(&queue).await;
+    let pool = backlog.inbox.pool().clone();
     let id_of = async |number: &str| -> Result<i64, sqlx::Error> {
         sqlx::query_scalar("SELECT id FROM failure WHERE record = $1")
             .bind(number)
-            .fetch_one(backlog.inbox.pool())
+            .fetch_one(&pool)
             .await
     };
     let (old, other) = (id_of("old").await?, id_of("other").await?);

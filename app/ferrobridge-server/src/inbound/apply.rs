@@ -31,8 +31,9 @@ use super::asks::{
     AWAITS_REGISTRATION, INTO_ANOTHER_PERSON, NUMBER_IN_QUESTION, OLDER_THAN_APPLIED,
 };
 use super::event::Change;
-use super::order::{Merge, Turn, Waiting};
+use super::order::{Merge, Turn};
 use super::store::{Claimed, InboxStore, WorkKey};
+use super::told::{Told, is_merge, is_replaced_by, named_survivor};
 use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
@@ -62,9 +63,6 @@ const KEPT: [&str; 8] = [
     "multipleBirthBoolean",
     "multipleBirthInteger",
 ];
-
-/// The member of a merge statement that says whom its sender takes the survivor for.
-const SURVIVOR: &str = "contained";
 
 /// The future of one step that answers a value.
 pub type Step<'a, T> = Pin<Box<dyn Future<Output = Result<T, Failed>> + Send + 'a>>;
@@ -549,35 +547,6 @@ impl Handler for Apply {
     }
 }
 
-/// An event that waits, with what it says.
-struct Told<'a> {
-    /// The event.
-    one: &'a Waiting,
-    /// The record it carries.
-    patient: Value,
-}
-
-impl Told<'_> {
-    /// Returns whether the updates among `later`, up to the next merge, say all that this update
-    /// says: there is one, and each names the same person in the same way, states no less and is
-    /// not older. A corrected name or birth date is applied by itself, since the next message is
-    /// compared with whom the identity source has by then.
-    fn is_said_again<'b>(&self, later: impl Iterator<Item = &'b Told<'b>>) -> bool {
-        if is_merge(&self.patient) {
-            return false;
-        }
-        let stated = Stated::of(&self.patient);
-        let is_again = |next: &Told<'_>| {
-            let is_older =
-                matches!((next.one.stamp, self.one.stamp), (Some(next), Some(this)) if next < this);
-            let next = Stated::of(&next.patient);
-            !is_older && next.says_no_less_than(&stated) && next.compared(&stated) == Compared::Same
-        };
-        let mut later = later.take_while(|next| !is_merge(&next.patient)).peekable();
-        later.peek().is_some() && later.all(is_again)
-    }
-}
-
 /// Returns how a patient `compared` with who has the number, or how a failed question fails the
 /// item.
 fn held_by(compared: Result<Compared, DemographicsError>) -> Result<Compared, Failed> {
@@ -591,34 +560,6 @@ fn held_by(compared: Result<Compared, DemographicsError>) -> Result<Compared, Fa
             refused("holder-refused")
         }
     })
-}
-
-/// Notes in `merge`, the statement that a patient was merged, the name and the birth date of the
-/// `survivor` its message states. Nothing of it goes to the identity source.
-pub(crate) fn name_survivor(merge: &mut Value, survivor: &Value) {
-    let Value::Object(merge) = merge else {
-        return;
-    };
-    let mut named = fhir_types::codec::Object::new();
-    named.insert(
-        String::from("resourceType"),
-        Value::String(String::from("Patient")),
-    );
-    for name in ["name", "birthDate"] {
-        if let Some(value) = survivor.get(name) {
-            named.insert(String::from(name), value.clone());
-        }
-    }
-    let named = Value::Array(vec![Value::Object(named)]);
-    merge.insert(String::from(SURVIVOR), named);
-}
-
-/// Returns what `merge` states of the patient it goes into, which can be nothing.
-fn named_survivor(merge: &Value) -> Stated {
-    let named = merge.get(SURVIVOR).and_then(Value::as_array);
-    named
-        .and_then(|named| named.first())
-        .map_or_else(Stated::default, Stated::of)
 }
 
 /// Returns whether `source` says how it answers a read of a patient it holds no more.
@@ -688,17 +629,6 @@ fn typed(patient: &Value) -> Result<fhir_types::r4::patient::Patient, Failed> {
         &mut fhir_types::codec::Path::root("Patient"),
     )
     .map_err(|_unread| refused("patient-unreadable"))
-}
-
-/// Returns whether `patient` is the statement that it was merged into another one.
-fn is_merge(patient: &Value) -> bool {
-    let links = patient.get("link").and_then(Value::as_array);
-    links.is_some_and(|links| links.iter().any(is_replaced_by))
-}
-
-/// Returns whether `link` names the patient that takes this one's place (R4 `link-type`).
-fn is_replaced_by(link: &Value) -> bool {
-    link.get("type").and_then(Value::as_str) == Some("replaced-by")
 }
 
 /// Returns the identifier of the patient a source merged `patient` into, by

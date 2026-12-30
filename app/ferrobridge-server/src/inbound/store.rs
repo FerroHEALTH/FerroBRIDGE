@@ -399,27 +399,6 @@ impl InboxStore {
             .collect())
     }
 
-    /// Holds `item` for its lease again, and returns whether its worker still had it: once the lease
-    /// ran out and another worker took the item, this one applies nothing more.
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when the statement fails.
-    pub(super) async fn hold_on(&self, item: &Claimed) -> Result<bool, sqlx::Error> {
-        let held = sqlx::query(
-            "UPDATE inbound_work SET leased_until = now() + $5 * interval '1 millisecond' \
-             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
-               AND holder = $4 AND state = 'running'",
-        )
-        .bind(item.key.source_id)
-        .bind(&item.key.tenant)
-        .bind(&item.key.entity)
-        .bind(item.holder)
-        .bind(millis(item.lease))
-        .execute(&self.pool)
-        .await?;
-        Ok(held.rows_affected() > 0)
-    }
-
     /// Gives `item` back as `returned` says, while `holder` still holds it.
     ///
     /// When an event arrived since the item was claimed, a done, retried or
@@ -612,22 +591,6 @@ impl InboxStore {
                 since,
             })
             .collect())
-    }
-
-    /// Whether an operator is asked whose the number of the item `key` is, and did not answer yet.
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when the query fails.
-    pub(super) async fn is_asked_about(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM failure WHERE lane = $1 AND record_key = $2 \
-               AND reason_code = $3 AND state NOT IN ('resolved', 'dismissed'))",
-        )
-        .bind(crate::failures::lane_name(Lane::Inbound))
-        .bind(crate::failures::inbound_key(key))
-        .bind(NUMBER_OF_ANOTHER_PERSON)
-        .fetch_one(&self.pool)
-        .await
     }
 
     /// Whether an operator said that the item `key` is about the patient who has its number,

@@ -13,7 +13,9 @@ use ferrobridge_operator_api::failures::Lane;
 use uuid::Uuid;
 
 use super::bodies::{body_context, clear_bodies};
-use super::store::{Body, BodyError, InboxStore, WorkKey};
+use super::store::{Body, BodyError, Claimed, InboxStore, WorkKey};
+use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
+use crate::store::claim::millis;
 use crate::store::seal::KeyId;
 
 /// What the history of an entry says once a later message took the place of the refused one.
@@ -31,6 +33,10 @@ pub struct Waiting {
     /// Whether it is a merge older than what its patient applied, which waits for an operator.
     pub is_held: bool,
 }
+
+/// An event that waits as it is stored: its id, its sealed record with the key, whether it is held,
+/// and when its sender recorded it.
+type WaitingRow = (Uuid, Vec<u8>, String, bool, Option<String>);
 
 /// A merge whose turn is asked for.
 #[derive(Clone, Copy)]
@@ -106,6 +112,43 @@ pub(crate) async fn behind(
 }
 
 impl InboxStore {
+    /// Holds `item` for its lease again, and returns whether its worker still had it: once the lease
+    /// ran out and another worker took the item, this one applies nothing more.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub(super) async fn hold_on(&self, item: &Claimed) -> Result<bool, sqlx::Error> {
+        let held = sqlx::query(
+            "UPDATE inbound_work SET leased_until = now() + $5 * interval '1 millisecond' \
+             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
+               AND holder = $4 AND state = 'running'",
+        )
+        .bind(item.key.source_id)
+        .bind(&item.key.tenant)
+        .bind(&item.key.entity)
+        .bind(item.holder)
+        .bind(millis(item.lease))
+        .execute(self.pool())
+        .await?;
+        Ok(held.rows_affected() > 0)
+    }
+
+    /// Whether an operator is asked whose the number of the item `key` is, and did not answer yet.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the query fails.
+    pub(super) async fn is_asked_about(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM failure WHERE lane = $1 AND record_key = $2 \
+               AND reason_code = $3 AND state NOT IN ('resolved', 'dismissed'))",
+        )
+        .bind(crate::failures::lane_name(Lane::Inbound))
+        .bind(crate::failures::inbound_key(key))
+        .bind(NUMBER_OF_ANOTHER_PERSON)
+        .fetch_one(self.pool())
+        .await
+    }
+
     /// Returns the events of `key` that wait to be applied, the oldest first, up to the one that
     /// moved the item to `generation`. There are none when the item moved on since, or when no
     /// event of it has a record.
@@ -115,7 +158,7 @@ impl InboxStore {
     /// or a body does not open.
     pub async fn waiting(&self, key: &WorkKey, generation: i64) -> Result<Vec<Waiting>, BodyError> {
         // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so they sort by when they were stored.
-        let rows: Vec<(Uuid, Vec<u8>, String, bool, Option<String>)> = sqlx::query_as(
+        let rows: Vec<WaitingRow> = sqlx::query_as(
             "SELECT e.id, e.body, e.body_key_id, e.superseded, e.stamp FROM inbound_work w \
              JOIN inbound_event e USING (source_id, tenant, entity_key) \
              WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
