@@ -3251,6 +3251,17 @@ answers for one allergy of one patient that it names an allergen or that it says
 dismissal does not close the entry. That there is none is taken once the CDR no longer holds that allergy,
 since the entry is what reminds a person to delete it.
 
+**Whose number it is.** No specification governs it: our own design. A source can give a number to somebody
+else, and the pseudonym then still leads to the record of the first. So before anything of a message is stored,
+the bridge asks the identity source who has the number (`identity_source::holder`, ITI-78) and compares the given
+name and the birth date. Both different is another person: an HL7 v2 message is refused with `AE`, a patient event is
+parked before the index is fed, and a FHIR write that carries its `Patient` is refused with `409`. One of the two
+alone can be a correction, so it is stored, told at PID-5 or PID-7 and counted
+(`ferrobridge.patient_number.differences`, by what differs alone). An index that does not answer the question
+stores nothing. A message that is stored already is answered as the first time. An operator can say that both are one
+patient: the step `same-patient` in `failure_history` (`0029`) holds for the one message until it is taken, and for a
+patient event until the next event about the number. Nothing of the answer of the index is kept.
+
 **A run's record.** No specification governs the run history: our own design. An
 ETL run is in the run table of the bridge schema before it reads anything, and a
 run that cannot be recorded there does not start, so no run goes on unseen. It is
