@@ -128,10 +128,77 @@ against `hl7.fhir.eu.mpd` 1.0.0 and the remaining-dispensations extension
 
 ## Prescriptions of several medicines
 
-A prescription of several medicines, a `RequestGroup` with one `MedicationRequest` of the intent `option` for
-each, as the examples 100A and 300A of MPD 1.0.0, is not taken in yet, and nothing of it is stored
-([#3765](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3765)). Do not change the intent to `order` to get
-it through: alternatives, or parts of one plan, would then stand as orders of their own.
+A prescription of several medicines is stored as one order entry with one order (`ACTIVITY`) for each
+medicine, as the archetype has it: "Multiple orders can be represented as separate activities within this
+single archetype instance". Send its `MedicationRequest` resources in one `collection` Bundle, in one of
+the two ways MPD 1.0.0 shows:
+
+- **With a `RequestGroup`** that lists each request, as the examples 100A and 300A. The requests have the
+  intent `option`, which R4 gives to a part of a group. They are stored as orders when the group is one:
+  its `intent` is `order` or `original-order` and its `status` is `active` or `unknown`.
+- **Without one**, as the example 200A. The requests have the intent `order` and the same `groupIdentifier`.
+
+The number of the prescription (`groupIdentifier`) stands on the entry and comes back on each
+`MedicationRequest`. It may stand on the group alone. The record has no place for the number of one line, such as `100-1/3`, and none for the
+group itself. The answer names each, and the original content of the composition keeps them. How a
+prescription becomes a composition is our own design.
+
+The orders stand in the order of the group's actions, whatever the order of the Bundle, so "the first
+medicine" is the first one in the record too.
+
+What the group says in words is stored word for word in the comment of the order (`at0167`), after the note of
+the request itself, and comes back as `MedicationRequest.note`:
+
+- the `title`, `description` and `textEquivalent` of an action stand with the order of its request;
+- the `note` of the group stands with every order of the group. So do the words of an action that names no
+  medicine, such as a blood count.
+
+A doctor or a pharmacist often sees one order alone. So the words stand in quotes behind a sentence of
+FerroBRIDGE, which names the prescription, the number of this medicine in it, the others in their order and whom
+the words are of:
+
+> Prescription 100, medicine 2 of 3, with Thalidomide 50 mg oral capsule and Prednisone 50 mg oral tablet.
+> The sender says of this medicine: "Only if the first medicine does not help."
+
+- The `prefix` of an action is named with its medicine, in place of the number: "medicine B, with A: Thalidomide
+  50 mg oral capsule". When the group says anything in words, each medicine with a prefix has this sentence.
+- The author and the time of a note of the group are named with it: "A note with the prescription by ... of ...
+  says of all its medicines". When nothing in the Bundle names the author, the sentence says that too, and the
+  answer names `RequestGroup.note[n].authorReference`.
+- Words that the request has in its own `note` are not stored twice.
+
+The answer names each of these elements of the group, since a comment is all that holds them. A program shows each
+medicine as an order to be carried out. **Send medicines of which the patient is to take one or the other as
+separate prescriptions.** This sentence and its place are our own design.
+
+When the group replaces an earlier prescription (`replaces`), the answer says that the earlier one still stands
+in the record. Storing the new one does not take it back.
+
+Nothing of the prescription is stored, and the answer names the element or the request, when:
+
+- the group says how its requests depend on each other: a condition, a time, a relation or a choice between
+  them. The record would show each as an order to be carried out as it stands. A code, a priority, a
+  participant, a document or an extension on the group's actions is refused too, since no order has a place
+  for it;
+- the group lists a request that the Bundle does not hold;
+- a request has the intent `option` and no group lists it. Do not change the intent to `order` to get it
+  through: alternatives, or parts of one plan, would then stand as orders of their own;
+- one request is refused, for example because it is cancelled;
+- the group and a request have different numbers for the prescription;
+- the requests differ in the prescriber, the date, the language or the number of the prescription, which
+  the composition holds once;
+- the requests have neither a group that lists them all nor one `groupIdentifier`. Send each prescription in
+  a Bundle of its own.
+
+A refusal changes nothing of what is stored. When a medicine of a stored prescription is cancelled, stopped,
+on hold or completed, the record goes on showing it as an order until you replace that version:
+
+1. Take the request out of the Bundle, and its action out of the `RequestGroup`.
+2. Map the Bundle with `$toopenehr`.
+3. Send the composition to the CDR with `PUT /ehr/{ehr_id}/composition/{versioned_object_uid}`, with the version
+   it replaces in `If-Match`.
+
+When no medicine of it stands, delete the composition.
 
 ## Receiving a dispensation
 

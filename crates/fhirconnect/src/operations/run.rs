@@ -58,16 +58,17 @@ use crate::operations::contract::ToOpenehrResponse;
 use crate::operations::error::OperationError;
 use crate::operations::issues;
 use crate::operations::occurrences;
+use crate::operations::prescription;
 use crate::operations::programs::ProgramSet;
 use crate::operations::provenance;
 use crate::operations::provenance::CompositionSource;
 use crate::operations::reports;
+use crate::operations::selected::mapped_resource;
+use crate::operations::selected::select;
 use crate::operations::subjects;
 use crate::resolve::program::Program;
 use crate::resolve::program::binding::TemplateId;
 use crate::resolve::select::every_by_template;
-use crate::resolve::select::select_by_profile;
-use crate::resolve::select::select_by_template;
 use crate::tree::element::Table;
 
 /// The Bundle type `$tofhir` answers with.
@@ -184,6 +185,32 @@ impl<R> Transformed<R> {
         &self.context
     }
 
+    /// Names the resource `reference` for each element that was read, or taken the place of, in
+    /// one that has no id.
+    pub(super) fn name_elements(&mut self, reference: &str) {
+        for one in self.reads.iter_mut().chain(&mut self.displaced) {
+            if one.resource().is_none() && one.reference().is_none() {
+                *one = one.clone().with_reference(reference.to_owned());
+            }
+        }
+    }
+
+    /// Adds what the run `other`, over another resource of the same Bundle, read and lost.
+    pub(super) fn add(&mut self, other: Self) {
+        for one in other.warnings {
+            if !self.warnings.contains(&one) {
+                self.warnings.push(one);
+            }
+        }
+        self.reads.extend(other.reads);
+        self.displaced.extend(other.displaced);
+    }
+
+    /// Tells `warnings` as well.
+    pub(super) fn tell(&mut self, warnings: Vec<Warning>) {
+        self.warnings.extend(warnings);
+    }
+
     /// Returns the operation's answer, consuming the result.
     #[must_use]
     pub fn into_response(self) -> R {
@@ -194,6 +221,14 @@ impl<R> Transformed<R> {
     #[must_use]
     pub fn into_parts(self) -> (R, Vec<Warning>) {
         (self.response, self.warnings)
+    }
+}
+
+impl Transformed<ToOpenehrResponse> {
+    /// Returns this result with `composition` as the one it answers, and every loss told beside it.
+    fn answering(mut self, composition: String) -> Self {
+        self.response = answered(composition, &self.warnings);
+        self
     }
 }
 
@@ -404,11 +439,13 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         });
     }
     let template = program.template().id().clone();
-    let index = programs
-        .template(&template)
-        .ok_or_else(|| OperationError::UnknownTemplate {
-            template: String::from(template.as_str()),
+    let index = index_of(programs, &template)?;
+    if let Some(lines) = prescription::lines(program, &addressed, request)? {
+        let (composition, whole) = lines.joined((index, request), |line| {
+            to_openehr_with_warnings(programs, table, seams, settings, line)
         })?;
+        return Ok(whole.answering(serialize(index, &composition, request.format())?));
+    }
     let document = mapped_resource(mapped, program)?;
     let mut origin = Origin::new(settings.device());
     if let Some(source) = SourceItem::of(&document) {
@@ -463,17 +500,13 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
         });
     }
     let serialized = serialize(index, outcome.value(), request.format())?;
-    let answer = ToOpenehrResponse::new(serialized);
     let mut warnings = told::beside(outcome.warnings(), &document, outcome.arrived());
     warnings.extend(corrected(&document, &entry, outcome.arrived()));
     warnings.extend(unfinished(&document, outcome.arrived()));
     warnings.extend(worded::of_a_run(&document, &entry, outcome.arrived()));
     warnings.extend(unlisted);
     warnings.extend(labels);
-    let response = match issues::of_warnings(&warnings) {
-        Some(reported) => answer.with_outcome(reported),
-        None => answer,
-    };
+    let response = answered(serialized, &warnings);
     Ok(Transformed {
         context: String::from(program.context().as_str()),
         response,
@@ -485,6 +518,27 @@ pub fn to_openehr_with_warnings<T: Table + ?Sized>(
             .map(|arrival| arrival.location().clone())
             .collect(),
     })
+}
+
+/// Returns the loaded template `template` of `programs`.
+fn index_of<'set>(
+    programs: &'set ProgramSet,
+    template: &TemplateId,
+) -> Result<&'set WebTemplateIndex, OperationError> {
+    programs
+        .template(template)
+        .ok_or_else(|| OperationError::UnknownTemplate {
+            template: String::from(template.as_str()),
+        })
+}
+
+/// Returns the answer that holds `composition` and tells `warnings`.
+fn answered(composition: String, warnings: &[Warning]) -> ToOpenehrResponse {
+    let answer = ToOpenehrResponse::new(composition);
+    match issues::of_warnings(warnings) {
+        Some(reported) => answer.with_outcome(reported),
+        None => answer,
+    }
 }
 
 /// Returns `document`, the resource the run maps, the `fullUrl` of its entry among
@@ -834,80 +888,6 @@ fn entry_objects(bundle: &Bundle) -> Result<Vec<Object>, OperationError> {
         objects.push(object);
     }
     Ok(objects)
-}
-
-/// Records `value` in `seen` when it is not there already.
-fn record(seen: &mut Vec<String>, value: String) {
-    if !seen.contains(&value) {
-        seen.push(value);
-    }
-}
-
-/// Returns the program one `$toopenehr` call runs.
-fn select<'set>(
-    programs: &'set ProgramSet,
-    entries: &[Object],
-    template: Option<&TemplateId>,
-) -> Result<&'set Program, OperationError> {
-    let claimed = profiles(entries);
-    if claimed.is_empty() {
-        let pinned = template.ok_or(OperationError::Select {
-            source: crate::resolve::select::SelectError::NoMatch {
-                wanted: String::from("a bundle that claims no profile and pins no template"),
-            },
-        })?;
-        return select_by_template(programs.programs(), pinned)
-            .map(AsRef::as_ref)
-            .map_err(|source| OperationError::Select { source });
-    }
-    select_by_profile(programs.programs(), &claimed, template)
-        .map(AsRef::as_ref)
-        .map_err(|source| OperationError::Select { source })
-}
-
-/// Returns every profile the Bundle's resources claim, in entry order.
-///
-/// A FHIR instance names the profiles it claims in `meta.profile`
-/// (<https://hl7.org/fhir/R4/resource.html#Meta>); a Bundle carries its
-/// resources, so the claimed set is the union over its entries.
-fn profiles(entries: &[Object]) -> Vec<String> {
-    let mut claimed: Vec<String> = Vec::new();
-    for object in entries {
-        let Some(Value::Array(listed)) = object.get("meta").and_then(|meta| meta.get("profile"))
-        else {
-            continue;
-        };
-        for entry in listed {
-            if let Value::String(url) = entry {
-                record(&mut claimed, url.clone());
-            }
-        }
-    }
-    claimed
-}
-
-/// Returns the one resource of the mapped type the Bundle carries.
-fn mapped_resource(entries: &[Object], program: &Program) -> Result<Value, OperationError> {
-    let wanted = program.resource().as_str();
-    let found: Vec<&Object> = entries
-        .iter()
-        .filter(|object| {
-            matches!(object.get("resourceType"), Some(Value::String(name)) if name == wanted)
-        })
-        .collect();
-    match *found.as_slice() {
-        [only] => Ok(Value::Object(only.clone())),
-        [] => Err(OperationError::NoSubjectResource {
-            resource: String::from(wanted),
-            context: String::from(program.context().as_str()),
-        }),
-        // NOTE: rest/input/fsh/operations/ToOpenEhr.fsh gives the `composition` output
-        // `max = "1"`, so a Bundle that splits into several compositions is refused here.
-        ref several => Err(OperationError::SeveralSubjectResources {
-            resource: String::from(wanted),
-            count: several.len(),
-        }),
-    }
 }
 
 /// Returns the composition in the serialization the request asked for.

@@ -36,10 +36,13 @@ mod consistent;
 pub mod contract;
 
 pub mod error;
+mod grouped;
 
 pub mod issues;
 
 mod occurrences;
+
+mod prescription;
 
 pub mod programs;
 
@@ -48,6 +51,8 @@ pub mod provenance;
 mod reports;
 
 pub mod run;
+
+mod selected;
 
 mod subjects;
 

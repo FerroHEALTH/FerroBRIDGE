@@ -718,6 +718,8 @@ pub(crate) const fn loss_kind(loss: &Loss) -> &'static str {
         Loss::InWords => "in-words",
         Loss::StatedInWords { .. } => "stated-in-words",
         Loss::OtherWords => "other-words",
+        Loss::StillOrdered => "still-ordered",
+        Loss::InComment => "in-comment",
         Loss::FurtherAuthor => "further-author",
         Loss::Replaced { .. } => "replaced",
         Loss::LeftOut { .. } => "left-out",
