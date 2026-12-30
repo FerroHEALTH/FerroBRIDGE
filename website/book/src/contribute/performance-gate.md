@@ -278,6 +278,18 @@ median of the four pairs, so it can differ from the quotient of the two columns.
 
 No pair passed the limit of 25 %. The bed keeps no audit records.
 
+**With `[audit]` on the question costs more than that limit.** Run 52764144992 measured it once, on another
+runner, with audit records in both arms, marks in the log and a stand-in for the Audit Record Repository
+(the code of commit `b08f1fa30`):
+
+| Group | v0.0.49 p50 / p95 | Head p50 / p95 | Ratio p50 / p95 |
+|---|---|---|---|
+| `oru-repeated` | 22.83 / 30.05 | 29.07 / 36.70 | 1.27 / 1.22 |
+| `oru-asked` | 23.45 / 32.13 | 31.82 / 45.46 | 1.36 / 1.40 |
+| `oru-confirmed` | 22.95 / 30.52 | 25.18 / 33.54 | 1.10 / 1.09 |
+
+The gate does not measure this yet (#3841).
+
 ## Running it yourself
 
 The gate reads the bridges' CPU and memory from `/proc`, so it judges them
