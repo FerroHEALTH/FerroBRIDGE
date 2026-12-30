@@ -835,7 +835,7 @@ async fn older(
 pub(super) async fn listed(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
-    (reason_code, reason, state): (&str, &str, State),
+    (reason_code, reason, state): (&'static str, &str, State),
 ) -> Result<(), sqlx::Error> {
     let failed = Failed {
         lane: Lane::Inbound,
