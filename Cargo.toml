@@ -187,6 +187,8 @@ ferrohealth-server = { version = "=0.17.2", default-features = false }
 # the request log and the panic line; 0.5 installs its own bridge from the
 # `log` crate beside the subscriber.
 ferrohealth-telemetry = { version = "=0.6.5", default-features = false }
+# The instruments of the meter that ferrohealth-telemetry hands out, at its version. Apache-2.0.
+opentelemetry = { version = "0.33.1", default-features = false, features = ["metrics"] }
 # The family's installation report to FerroPULSE (FerroSYS): envelope v2, the
 # latency window the request log fills and the start and daily reporter; 0.10
 # builds on ferrohealth-server 0.17.

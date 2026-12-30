@@ -77,6 +77,7 @@ export const nl: ConsoleMessages = {
         'test-sent': 'Het testbericht is verstuurd.',
         'test-nowhere': 'Er is nog geen bestemming opgeslagen, dus er ging geen testbericht uit.',
         'test-failed': 'Een bestemming nam het testbericht niet aan. Het audit trail legt de test vast.',
+        'same-patient-resend': 'Vastgelegd als één patiënt. Laat het bericht nu opnieuw versturen.',
     },
     countedNotices: {
         'failures-retried': (count: number) => ({
@@ -94,6 +95,14 @@ export const nl: ConsoleMessages = {
             title: `${count} van de geselecteerde fouten afgewezen`,
             description:
                 'De andere waren al gesloten, of hun verslag zegt nog dat een uitslag ter discussie staat: hun geschiedenis zegt waarom.',
+        }),
+        'failures-same-patient': (count: number) => ({
+            title: count === 1 ? 'Vastgelegd als één patiënt' : `Vastgelegd als één patiënt, ${count} keer`,
+            description: 'De bridge registreert de patiënt opnieuw.',
+        }),
+        'failures-same-patient-some': (count: number) => ({
+            title: `Vastgelegd als één patiënt voor ${count} van de geselecteerde fouten`,
+            description: 'De andere zijn gesloten, of staan open om een andere reden.',
         }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? '1 fout toegewezen' : `${count} fouten toegewezen`,
@@ -416,6 +425,11 @@ export const nl: ConsoleMessages = {
             line: 'De bridge vraagt de patiëntindex opnieuw, legt de compositie vast in het dossier van de persoon bij wie ze hoort en verwijdert haar daarna in dit dossier. Het CDR bewaart de reden in beide.',
             confirm: 'Verplaatsen',
         },
+        samePatient: {
+            title: () => 'Zijn beiden één patiënt?',
+            line: 'De voornaam en de geboortedatum verschillen allebei van de patiëntenindex. Zeg dit alleen als je hebt nagekeken van wie het nummer is: wat wordt verstuurd komt in het dossier van die patiënt.',
+            confirm: 'Eén patiënt',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? '1 fout toewijzen' : `${count} fouten toewijzen`),
             line: 'Wie de geselecteerde fouten uitzoekt.',
@@ -431,6 +445,13 @@ export const nl: ConsoleMessages = {
             told: (failure: string) => `${failure} · De bron meldde de verwijdering van deze patiënt.`,
             fix: 'Wijs het af als de verwijdering klopt. Probeer opnieuw om de bron weer te lezen, zodra je weet dat het nummer nog van dezelfde persoon is.',
             step: 'Gevraagd',
+        },
+        another: {
+            same: 'Eén patiënt',
+            message:
+                'Kijk van wie het nummer is. Twee personen: verbeter het nummer bij de afzender, of de persoon in de patiëntenindex. Eén patiënt: zeg dat eerst hier. Laat het bericht daarna opnieuw versturen.',
+            registration:
+                'Kijk van wie het nummer is. Eén patiënt: zeg dat hier, dan registreert de bridge de patiënt. Twee personen: verbeter het nummer bij de bron, of de persoon in de patiëntenindex, en probeer opnieuw.',
         },
         tries: (count: number) => (count === 1 ? '1 poging' : `${count} pogingen`),
         assignedTo: (name: string) => `Toegewezen aan ${name}`,
@@ -512,6 +533,7 @@ export const nl: ConsoleMessages = {
             'not-seen': 'Niet gelezen',
             'names-an-allergen': 'Er staat een allergeen',
             'says-there-is-none': 'Er staat dat er geen allergie is',
+            'same-patient': 'Beiden zijn één patiënt',
         },
         unassigned: 'Toewijzing ingetrokken',
         by: (at: string, who: string) => `${at} door ${who}`,
@@ -1007,6 +1029,7 @@ export const nl: ConsoleMessages = {
             'failures-dismiss': 'Afwijzen',
             'failures-note': 'Notitie toevoegen',
             'failures-retry': 'Opnieuw proberen',
+            'failures-same-patient': 'Eén patiënt',
             import: 'Importeren',
             'notifications-test': 'Meldingen testen',
             reconcile: 'Afstemmen',

@@ -73,6 +73,7 @@ export const en = {
         'test-sent': 'The test message went out.',
         'test-nowhere': 'No destination is saved yet, so no test message went out.',
         'test-failed': 'A destination did not take the test message. The audit trail records the test.',
+        'same-patient-resend': 'Recorded as one patient. Now have the message sent again.',
     } as Record<string, string>,
     countedNotices: {
         'failures-retried': (count: number) => ({
@@ -90,6 +91,14 @@ export const en = {
             title: `Dismissed ${count} of the selected failures`,
             description:
                 'The others were closed already, or their report still says that a result is in dispute: their history says why.',
+        }),
+        'failures-same-patient': (count: number) => ({
+            title: count === 1 ? 'Recorded as one patient' : `Recorded as one patient, ${count} times`,
+            description: 'The bridge registers the patient again.',
+        }),
+        'failures-same-patient-some': (count: number) => ({
+            title: `Recorded as one patient for ${count} of the selected failures`,
+            description: 'The others are closed, or are open for another reason.',
         }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? 'Assigned 1 failure' : `Assigned ${count} failures`,
@@ -413,6 +422,11 @@ export const en = {
             line: 'The bridge asks the patient index again, commits the composition in the record of the person it belongs to, and then deletes it in this one. The CDR keeps the reason in both.',
             confirm: 'Move',
         },
+        samePatient: {
+            title: () => 'Are both one patient?',
+            line: 'The given name and the birth date both differ from the patient index. Say this only when you checked who has the number: what is sent goes into the record of that patient.',
+            confirm: 'One patient',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? 'Assign 1 failure' : `Assign ${count} failures`),
             line: 'Who looks into the selected failures.',
@@ -428,6 +442,13 @@ export const en = {
             told: (failure: string) => `${failure} · The source told the removal of this patient.`,
             fix: 'Dismiss it when the removal is right. Retry it to read the source again, once you know that the number is still of the same person.',
             step: 'Asked',
+        },
+        another: {
+            same: 'One patient',
+            message:
+                'Look whose number it is. Two persons: correct the number at the sender, or the person in the patient index. One patient: say so here first. Then have the message sent again.',
+            registration:
+                'Look whose number it is. One patient: say so here, and the bridge registers it. Two persons: correct the number at the source, or the person in the patient index, and retry.',
         },
         tries: (count: number) => (count === 1 ? '1 try' : `${count} tries`),
         assignedTo: (name: string) => `Assigned to ${name}`,
@@ -509,6 +530,7 @@ export const en = {
             'not-seen': 'Not read',
             'names-an-allergen': 'It names an allergen',
             'says-there-is-none': 'It says there is no allergy',
+            'same-patient': 'Both are one patient',
         },
         unassigned: 'Assignment taken away',
         by: (at: string, who: string) => `${at} by ${who}`,
@@ -998,6 +1020,7 @@ export const en = {
             'failures-dismiss': 'Dismiss',
             'failures-note': 'Add note',
             'failures-retry': 'Retry',
+            'failures-same-patient': 'One patient',
             import: 'Import',
             'notifications-test': 'Test notifications',
             reconcile: 'Reconcile',

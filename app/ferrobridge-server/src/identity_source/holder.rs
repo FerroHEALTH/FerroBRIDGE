@@ -8,13 +8,34 @@
 //! that is compared with what the message says of its patient. Nothing of the answer is
 //! kept. No specification governs the comparison: our own design.
 
+use std::sync::OnceLock;
+
 use fhir_types::codec::Value;
 use fhir_types::r4::patient::Patient;
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pixm::identifier::SourceIdentifier;
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::{Counter, Meter};
 
 use super::IdentitySource;
 use super::demographics::DemographicsError;
+
+/// The messages and events whose patient differs from the patient index, by what differs: it
+/// names no patient, no number and no sender.
+static COUNTED: OnceLock<Counter<u64>> = OnceLock::new();
+
+/// Counts on `meter`, from now on, the patients who differ from the patient index. A second
+/// meter of the process is left out.
+pub fn count_on(meter: &Meter) {
+    COUNTED.get_or_init(|| {
+        meter
+            .u64_counter("ferrobridge.patient_number.differences")
+            .with_description(
+                "Messages and patient events whose patient differs from the patient index",
+            )
+            .build()
+    });
+}
 
 /// How the patient of a message compares with the holder of the number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,11 +158,12 @@ impl Stated {
     fn nearest(&self, held: impl Iterator<Item = Self>) -> Compared {
         let mut nearest = None;
         for compared in held.map(|held| self.compared(&held)) {
-            nearest = match (nearest, compared) {
-                (_, Compared::Same) => return Compared::Same,
-                (None | Some(Compared::Another), one) => Some(one),
-                (Some(one), _) => Some(one),
-            };
+            if compared == Compared::Same {
+                return compared;
+            }
+            if matches!(nearest, None | Some(Compared::Another)) {
+                nearest = Some(compared);
+            }
         }
         nearest.unwrap_or(Compared::Same)
     }
@@ -167,7 +189,9 @@ impl IdentitySource {
         let held = self.matching(number, on_behalf).await?;
         let compared = stated.nearest(held.iter().map(|one| Stated::of_typed(one.patient())));
         if compared != Compared::Same {
-            // The count an operator reads: which of the two differs, and nothing of the patient.
+            if let Some(counted) = COUNTED.get() {
+                counted.add(1, &[KeyValue::new("differs", compared.differs())]);
+            }
             tracing::info!(
                 name: "patient_number_compared",
                 differs = compared.differs(),

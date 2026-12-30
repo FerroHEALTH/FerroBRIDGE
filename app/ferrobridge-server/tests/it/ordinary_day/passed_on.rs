@@ -258,7 +258,7 @@ impl<'a> Told<'a> {
             attempts: 0,
         };
         let answer = match source.0.apply(&from, &item).await {
-            Ok(()) => String::from("applied"),
+            Ok(_came) => String::from("applied"),
             Err(failed) => format!("not applied: {}", failed.reason),
         };
         self.noted(step, held.unwrap_or(FIRST), &answer).await
@@ -406,9 +406,12 @@ async fn passed_on_in_an_authoritative_domain() -> Result<(), Box<dyn Error>> {
     every_way("authoritative").await
 }
 
+/// A name as PID-5 has it, with PID-7 and PID-8.
+type Person = (&'static str, &'static str);
+
 /// What an ordinary hospital sends of one patient: the case, the patient as registered, the
 /// patient as the result names them, and what the sender is warned of.
-const ORDINARY: [(&str, (&str, &str), (&str, &str), &str); 10] = [
+const ORDINARY: [(&str, Person, Person, &str); 10] = [
     (
         "a newborn is named",
         ("Kind^Baby", "20261130|F"),

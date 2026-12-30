@@ -639,6 +639,32 @@ async fn a_dismissal_sends_the_selection_and_its_reason() {
 }
 
 #[tokio::test]
+async fn one_patient_is_said_with_its_reason_and_a_message_is_asked_for_again() {
+    for (outcome, notice) in [
+        (OutcomeKind::Done, "failures-same-patient"),
+        (OutcomeKind::SenderResends, "same-patient-resend"),
+        (OutcomeKind::NeedsDecision, "failures-same-patient-some"),
+    ] {
+        let console = Console::start().await.expect("the console starts");
+        let (session, _) = console.sign_in().await.expect("the operator signs in");
+        Mock::given(method("POST"))
+            .and(path("/operator/failures/same-patient"))
+            .and(body_json(settle(&[41], "test data")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(settled(&[(41, outcome)])))
+            .expect(1)
+            .mount(&console.bridge)
+            .await;
+        let said = console
+            .app
+            .post("/failures/same-patient")
+            .json(settle(&[41], "test data"))
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        said.assert_session_has("notice", notice);
+    }
+}
+
+#[tokio::test]
 async fn a_move_sends_its_reason_and_says_how_it_went() {
     for (answer, notice) in [
         (

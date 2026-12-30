@@ -297,6 +297,21 @@ const REMOVED: Fixture = (
     None,
 );
 
+/// A message whose number is of another person in the patient index.
+const ANOTHER: Fixture = (
+    3116,
+    failures::Lane::Hl7v2,
+    "LAB-20261218-0042",
+    Some("ORU^R01"),
+    "number-of-another-person",
+    "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Check whose number it is, and correct the number or the person in the patient index. When both are one patient, an operator says so in the failures queue first. Then send this message again",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::NeedsDecision,
+    None,
+);
+
 /// The failure `fixture` whole, about `composition` if it is about one.
 fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
     let summary = failure_summary(fixture);
@@ -648,6 +663,7 @@ pub(super) async fn mount(bridge: &MockServer) {
     for (fixture, composition) in [
         (MISFILED, Some("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
         (REMOVED, None),
+        (ANOTHER, None),
     ] {
         Mock::given(method("GET"))
             .and(path(format!("/operator/failures/{}", fixture.0)))

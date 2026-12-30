@@ -45,7 +45,8 @@ export type EntryKind =
     | 'noted'
     | 'not-seen'
     | 'names-an-allergen'
-    | 'says-there-is-none';
+    | 'says-there-is-none'
+    | 'same-patient';
 
 /** One step of a failure's history (`ferrobridge_operator_api::failures::Entry`). */
 export type Entry = { at: string; kind: EntryKind; by?: string | null; detail?: string | null };

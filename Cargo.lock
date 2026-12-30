@@ -2040,6 +2040,7 @@ dependencies = [
  "openehr-rm",
  "openehr-sdt",
  "openehr-term",
+ "opentelemetry",
  "quick-xml",
  "rcgen",
  "reqwest",
