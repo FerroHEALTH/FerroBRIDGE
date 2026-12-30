@@ -8,8 +8,8 @@
 //! over ITI-104, given its ITI-83 pseudonym and exactly one EHR.
 //!
 //! The bridge does no matching, linking or merging of its own; the identity
-//! source does. An inbound event never deletes an EHR: a remove only tells
-//! the identity source the patient is no longer active. No specification
+//! source does. An inbound event never deletes an EHR, and a removal at the
+//! source changes nothing at the identity source ([`REMOVED`]). No specification
 //! governs the order of the steps: our own design over `PIXm` 3.1.0 and the
 //! ITS-REST 1.1.0 EHR API.
 
@@ -53,6 +53,15 @@ const KEPT: [&str; 8] = [
     "multipleBirthBoolean",
     "multipleBirthInteger",
 ];
+
+/// The reason an item waits for a person with once its source removed the patient.
+///
+/// PIXm 3.1.0 §2:3.104.4.1.1 has a revision "when the patient information is revised", and one
+/// states the whole record, so a number alone would take the name and the birth date from the
+/// identity source. After a Remove Patient (§2:3.104.4.3.3) no query returns the number, and a late
+/// result would not find the EHR. So neither is sent, and a person sees the removal in the queue.
+/// No specification governs this: our own design.
+pub const REMOVED: &str = "patient-removed-at-source";
 
 /// The future of one step that answers a value.
 pub type Step<'a, T> = Pin<Box<dyn Future<Output = Result<T, Failed>> + Send + 'a>>;
@@ -137,7 +146,7 @@ impl Apply {
             Resolved::Patient(patient) => {
                 self.upsert_resolved(source, tenant, entity, &patient).await
             }
-            Resolved::Removed => self.deactivate(source, tenant, entity).await,
+            Resolved::Removed => Err(refused(REMOVED)),
         }
     }
 
@@ -201,32 +210,6 @@ impl Apply {
             return Ok(());
         }
         self.ensure_ehr(&local).await
-    }
-
-    /// Tells the identity source the patient is no longer active
-    /// (`Patient.active = false`); an EHR is never deleted.
-    async fn deactivate(
-        &self,
-        source: &Source,
-        tenant: &Tenant,
-        entity: &str,
-    ) -> Result<(), Failed> {
-        let local = local_of(tenant, entity)?;
-        let patient = fhir_types::r4::patient::Patient {
-            identifier: vec![fhir_types::r4::identifier::Identifier {
-                system: Some(tenant.identifier_system.as_str().into()),
-                value: Some(entity.into()),
-                ..fhir_types::r4::identifier::Identifier::default()
-            }],
-            active: Some(false.into()),
-            ..fhir_types::r4::patient::Patient::default()
-        };
-        let place = self.reserve().await?;
-        self.identity
-            .feed(&local, &patient)
-            .await
-            .map_err(|error| fed_failed(&error))?;
-        self.imported(place, source, tenant, entity).await
     }
 
     /// Asks the pseudonym of `local` and ensures its one EHR, recording a
@@ -313,7 +296,7 @@ impl Handler for Apply {
                 .ok_or_else(|| refused("tenant-unknown"))?;
             match item.change {
                 Change::Upsert => self.upsert(source, tenant, &item.key.entity).await,
-                Change::Remove => self.deactivate(source, tenant, &item.key.entity).await,
+                Change::Remove => Err(refused(REMOVED)),
             }
         })
     }
