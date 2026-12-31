@@ -7,7 +7,8 @@
 //! under a number that was given to the next patient, and the patient index can say something
 //! else since the move began. So nothing is deleted in the first record until the index names
 //! the person of the second one again, whom the bridge knows to have been one patient with the
-//! first. Otherwise the copy goes, and the composition is where it was before the move. No
+//! first. When it names the first patient, the copy goes, and the composition is where it was
+//! before the move. When nobody knows whose it is, both stand until a person deleted one. No
 //! specification governs this: our own design.
 
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
@@ -27,8 +28,9 @@ impl Misfiled {
     ///
     /// # Errors
     ///
-    /// Returns [`CarryError::TakenBack`] when it is not, once the copy is deleted,
-    /// [`CarryError::NoLonger`] when the identity source decides nothing now,
+    /// Returns [`CarryError::TakenBack`] when it is the first patient's, once the copy is deleted,
+    /// and when a person deleted the copy, [`CarryError::InBoth`] when nobody knows whose it is
+    /// and both stand, [`CarryError::NoLonger`] when the identity source decides nothing now,
     /// [`CarryError::Diverged`] when somebody changed the copy that has to go, and the error of
     /// a step that failed.
     pub(super) async fn judged_anew(
@@ -41,18 +43,32 @@ impl Misfiled {
             return Ok(underway);
         }
         let (to, copy) = copy_of(&underway)?;
-        let is_theirs = match self.verdict_half_way((from, origin), (&to, &copy)).await? {
-            Some(Verdict::Misfiled(person)) => {
-                self.map.ehr_of(&person).await?.as_ref() == Some(&to)
+        let (is_theirs, is_first) =
+            match self.verdict_half_way((from, origin), (&to, &copy)).await? {
+                Some(Verdict::Misfiled(person)) => {
+                    let theirs = self.map.ehr_of(&person).await?;
+                    (theirs.as_ref() == Some(&to), false)
+                }
+                Some(Verdict::Right) => (false, true),
+                Some(Verdict::Mixed | Verdict::PassedOn(_)) => (false, false),
+                Some(Verdict::Undecided) | None => return Err(CarryError::NoLonger),
+            };
+        let container = copy.versioned_object_id();
+        if let Some((latest, _composition)) = self.latest(&to, &container).await? {
+            if is_theirs {
+                return Ok(underway);
             }
-            Some(Verdict::Right | Verdict::Mixed | Verdict::PassedOn(_)) => false,
-            Some(Verdict::Undecided) | None => return Err(CarryError::NoLonger),
-        };
-        let stands = self.latest(&to, &copy.versioned_object_id()).await?;
-        if is_theirs && stands.is_some() {
-            return Ok(underway);
-        }
-        if let Some((latest, _composition)) = stands {
+            if !is_first {
+                return Err(CarryError::InBoth {
+                    places: format!(
+                        "composition {} in EHR {} and composition {} in EHR {}",
+                        origin.value(),
+                        from.as_str(),
+                        container.value(),
+                        to.as_str()
+                    ),
+                });
+            }
             if latest.value() != copy.value() {
                 return Err(CarryError::Diverged);
             }

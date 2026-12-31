@@ -142,7 +142,7 @@ export function SettleDialog({
     onOpenChange,
     onDone,
 }: Readonly<{
-    action: 'retry' | 'dismiss' | 'close' | 'settled' | 'move' | 'same-patient';
+    action: 'retry' | 'dismiss' | 'close' | 'settled' | 'some-unstored' | 'move' | 'same-patient';
     ids: readonly number[];
     merge?: Merge | null;
     open: boolean;
@@ -157,11 +157,12 @@ export function SettleDialog({
         dismiss: t.dismissing,
         close: t.closing,
         settled: t.settled,
+        'some-unstored': t.someUnstored,
         move: t.moving,
         'same-patient': t.samePatient,
     }[action];
     // Closing an entry that a person looked into is a dismissal in the operator API.
-    const route = action === 'close' || action === 'settled' ? 'dismiss' : action;
+    const route = ['close', 'settled', 'some-unstored'].includes(action) ? 'dismiss' : action;
     const asks = action === 'retry' && shown === undefined && ids.length === 1;
     const read = useMergeOf(asks ? (ids[0] ?? null) : null, open);
     const one = shown ?? (typeof read === 'object' ? read.merge : null);
@@ -230,6 +231,14 @@ export function SettleDialog({
             </div>
         </ConfirmDialog>
     );
+}
+
+/**
+ * Whether nothing of the message `failure` is about is stored, and nobody keeps a copy of it: its number is another
+ * patient's now.
+ */
+export function isUnstored(failure: FailureSummary): boolean {
+    return failure.lane !== 'patient-record' && failure.reason_code === 'number-of-another-patient-now';
 }
 
 /** The assignment of the selected failures to an operator the bridge knows, or to nobody. */

@@ -448,6 +448,11 @@ export const en = {
             line: 'Nothing changes in the record. The audit trail keeps who closed it and why.',
             confirm: 'Close',
         },
+        someUnstored: {
+            title: (count: number) => `Are these ${count} settled?`,
+            line: 'Of some of these messages nothing is stored, and the bridge keeps no copy. Close them only when each was sent again, or the record was corrected by hand.',
+            confirm: 'They are settled',
+        },
         settled: {
             title: () => 'Is this settled?',
             line: 'Nothing of this message is stored, and the bridge keeps no copy. Close the entry only when the message was sent again, or the record was corrected by hand.',
@@ -481,7 +486,7 @@ export const en = {
         },
         unstored: {
             title: 'Nothing of this message is stored',
-            fix: "What it changes came in under a number that is another patient's now. Look whose the visit, the report or the document in the record is, and whom this message is about. Then have the sender send it again, since the bridge keeps no copy, or correct the record by hand. Close this entry only after that.",
+            fix: "What it changes came in under a number that is another patient's now. Look whose the visit, the report or the document in the record is, and whom this message is about. Close the entry about that visit, report or document first. Then have the sender send it again, since the bridge keeps no copy, or correct the record by hand. Close this entry only after that.",
         },
         foundStep: 'Found',
         removed: {

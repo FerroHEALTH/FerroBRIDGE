@@ -62,10 +62,19 @@ pub enum CarryError {
     Gone,
     /// The copy was changed in the CDR before the move was finished.
     #[error(
-        "the composition and its copy were both changed in the CDR before the move was finished: compare them and delete the one in the wrong record by hand"
+        "the composition and its copy were both changed in the CDR before the move was finished: compare them, delete the one in the wrong record in the CDR, then press Move again"
     )]
     Diverged,
-    /// The move stopped half way, and the composition is not known to be the other person's now.
+    /// The move stopped half way, and nobody knows whose the composition is.
+    #[error(
+        "this composition stands in two records, and the bridge does not know whose it is: look whose it is, delete the wrong one in the CDR, then press Move again"
+    )]
+    InBoth {
+        /// The two compositions, each named as the failures queue names one.
+        places: String,
+    },
+    /// The move stopped half way, and the composition is not the other person's now, or a person
+    /// deleted the copy.
     #[error(
         "the patient index does not say any more that this composition belongs to the other person: its copy was deleted in their record, and it stays where it was"
     )]
@@ -221,6 +230,10 @@ impl Misfiled {
                     State::NeedsDecision,
                 )
                 .await?;
+                if let CarryError::InBoth { places } = &error {
+                    let entry = (Lane::PatientRecord, record_key);
+                    crate::failures::noted(&mut connection, entry, places).await?;
+                }
                 Err(error)
             }
         }

@@ -447,7 +447,9 @@ with a move that stopped. The body names the `reason`, which the CDR keeps in bo
 audits. The answer names the version it moved (`from`) and the one the composition
 has now (`to`). It answers `409` ([`not-movable`](problems.md#not-movable)) when it
 cannot be moved, and `502` ([`move-stopped`](problems.md#move-stopped)) when it
-stopped halfway. An entry that is not to be moved keeps its reason.
+stopped halfway. An entry that is not to be moved keeps its reason. When a move stopped halfway and the bridge does not
+know whose the composition is, the answer is `409` too and nothing is deleted: the history names the composition in both
+records. Delete the wrong one in the CDR, and ask for the move again.
 
 ### `POST /operator/failures/{id}/answer`
 

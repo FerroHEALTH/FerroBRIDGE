@@ -201,6 +201,20 @@ test('a message that is not stored says to have it sent again before its entry i
     await capture(page, 'failure-message-unstored-close');
 });
 
+test('a selection with a message that is not stored asks whether it is settled', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures');
+    const bar = page.locator('[data-slot="data-table-selection"]');
+    await page.getByRole('checkbox', { name: 'Select F-3122' }).click();
+    await page.getByRole('checkbox', { name: 'Select F-3118' }).click();
+    await bar.getByRole('button', { name: 'Dismiss' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('heading', { name: 'Are these 2 settled?' })).toBeVisible();
+    await expect(dialog.getByText('Of some of these messages nothing is stored')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'They are settled' })).toBeDisabled();
+    await capture(page, 'failures-some-unstored-close');
+});
+
 test('a patient whom the source removed', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3115');

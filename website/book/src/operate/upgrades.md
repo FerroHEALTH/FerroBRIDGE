@@ -214,11 +214,13 @@ find them:
 3. Ask the registration department for each whether a merge of these two patients was undone. If it was, choose *Move to the
    right record*. If the patient number was given to the next patient, choose *Leave it here*: the composition is the first
    patient's.
-4. End each move that stopped half way, which the history of its entry says, and look afterwards whose the composition is.
+4. End each move that stopped half way, which the history of its entry says, with *Move to the right record* when a merge was
+   undone. If the patient number was given to the next patient, delete the copy in the CDR, and end the move after the upgrade.
 
 What is still open then says `number-of-another-patient-now` from the first check on, and a person
 [corrects it by hand](undone-merge.md#correct-both-records-by-hand). FerroBRIDGE logs at its start how many of these there
-are. A move that is still half way is taken back when you ask for it again: the copy goes, and the composition stays where it was.
+are. For a move that is still half way FerroBRIDGE deletes nothing: the composition stands in both records until you
+[delete the wrong one](undone-merge.md#what-a-move-does) in the CDR and choose *Move to the right record* again.
 
 **Look also at what was moved before.** From 0.0.44 to 0.0.51 the check said that a visit or a result "belongs to the other
 patient since a merge was undone" also when its patient number had been given to the next patient. *Move* then put it into the
