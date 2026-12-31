@@ -213,7 +213,8 @@ async fn goes_to_the_next(next: Request<Body>) -> Result<(), Box<dyn Error>> {
     let first = format!("/ehr/{EHR_ID}/contribution");
     let (status, answer) = call(harness.app(), transaction(Some(OTHER))?).await?;
     assert!(status.is_success(), "the one before: {status} {answer}");
-    assert_eq!(1, harness.received("POST", &first).await);
+    let stored = harness.received("POST", &first).await;
+    assert_eq!(1, stored, "the record of the one before");
 
     // The index gives the number to somebody else, and its announcement is lost.
     mount_holder(&harness.cdr, NAMED, 1).await;
