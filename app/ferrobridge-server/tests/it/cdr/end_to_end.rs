@@ -247,7 +247,7 @@ pub(crate) async fn written_and_read(
             ehr_id,
             written,
             &commit_context(CREATION, template_id),
-            Prefer::Minimal,
+            Prefer::Representation,
         )
         .await?;
     let CompositionCreateOutcome::Created { headers, .. } = answered.outcome else {
