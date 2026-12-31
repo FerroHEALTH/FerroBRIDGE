@@ -246,6 +246,9 @@ The same holds for a FHIR write that carries its `Patient` (`409`), and not for 
 This concerns you when you set `[cdr] demographic = true` and another system stores patients in the
 same CDR, as FerroEHR does with `[pix]` when the patient index announces somebody. Up to 0.0.51 a
 `POST Patient` of such a patient stored a second `PERSON` and did not say so.
+FerroEHR finds no record by a number that two persons carry when a national contact point or an
+agreement with `attested_care` asks for it, and refuses a message of the patient index about a patient
+it has not tied to one of the two yet.
 
 1. Set a [`system_query`](configuration.md#facadeparty_search) for `Patient`. Without one the bridge
    cannot ask the CDR for the number, warns of that at its start and stores as before. Try it on a
