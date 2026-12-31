@@ -243,12 +243,7 @@ async fn a_waiting_merge_that_names_nobody_asks_about_one_who_differs() -> Resul
             backlog.person = next.0;
             backlog.send("A31", "new", None).await?;
         }
-        for _ in 0..2 {
-            assert!(
-                backlog.workers.step().await?,
-                "{of}: the merge and the other"
-            );
-        }
+        assert!(backlog.workers.step().await?, "{of}: the number goes on");
         assert_eq!(vec!["new", "new"], backlog.index.sent(), "{of}");
         mount_holder(&backlog.upstreams.cdr, next.1, 1).await;
         backlog
