@@ -115,8 +115,9 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   refuses it.
 - [Allergies that are missing in a record](#allergies-that-are-missing-in-a-record-0052): entries of the failures queue that
   0.0.52 does not close by itself.
-- [Numbers that were given to the next patient](#numbers-that-were-given-to-the-next-patient-0052): look
-  through what was moved to another record since 0.0.44.
+- [Numbers that were given to the next patient](#numbers-that-were-given-to-the-next-patient-0052): decide
+  the open entries about undone merges **before** the upgrade, and look through what was moved since 0.0.44.
+- [Merges that wait across the upgrade](#merges-that-wait-across-the-upgrade-0052): look whose the number is before a retry.
 - [From 0.0.50](#from-0050-0051): entries to retry once after the upgrade and from 1 January, and who answers in FerroPIX
   0.0.79 and here.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
@@ -199,21 +200,29 @@ before.
 
 ### Numbers that were given to the next patient (0.0.52)
 
-From 0.0.44 to 0.0.51, the hourly check could say of a visit or a result that it "belongs to the other patient since
-a merge was undone", while its patient number had been given to the next patient. Its *Move* then put it into the
-record of the wrong one. From 0.0.52 on, a move is offered only where the bridge knows that the two were one patient
-when the composition was stored.
+**Decide the open entries about undone merges before the upgrade.** After it FerroBRIDGE no longer moves anything that an
+earlier release stored, also after a merge that really was undone, since nothing was kept of who was one patient then. To
+find them:
 
-**After the upgrade,** in the lane **Patient record** of the failures queue:
+1. Run [the check](operator-api.md#post-operatorfailurespatient-recordscheck) once more.
+2. Open the failures queue, choose the lane **Patient record** and the tab *Open*. The entries are those with *Move*,
+   `another-persons-record` in the operator API.
+3. Ask the registration department for each whether a merge of these two patients was undone. If it was, choose *Move*. If
+   the patient number was given to the next patient, choose *Leave it here*: the composition is the first patient's.
 
-1. Look at the resolved entries whose history says "moved to". Was a merge undone for these two patients? If not, the
-   composition is the first patient's: correct both records by hand.
-2. Open entries of an earlier release change to `number-of-another-patient-now` at the next check, also those of a merge
-   that was undone, since nothing was kept of it. They are not moved by FerroBRIDGE any more. **If you know of an undone
-   merge whose entries are open, decide them before the upgrade.**
+What is still open then says `number-of-another-patient-now` from the next check on, and a person corrects it by hand.
 
-A registration that an earlier release sent to the patient index is not noted as a change of who has the number.
-So look at a merge that waits across the upgrade, and is retried, whether the number it goes into is still the same patient's.
+**Look also at what was moved before.** From 0.0.44 to 0.0.51 the check said that a visit or a result "belongs to the other
+patient since a merge was undone" also when its patient number had been given to the next patient. *Move* then put it into the
+record of the wrong one. Take the tab *Resolved* of the same lane, and each entry whose history says "moved to". When no
+merge of these two patients was undone, the composition is the first patient's: correct both records by hand.
+
+From 0.0.52 on, a move is offered only where the bridge knows that the two were one patient when the composition was stored.
+
+### Merges that wait across the upgrade (0.0.52)
+
+A registration that an earlier release sent to the patient index is not noted as a change of who has the number. So when a
+merge waits across the upgrade, look whether the number it goes into is still the same patient's before you retry it.
 
 ### Allergies that are missing in a record (0.0.52)
 
