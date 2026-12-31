@@ -1,1 +1,0 @@
-- **The HL7 v2 quickstart (`compose.quickstart.yaml`) runs FerroEHR 6.0.0-rc21** in place of 6.0.0-rc20, **and FerroPIX 0.0.78** in place of 0.0.77. When you keep its volumes, back them up first: the first start migrates both databases, and the way back is that backup.
