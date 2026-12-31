@@ -625,43 +625,6 @@ impl InboxStore {
             })
             .collect())
     }
-
-    /// Whether an operator said that the item `key` is about the patient who has its number,
-    /// and no event about it came since: a later one can be about a third person. What was said of
-    /// a message holds for the event it handed on, while no other one waits.
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when the query fails.
-    pub(crate) async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
-        let is_of_its_message: Option<bool> = sqlx::query_scalar(
-            "SELECT bool_and(same_patient) FROM inbound_event \
-             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL",
-        )
-        .bind(key.source_id)
-        .bind(&key.tenant)
-        .bind(&key.entity)
-        .fetch_one(&self.pool)
-        .await?;
-        if is_of_its_message == Some(true) {
-            return Ok(true);
-        }
-        let failure = (Lane::Inbound, crate::failures::inbound_key(key));
-        let said = crate::failures::same_patient::said_at(&self.pool, (failure.0, &failure.1));
-        let Some(said) = said.await? else {
-            return Ok(false);
-        };
-        sqlx::query_scalar(
-            "SELECT NOT EXISTS (SELECT 1 FROM inbound_event \
-               WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND NOT superseded \
-                 AND received_at > $4::timestamptz)",
-        )
-        .bind(key.source_id)
-        .bind(&key.tenant)
-        .bind(&key.entity)
-        .bind(said)
-        .fetch_one(&self.pool)
-        .await
-    }
 }
 
 /// Why a cursor did not move.

@@ -283,6 +283,8 @@ async fn posted_while_open(
 async fn one_difference_holds_a_write_while_a_registration_is_open() -> Result<(), Box<dyn Error>> {
     for (asked, expected) in [
         (Asked::Here, StatusCode::CONFLICT),
+        (Asked::Nobody, StatusCode::CONFLICT),
+        (Asked::InTheIndex, StatusCode::CONFLICT),
         (Asked::Coming, StatusCode::SERVICE_UNAVAILABLE),
     ] {
         for holder in [(OTHER.0, NAMED.1), (NAMED.0, OTHER.1), ("", "")] {
@@ -313,6 +315,54 @@ async fn a_write_for_who_has_the_number_is_stored_while_a_registration_is_open()
             assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
             assert_ne!(StatusCode::SERVICE_UNAVAILABLE, status, "{named}: {answer}");
         }
+    }
+    Ok(())
+}
+
+/// The writes that name their patient by the number alone: a resource, and an entry of a
+/// transaction.
+fn numbered() -> Vec<(&'static str, &'static str, Value)> {
+    let mut condition = condition();
+    condition["subject"] =
+        json!({"identifier": {"system": PATIENT_SYSTEM, "value": "synthetic-number"}});
+    let entry = json!({"resource": condition, "request": {"method": "POST", "url": "Condition"}});
+    vec![
+        (
+            "an entry",
+            "/fhir",
+            json!({"resourceType": "Bundle", "type": "transaction", "entry": [entry]}),
+        ),
+        ("alone", "/fhir/Condition", condition),
+    ]
+}
+
+#[tokio::test]
+async fn a_write_by_the_number_alone_is_held_while_a_registration_is_open()
+-> Result<(), Box<dyn Error>> {
+    for (asked, expected) in [
+        (Asked::Here, StatusCode::CONFLICT),
+        (Asked::Nobody, StatusCode::CONFLICT),
+        (Asked::InTheIndex, StatusCode::CONFLICT),
+        (Asked::Coming, StatusCode::SERVICE_UNAVAILABLE),
+    ] {
+        for (named, path, body) in numbered() {
+            let (status, answer, committed) =
+                posted_while_open(asked, (path, &body), NAMED).await?;
+            assert_eq!(expected, status, "{named}, {asked:?}: {answer}");
+            assert_eq!(0, committed, "{named}, {asked:?}: {answer}");
+            assert!(!answer.to_string().contains("synthetic-number"), "{answer}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_by_the_number_alone_is_stored_while_nothing_is_open() -> Result<(), Box<dyn Error>>
+{
+    for (named, path, body) in numbered() {
+        let (status, answer, committed, _) = posted((path, &body), NAMED).await?;
+        assert!(status.is_success(), "{named}: {status} {answer}");
+        assert_eq!(1, committed, "{named}: {answer}");
     }
     Ok(())
 }

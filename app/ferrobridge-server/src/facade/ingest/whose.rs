@@ -29,19 +29,19 @@ use crate::facade::patients::{Named, Patients, refused};
 use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::store::{Asked, Store};
-use crate::identity::subject::{PATIENT, Subject};
+use crate::identity::subject::{PATIENT, Subject, SubjectLink};
 use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Found, Held, Stated};
 use crate::identity_source::index::Keeps;
 
 /// What a sender and the failures queue read while the patient index decides whose a number is.
-pub(crate) const DECIDED_THERE: &str = "whose this patient number is, is answered in the patient index, under Same patient?: the patient it has under this number has another given name or birth date. Nothing of this is stored. One patient: send this again once the patient index shows this given name and birth date. Two persons: give the second one a number of their own at the source, and send this again under it; never write them over the first one in the patient index, which mixes their records. No question there: have the source register this person whole, as with an ADT A31";
+pub(crate) const DECIDED_THERE: &str = "whose this patient number is, is answered in the patient index, under Same patient?: the patient it has under this number has another given name, birth date or sex, or this says nothing to compare. Nothing of this is stored. One patient: send this again once the patient index shows this given name, birth date and sex. Two persons: give the second one a number of their own at the source, and send this again under it; never write them over the first one in the patient index, which mixes their records. No question there: have the source register this person whole, as with an ADT A31";
 
 /// Why nothing is stored for a patient who is not the one that has the number.
 const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this again";
 
 /// Why nothing is stored for a patient whose number is in doubt.
-const IN_DOUBT: &str = "the patient index refused a registration under this patient number, and this differs from the patient it has under it in the given name, the birth date or the sex, or states neither a name nor a birth date to compare. Nothing is stored. Look at that registration in the failures queue first. Two persons: give the second one a number of their own, and send this again under it. One patient: have the registration taken, then send this again";
+const IN_DOUBT: &str = "the patient index refused a registration under this patient number, and this differs from the patient it has under it in the given name, the birth date or the sex, or names its patient by the number alone, or states neither a name nor a birth date to compare. Nothing is stored. Look at that registration in the failures queue first. Two persons: give the second one a number of their own, and send this again under it. One patient: have the registration taken, then send this again";
 
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,7 +192,7 @@ fn before_its_registration() -> Refused {
     Refused::new(
         StatusCode::SERVICE_UNAVAILABLE,
         Issue::error(IssueType::Transient).diagnosing(
-            "a registration under this patient number is on its way to the patient index, and this differs from the patient it has under it now: nothing is stored; send this again",
+            "a registration under this patient number is on its way to the patient index, and this differs from the patient it has under it now, or names its patient by the number alone: nothing is stored; send this again",
         ),
     )
 }
@@ -326,8 +326,23 @@ pub(crate) async fn compared_while_open(
     Ok(identity.judged_while_open((&number, &stated), held).await)
 }
 
+/// Returns the number `resource` names its patient by, `None` when it names them otherwise, or by
+/// one the caller may not name, which is refused where the subject is read.
+fn number_alone(link: &SubjectLink, resource: &Value) -> Option<SourceIdentifier> {
+    let named = resource
+        .get("subject")
+        .or_else(|| resource.get("patient"))?;
+    let identifier = named.get("identifier")?;
+    let system = identifier.get("system").and_then(Value::as_str);
+    let value = identifier.get("value").and_then(Value::as_str)?;
+    match link.identified(system, value) {
+        Ok(Subject::Identified(number)) => Some(number),
+        Ok(Subject::Patient(_)) | Err(_) => None,
+    }
+}
+
 /// Returns each `Patient` among `resources` and contained in one of them.
-pub(crate) fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
+fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
     let with_contained = resources.flat_map(|resource| {
         let contained = resource.get("contained").and_then(Value::as_array);
         std::iter::once(resource).chain(contained.unwrap_or_default())
@@ -376,16 +391,18 @@ impl Ingest<'_> {
         self.person_of(self.subject_of(patient)?).await
     }
 
-    /// Refuses a write that names `patients` when one of them is another person than the one who
-    /// has their number at the identity source.
+    /// Refuses a write of `resources` when a patient it names is another person than the one who
+    /// has their number at the identity source. While a registration under a number is open, a
+    /// resource that names its patient by that number alone says nothing to compare.
     ///
     /// # Errors
     ///
     /// Returns a `409` with [`Cause::AnotherPerson`], [`Cause::DecidedInTheIndex`] or
     /// [`Cause::NumberInDoubt`], a `503` while a registration that can settle it is on its way, and
     /// the refusals of [`compared`] and [`asked_whose`].
-    pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
-        for patient in patients {
+    pub(crate) async fn about_the_holder(&self, resources: &[&Value]) -> Result<(), Refused> {
+        let patients = patients_in(resources.iter().copied());
+        for patient in &patients {
             let asked = asked_whose((self.settings, self.store), patient).await?;
             let found = if asked.is_some() {
                 compared_while_open(self.settings, patient, &self.on_behalf).await?
@@ -401,6 +418,23 @@ impl Ingest<'_> {
                 Whose::AnothersUnanswered if asked.is_none() => return Err(another_person()),
                 Whose::AnothersUnanswered | Whose::InDoubt => return Err(in_doubt()),
                 Whose::DecidedThere | Whose::RefusedThere => return Err(decided_there()),
+            }
+        }
+        let link = &self.settings.subject;
+        for number in resources.iter().filter_map(|one| number_alone(link, one)) {
+            let is_carried = patients.iter().any(|patient| {
+                let own = link.patient(patient);
+                matches!(own, Ok(Subject::Identified(own)) if is_one_number(&own, &number))
+            });
+            if is_carried {
+                continue;
+            }
+            let asked = self.store.asked_whose(&number).await;
+            match asked.map_err(|error| store_refusal(&error))? {
+                None => {}
+                Some(Asked::Coming) => return Err(before_its_registration()),
+                Some(Asked::Here) => return Err(in_doubt()),
+                Some(Asked::Nobody | Asked::InTheIndex) => return Err(decided_there()),
             }
         }
         Ok(())

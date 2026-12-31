@@ -388,7 +388,13 @@ compared as in the table above. For one patient, say so
 at the entry with `failures/same-patient` and have the message sent again.
 What you say of a message that names nobody holds for that message alone.
 
-A FHIR write is answered `409` then, and `503` while the registration is on its way.
+A FHIR write is answered `409` then, and `503` while the registration is on its way. That holds for one that names its patient by the
+number alone too, since it states nothing to compare.
+
+**After an outage of the patient index, retry all parked registrations in one go, and then have the messages that were answered
+`AE` sent again.** A registration that failed ten times, which takes about a quarter of an hour, stays parked until you retry it or the
+next message about that patient arrives. With an index without ITI-78 every message under its number is `AE` until then, of the
+right patient too.
 
 ### What a registration brings beside the patient
 
@@ -464,7 +470,8 @@ then the setting has to go.
 Of a merge (A40, A47) the bridge compares the patient it goes into, as PID-5 and PID-7 state them, with the one who has that number
 ([the order of a sender's messages](#the-order-of-a-senders-messages)). The message states nobody for the number that ends. Over
 FHIR it compares a `Patient` that a create, an update or a transaction carries, and answers `409`. A FHIR write with a
-number alone says nothing of the person, so the bridge cannot compare it.
+number alone says nothing of the person, so the bridge cannot compare it. It refuses one only [while a registration under the number is
+refused](#while-a-registration-is-refused).
 
 ## A line feed after each segment
 
