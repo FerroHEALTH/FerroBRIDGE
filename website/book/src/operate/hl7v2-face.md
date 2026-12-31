@@ -1452,7 +1452,9 @@ although the rest of it is stored:
   again, with its MSH-10 as it was. The bridge stores what is missing and nothing twice, and answers
   `AA`. While the cause stands, it is `AE` again. An allergy that is wrong itself has to come
   corrected, in a new message.
-- **The entry closes** by itself once that allergy is stored, from this message or a later one. A
+- **The entry closes** by itself once that allergy is stored, from this message or a later one. It closes
+  only for the record of the same patient, also when that was merged since: the same allergy of somebody else who has the number now closes
+  nothing. An entry that an earlier release listed names no record, so dismiss it by hand once the allergy is in the record. A
   later list without the allergy does not close it, since nothing says that it was a mistake: ask
   the sender, and close the entry by hand.
 

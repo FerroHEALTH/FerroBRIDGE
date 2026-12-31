@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ferrobridge_hl7v2::parse::Location;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
-use self::step::Step;
+use self::step::{Step, Whose};
 use self::words::Written;
 use super::again::Before;
 use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
@@ -39,7 +39,7 @@ use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
 use crate::identity::allergy::{Allergies, Allergy};
-use crate::identity::placed::{self, Key};
+use crate::identity::placed::{self, Digest, Key};
 use crate::identity::store::StoreError;
 
 /// What the digest of a patient's numbers is taken for, by which a message claims
@@ -557,6 +557,7 @@ impl<'f> Settling<'f> {
         let keys: Vec<Key> = (ehrs.iter())
             .map(|ehr| Key::of_ehr::<Allergies>(store, ehr))
             .collect();
+        let records: Vec<Digest> = keys.iter().map(|key| Digest::of(key.digest())).collect();
         let name = format!("{PATIENT}/{patient}");
         let claimed: BTreeSet<String> = [name.clone()]
             .into_iter()
@@ -606,8 +607,12 @@ impl<'f> Settling<'f> {
             };
             let known = known.map(|(known, place)| (known.clone(), *place));
             let composition = latest.as_ref().and_then(Latest::composition);
-            let said_of = (sender, &patient);
-            let mut step = Step::of((place, one), said_of, (known, composition));
+            let whose = Whose {
+                sender,
+                patient: &patient,
+                records: &records,
+            };
+            let mut step = Step::of((place, one), whose, (known, composition));
             step.replaced = held.iter().find(|held| one.allergy.reuses(held)).cloned();
             let fate = decide(&step, (one.act, *found), latest)?;
             let is_away = *found == Found::New && *away != Found::New;

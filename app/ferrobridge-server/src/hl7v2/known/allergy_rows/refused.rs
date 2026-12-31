@@ -10,15 +10,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fhir_types::codec::Value;
 use http::StatusCode;
 
 use super::Rows;
-use super::step::Step;
+use super::step::{NO_RECORD, Step};
 use crate::cdr::ids::EhrId;
-use crate::facade::ingest::{Cause, Provenance, Refused, Update};
+use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, Update};
 use crate::facade::status::is_no_answer;
+use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::known::Settling;
 use crate::hl7v2::known::allergy_words::Word;
+use crate::identity::allergy::Allergies;
+use crate::identity::placed::{Digest, Key};
+use crate::identity::store::Store;
 
 /// How many refusals of the content are looked into before every allergy is left out, so
 /// that a message is committed ten times at most.
@@ -101,6 +106,37 @@ impl Settling<'_> {
         true
     }
 
+    /// Lists each allergy of a patient who had no record when the message was read under the one
+    /// that `ingest` made for the patient of `bundle`, so that a later message about the same
+    /// patient closes its entry.
+    pub(in crate::hl7v2) async fn list_in_new_record(
+        &mut self,
+        store: &dyn Store,
+        (ingest, bundle): (&Ingest<'_>, &Value),
+    ) {
+        if !self.open.iter().any(|one| in_no_record(&one.key).is_some()) {
+            return;
+        }
+        let patients = of_kind(bundle, "Patient");
+        let Some((_, _, patient)) = patients.first() else {
+            return;
+        };
+        let ehr = match ingest.current_ehr(patient).await {
+            Ok(Some(ehr)) => ehr,
+            Ok(None) => return,
+            Err(refused) => {
+                tracing::warn!(status = %refused.status(), "the record of a patient could not be read, so no message closes the entry of an allergy that is missing there");
+                return;
+            }
+        };
+        let record = Digest::of(Key::of_ehr::<Allergies>(store, &ehr).digest());
+        for one in &mut self.open {
+            if let Some((of_patient, of_allergen)) = in_no_record(&one.key) {
+                one.key = format!("{of_patient}/{record}/{of_allergen}");
+            }
+        }
+    }
+
     /// Leaves out the allergy without which the message `is_stored`, when one was tried.
     pub(in crate::hl7v2) fn settle_left_out(&mut self, is_stored: bool) {
         let tried = self.allergies.refusals.tried.take();
@@ -140,4 +176,12 @@ impl Settling<'_> {
             _ => whole.clone(),
         }
     }
+}
+
+/// Returns what stands before and after [`NO_RECORD`] in `key`, `None` for the key of an entry that
+/// names a record or is about no allergy.
+fn in_no_record(key: &str) -> Option<(&str, &str)> {
+    let is_allergy = key.starts_with("allergy/");
+    let (before, after) = key.split_once(NO_RECORD).filter(|_| is_allergy)?;
+    Some((before.strip_suffix('/')?, after.strip_prefix('/')?))
 }

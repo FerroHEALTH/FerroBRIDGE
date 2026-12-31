@@ -23,13 +23,13 @@ use crate::support::{PIX_PATH, PSEUDONYM, merged_answer, mount_no_search};
 const SOMEBODY_ELSE: (&str, &str) = ("Bo", "1951-07-23");
 
 /// Returns the message whose allergy the CDR refuses at first.
-fn first_message() -> String {
+pub(super) fn first_message() -> String {
     admission("M-1", &[&allergy(1, "1001")])
 }
 
 /// Starts the face with the failures `queue` and has it store the visit of
 /// [`first_message`] without its allergy, which the CDR takes from then on.
-async fn stored_without_its_allergy(
+pub(super) async fn stored_without_its_allergy(
     queue: Option<Arc<Queue>>,
 ) -> Result<(Running, wiremock::MockServer), Box<dyn Error>> {
     let (running, names) = start_at_once(queue).await?;
@@ -43,7 +43,7 @@ async fn stored_without_its_allergy(
 }
 
 /// Returns what was sent for the record of [`OWN_EHR`].
-async fn in_the_other_record(running: &Running) -> Vec<Vec<u8>> {
+pub(super) async fn in_the_other_record(running: &Running) -> Vec<Vec<u8>> {
     let path = format!("/ehr/{OWN_EHR}/contribution");
     running.requests("POST", &path).await
 }

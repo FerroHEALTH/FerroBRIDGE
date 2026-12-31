@@ -31,6 +31,21 @@ const UNSTORED: [Word; 4] = [
 /// record says what the message says.
 const UNCHANGED: [Word; 2] = [Word::OtherRecord, Word::NotChanged];
 
+/// What stands in the place of the record in what the queue knows an allergy by, for a patient
+/// whose record is not known. No message closes such an entry.
+pub(super) const NO_RECORD: &str = "no-record";
+
+/// Of whom a message tells an allergy.
+#[derive(Clone, Copy)]
+pub(super) struct Whose<'a> {
+    /// The sender, as a person reads it.
+    pub(super) sender: (&'a str, &'a str),
+    /// The digest of the patient number.
+    pub(super) patient: &'a Digest,
+    /// The digest of each record of the patient, the current one first.
+    pub(super) records: &'a [Digest],
+}
+
 /// An allergy of a row, with its row and its place there.
 pub(super) type InRow = (Allergy, (usize, usize));
 
@@ -56,11 +71,11 @@ pub(in crate::hl7v2::known) struct Step {
     pub(in crate::hl7v2::known) composition: Option<String>,
     /// What the queue knows a thing about it by.
     pub(super) key: String,
-    /// What the queue knows it by while it is not stored, whatever stands of it.
+    /// What the queue knows it by while it is not stored, whatever stands of it. It names the
+    /// record, since the number can be another patient's later.
     unstored: String,
-    /// The same of what the message says of it alone. An earlier message that is not
-    /// finished says something older, so its allergy closes no entry of another content.
-    said: String,
+    /// The same in each record of the patient, more than one after a merge.
+    of_records: Vec<String>,
     /// Why it may stand in the record twice, when it may.
     pub(super) beside: Option<Beside>,
     /// The words a person said to be none whose number its sender uses for this one now.
@@ -71,11 +86,11 @@ pub(in crate::hl7v2::known) struct Step {
 }
 
 impl Step {
-    /// Returns the allergy that `one` states at `place`, of the `patient` of `sender`, with
+    /// Returns the allergy that `one` states at `place`, of the patient `whose` it is, with
     /// the one of the row that it is and the composition of that one.
     pub(super) fn of(
         (place, one): (&Place, &Said),
-        (sender, patient): ((&str, &str), &Digest),
+        whose: Whose<'_>,
         (known, composition): (Option<InRow>, Option<String>),
     ) -> Self {
         let Allergy {
@@ -85,7 +100,15 @@ impl Step {
         let fields = fields.collect::<Vec<_>>().join(", ");
         let allergen = allergen.as_ref().or(number.as_ref());
         let allergen = allergen.map_or_default(ToString::to_string);
-        let unstored = format!("allergy/{}/{patient}/{allergen}", one.allergy.sender);
+        let (sender, patient) = (whose.sender, whose.patient);
+        let within = |record: &str| {
+            let sender = &one.allergy.sender;
+            format!("allergy/{sender}/{patient}/{record}/{allergen}")
+        };
+        let of_records = whose.records.iter();
+        let of_records: Vec<_> = of_records.map(|one| within(&one.to_string())).collect();
+        let unstored = of_records.first().cloned();
+        let unstored = unstored.unwrap_or_else(|| within(NO_RECORD));
         // An answer holds for this patient and these words, also in a later version.
         let is_answered = (known.as_ref()).is_some_and(|(known, _)| {
             known.answered.is_some() && known.allergen == one.allergy.allergen
@@ -104,8 +127,8 @@ impl Step {
                 || unstored.clone(),
                 |resource| format!("allergy/{resource}/{}", one.allergy.content),
             ),
-            said: format!("{unstored}/{}", one.allergy.content),
             unstored,
+            of_records,
             allergy: one.allergy.clone(),
             known,
             composition,
@@ -167,22 +190,34 @@ impl Step {
     /// Returns what the queue lists it under for `word`.
     pub(super) fn listed_by(&self, word: Word) -> String {
         let key = match word {
-            Word::Unfinished => &self.said,
+            Word::Unfinished => return self.unfinished(&self.unstored),
             word if UNSTORED.contains(&word) => &self.unstored,
             _ => &self.key,
         };
         format!("{key}/{}", word.told().0)
     }
 
+    /// Returns what the queue lists it under in the record of `unstored` while an earlier message
+    /// is not finished: that one says something older, so its allergy closes no entry of another
+    /// content.
+    fn unfinished(&self, unstored: &str) -> String {
+        let (code, _) = Word::Unfinished.told();
+        format!("{unstored}/{}/{code}", self.allergy.content)
+    }
+
     /// Returns what the queue lists it under for each word that no longer holds once the
-    /// record says what the message says.
+    /// record says what the message says: those of the records of this patient alone.
     pub(super) fn settled(&self) -> impl Iterator<Item = String> + '_ {
-        let words = UNSTORED.into_iter().chain(UNCHANGED);
-        let keys = [&self.unstored, &self.key];
-        words
-            .flat_map(move |word| keys.map(|key| format!("{key}/{}", word.told().0)))
-            .chain([self.listed_by(Word::Unfinished)])
-            .chain(OF_FIRST_DELIVERY.map(|(code, _)| format!("{}/{code}", self.unstored)))
+        let words = || UNSTORED.into_iter().chain(UNCHANGED);
+        let stands = self.changes().then_some(&self.key).into_iter();
+        let keys = stands.chain(&self.of_records);
+        keys.flat_map(move |key| words().map(move |word| format!("{key}/{}", word.told().0)))
+            .chain(self.of_records.iter().map(|one| self.unfinished(one)))
+            .chain(
+                self.of_records
+                    .iter()
+                    .flat_map(|one| OF_FIRST_DELIVERY.map(|(code, _)| format!("{one}/{code}"))),
+            )
     }
 
     /// Returns what the row remembers once the record says what the message says,
