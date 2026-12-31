@@ -301,6 +301,7 @@ bare one decides. For an engine that sends for two hospitals, leave it empty.
 |---|---|---|
 | A number the identity source knows | The result is stored in that patient's record | |
 | A number of [another person](#a-number-of-another-person) | `AE` at PID-3 | `number-of-another-person` |
+| A number of [two active patients](#a-number-of-another-person) | `AE` at PID-3 | `number-of-two-patients` |
 | A number it does not know | `AE` at PID-3 | `patient-unknown` |
 | A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AR` at PID-3 | `patient-being-registered` |
 | A number whose registration failed for good | `AE` at PID-3, with the reason | `registration-parked` |
@@ -327,7 +328,7 @@ the number (IHE ITI-78) and compares the given name (PID-5) and the birth date (
 | The given name and the birth date are both different | `AE` at PID-3. Nothing is stored, and the failures queue lists `number-of-another-person` |
 | Only the given name is different | `AA`, stored, with a warning at PID-5 |
 | Only the birth date is different | `AA`, stored, with a warning at PID-7 |
-| The message or the index has no given name or no birth date | `AA`, stored. Without both, nobody can say that it is another person |
+| The message or the index has no given name or no birth date | `AA`, stored, when the number has one patient. Without both, nobody can say that it is another person |
 | The index does not know the number | As in [the table above](#patient-numbers-without-an-authority) |
 | The index does not know the domain of the number | `AE` at PID-3, `patient-domain-unknown`. A repeat changes nothing |
 | The index does not answer, or refuses the question | `AR`. Nothing is stored, and the sender sends it again |
@@ -362,9 +363,13 @@ What is left, when the announcement is late or lost:
 - [A patient index without ITI-78](#a-patient-index-without-iti-78) names nobody. A message with a given name and a birth date can then be stored in the record of the one
   before, for at most `max_age`.
 
-**When the index names two active patients for one number, the bridge stores nothing for either,** unless both can be the
-patient of the message. That can be so around the day on which a number is handed on, and nothing then says whose record the number
-leads to. The message is answered `AE`. Have it sent again when the index names one of them. When it goes on, correct the last day of the first patient in the index.
+**When the index names two active patients for one number, the bridge stores nothing for either.** That can be so around the day on which a number is
+handed on, and nothing then says whose record the number leads to. The message is answered `AE` at PID-3, and the failures queue lists it as `number-of-two-patients`. A result
+without a name or a birth date is held in the same way. Only a message that states the same given name, birth date and sex as both of them is stored: that is one patient who stands
+in the index twice. A merged patient is not active and does not count. Have the message sent again when the index names one of them. When it goes on, correct the last day of
+the first patient in the index.
+
+FerroPIX names both for up to 26 hours around the last day when the domain of the number has no time zone. Give the domain its time zone in FerroPIX, and the number passes at midnight there.
 
 ### While a registration is refused
 
@@ -2931,6 +2936,7 @@ record, so act on each of these:
 | `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand |
 | `correction-ambiguous` | The order number names several results of this test. When two devices (OBX-18) measured it, let the laboratory send the message with the device it is about. Otherwise correct the record by hand |
 | `correction-other-patient` | The result is in the record of another patient than the message names, and the patient index does not say that the two are one person. Ask the laboratory whose it is. Nothing is changed in either record |
+| `number-of-two-patients` | The patient index has two active patients under the number, as around the day on which it is handed on. Have the message sent again once the index names one of them. When both stay, correct the last day of the first one in the index, or merge the two when they are one patient |
 | `number-names-another-record` | The message came again for an allergy that was missing. Its first part is in the record the patient number named then, and the number names another one now. Find out whom the message is about. When the patient index is wrong, correct it and send the same message again. When the first part is in the record of somebody else, [move it](undone-merge.md) to the right record first and send the same message again. When it is in the right record and the number was given to somebody else since, do not send the message again: take it off the error list of the sender, enter the allergy by hand in the record of the patient the message is about, and close the entry. A record the first one was merged into is no other one |
 | `patient-with-two-records` | The patient was merged and the message changes something in both records. Ask the laboratory to send each order in a message of its own |
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |

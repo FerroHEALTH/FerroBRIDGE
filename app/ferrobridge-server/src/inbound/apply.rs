@@ -527,7 +527,8 @@ impl Apply {
         } else {
             Compared::Same
         };
-        if compared == Compared::Another && stated.tells() && !is_merge {
+        let is_another = matches!(compared, Compared::Another | Compared::TwoPatients);
+        if is_another && stated.tells() && !is_merge {
             match (self.identity.keeps_holder().await, item.kept_for) {
                 (Keeps::Stated, None) => {
                     return Ok(&[NoticeKind::GivenName, NoticeKind::BirthDate]);
@@ -544,10 +545,14 @@ impl Apply {
             }
         }
         match compared {
-            Compared::Another | Compared::InDoubt if !self.is_said_the_same(key).await? => {
+            Compared::Another | Compared::InDoubt | Compared::TwoPatients
+                if !self.is_said_the_same(key).await? =>
+            {
                 Err(refused(NUMBER_OF_ANOTHER_PERSON))
             }
-            Compared::Another | Compared::InDoubt | Compared::Same => Ok(&[]),
+            Compared::Another | Compared::InDoubt | Compared::TwoPatients | Compared::Same => {
+                Ok(&[])
+            }
             Compared::OtherName => Ok(&[NoticeKind::GivenName]),
             Compared::OtherBirth => Ok(&[NoticeKind::BirthDate]),
         }

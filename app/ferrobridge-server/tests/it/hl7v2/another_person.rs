@@ -67,6 +67,14 @@ impl Running {
     }
 }
 
+/// Returns the result of the fixture without the birth date of its patient.
+fn without_a_birth_date() -> Result<Vec<u8>, Box<dyn Error>> {
+    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    let born = "|19800101|";
+    assert!(text.contains(born), "the fixture's PID-7");
+    Ok(text.replacen(born, "||", 1).into_bytes())
+}
+
 #[tokio::test]
 async fn a_result_of_another_person_is_refused_and_nothing_is_stored() -> Result<(), Box<dyn Error>>
 {
@@ -161,6 +169,64 @@ async fn a_number_of_two_active_patients_is_nobodys() -> Result<(), Box<dyn Erro
 }
 
 #[tokio::test]
+async fn a_result_that_can_be_of_either_of_two_active_patients_is_stored_for_neither()
+-> Result<(), Box<dyn Error>> {
+    // It agrees with the first of the two, and with the second in the birth date, in the given name
+    // or in all that the index states of them. The pseudonym can be that of the second.
+    for second in [
+        (OTHER.0, NAMED.1),
+        (NAMED.0, OTHER.1),
+        ("", ""),
+        (OTHER.0, ""),
+    ] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        mount_holders(&running.cdr, &[(NAMED, true), (second, true)], 1).await;
+        let refused = running.send(&oru_r01(CONTROL_ID)).await?;
+        assert_eq!(Some("AE"), code(&refused), "{second:?}: {refused}");
+        assert!(refused.contains("PID^1^3"), "{refused}");
+        assert!(refused.contains("two patients"), "{refused}");
+        assert_eq!(0, running.contributions().await, "{second:?}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_of_one_patient_who_stands_twice_under_a_number_is_stored()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    let merged = (OTHER, false);
+    mount_holders(&running.cdr, &[(NAMED, true), (NAMED, true), merged], 1).await;
+    let taken = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AA"), code(&taken), "{taken}");
+    assert_eq!(1, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_result_without_a_birth_date_is_stored_for_neither_of_two_active_patients()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    mount_holders(&running.cdr, &[(NAMED, true), (OTHER, true)], 1).await;
+    let ack = running.send(&without_a_birth_date()?).await?;
+    assert_eq!(Some("AE"), code(&ack), "{ack}");
+    assert!(ack.contains("two patients"), "{ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_result_without_a_birth_date_is_stored_when_the_index_has_no_such_question()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    mount_no_search(&running.cdr, (404, None), 1).await;
+    let ack = running.send(&without_a_birth_date()?).await?;
+    assert_eq!(Some("AA"), code(&ack), "{ack}");
+    assert_eq!(1, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
 async fn a_merged_patient_is_still_who_they_were() -> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
     mount_holders(&running.cdr, &[(OTHER, true), (NAMED, false)], 1).await;
@@ -202,18 +268,14 @@ async fn one_difference_is_stored_and_told_at_its_field() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
-async fn a_message_that_does_not_name_its_patient_costs_no_question() -> Result<(), Box<dyn Error>>
+async fn a_message_that_does_not_name_its_patient_is_no_other_person() -> Result<(), Box<dyn Error>>
 {
+    // Whether the number has one patient is asked all the same.
     let running = Running::start(true, Duration::ZERO).await?;
     running.number_is_of(OTHER, 1).await;
-    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
-    let born = "|19800101|";
-    assert!(text.contains(born), "the fixture's PID-7");
-    let ack = running
-        .send(text.replacen(born, "||", 1).as_bytes())
-        .await?;
+    let ack = running.send(&without_a_birth_date()?).await?;
     assert_eq!(Some("AA"), code(&ack), "{ack}");
-    assert_eq!(0, running.requests("POST", PDQ_PATH).await.len());
+    assert_eq!(1, running.requests("POST", PDQ_PATH).await.len());
     running.stop().await
 }
 

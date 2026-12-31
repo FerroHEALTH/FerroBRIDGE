@@ -86,6 +86,9 @@ pub enum Compared {
     /// While a registration under the number is open: something that both state is not the same,
     /// or nothing of either tells who it is.
     InDoubt,
+    /// The number has two active patients, and nothing says which of them this is and whose the
+    /// pseudonym is.
+    TwoPatients,
 }
 
 /// What a comparison found.
@@ -100,7 +103,7 @@ pub struct Found {
     /// it holds for the one message alone.
     pub is_blind: bool,
     /// Whether no given name is shared and the birth date is another one, however strictly it was
-    /// compared.
+    /// compared, or the number has two active patients and this is not surely both.
     pub is_another: bool,
 }
 
@@ -337,16 +340,16 @@ impl Named {
 /// Compares `stated` with everybody `held` names for one number.
 ///
 /// Of two active patients nothing says whose the pseudonym is, as around the day a number is
-/// handed on, so whoever is another person than one of them is another person. A merged patient
+/// handed on, so only what is stated of both alike is surely about the right one. A merged patient
 /// of whom too little is stated to tell two persons apart vouches for nobody.
 fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
-    let active: Vec<&Named> = held.iter().filter(|one| one.is_active).collect();
-    let is_another = |one: &&Named| stated.compared(&one.stated) == Compared::Another;
-    if active.len() > 1 && active.iter().any(is_another) {
-        return Compared::Another;
-    }
     let counts = |one: &&Named| one.is_active || one.stated.tells();
-    stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
+    let nearest = stated.nearest(held.iter().filter(counts).map(|one| &one.stated));
+    let is_of_two = held.iter().filter(|one| one.is_active).count() > 1;
+    if is_of_two && nearest != Compared::Another && !is_surely_held_by(stated, held) {
+        return Compared::TwoPatients;
+    }
+    nearest
 }
 
 /// Whether nothing that is `stated` differs from what `held` says of who has the number, while a
@@ -457,21 +460,24 @@ impl IdentitySource {
     }
 
     /// Compares what is `stated` of the patient of the `number` with whom the identity source
-    /// `held` it to be.
+    /// `held` it to be. One without a given name or a birth date is another person than nobody, but
+    /// can be either of two active patients.
     pub async fn judged(
         &self,
         (number, stated): (&SourceIdentifier, &Stated),
         held: Held,
     ) -> Found {
-        if !stated.tells() {
-            return Compared::Same.into();
-        }
         let since = held.since;
         let Some(held) = held.named else {
-            uncompared();
+            if stated.tells() {
+                uncompared();
+            }
             return Compared::Same.into();
         };
         let compared = self.nearest_holder((number, stated), &held, since).await;
+        if !stated.tells() && compared != Compared::TwoPatients {
+            return Compared::Same.into();
+        }
         if let (Some(cache), Some(since)) = (&self.cache, since)
             && compared == Compared::Same
             && matches!(held.as_slice(), [one] if one.stated.tells())
@@ -505,7 +511,7 @@ impl IdentitySource {
         if let Some(held) = &named {
             // It forgets a pseudonym that is kept of somebody else, for one who is the holder too.
             let nearest = self.nearest_holder((number, stated), held, since).await;
-            is_another = nearest == Compared::Another;
+            is_another = matches!(nearest, Compared::Another | Compared::TwoPatients);
             if held.is_empty() || is_surely_held_by(stated, held) {
                 return Compared::Same.into();
             }
@@ -547,7 +553,11 @@ impl IdentitySource {
             return Ok(true);
         };
         let compared = self.nearest_holder((number, named), &held, since).await;
-        Ok(compared == Compared::Same || named.tells() && compared != Compared::Another)
+        Ok(match compared {
+            Compared::Same => true,
+            Compared::OtherName | Compared::OtherBirth => named.tells(),
+            Compared::Another | Compared::InDoubt | Compared::TwoPatients => false,
+        })
     }
 
     /// Compares `stated` with everybody `held` names for the `number`, asked at `since`, counts a
@@ -687,6 +697,7 @@ impl Compared {
             Self::OtherBirth => "birth-date",
             Self::Another => "given-name-and-birth-date",
             Self::InDoubt => "in-doubt",
+            Self::TwoPatients => "two-patients",
         }
     }
 }

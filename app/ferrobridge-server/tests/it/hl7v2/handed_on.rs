@@ -172,8 +172,9 @@ async fn a_result_without_a_name_or_a_birth_date_asks_for_the_pseudonym_once_mor
         .enumerate()
     {
         assert_eq!(Some("AA"), keeping.answers(count, named).await?.as_deref());
-        let asked = (who, pseudonym + more + 1);
-        assert_eq!(asked, keeping.asked().await, "one question for {count}");
+        // Who has the number is asked beside it, since it can have two active patients.
+        let asked = (who + more + 1, pseudonym + more + 1);
+        assert_eq!(asked, keeping.asked().await, "each once for {count}");
     }
     let asked = keeping.asked().await;
     assert_eq!(Some("AA"), keeping.answers(5, BEFORE).await?.as_deref());

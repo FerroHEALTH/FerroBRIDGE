@@ -29,7 +29,7 @@ use crate::facade::Settings;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::whose::{
     Ahead, Whose, another_person, asked_ahead, asked_whose, compared, compared_while_open,
-    decided_there, in_doubt, not_known_who_decides, whose,
+    decided_there, in_doubt, not_known_who_decides, two_patients, whose,
 };
 use crate::failures::same_patient::Decision;
 use crate::identity::message::MessageKey;
@@ -271,6 +271,9 @@ impl Face {
         });
         // A death would stand under the number, and go with the next message of who has it.
         let whose = whose(settings, asked, (&found, died)).await;
+        if whose == Whose::OfOneOfTwo {
+            return Err(Settled::Refused(two_patients()));
+        }
         if matches!(whose, Whose::DecidedThere | Whose::RefusedThere) {
             // A correction differs in one thing, and ends what the index refused and keeps nowhere.
             let is_correction = whose == Whose::RefusedThere;
@@ -286,7 +289,7 @@ impl Face {
             Compared::Same => return Ok(false),
             Compared::OtherName => (5, OTHER_NAME),
             Compared::OtherBirth => (7, OTHER_BIRTH),
-            Compared::Another | Compared::InDoubt => {
+            Compared::Another | Compared::InDoubt | Compared::TwoPatients => {
                 tally.said = self
                     .said_the_same(tally.people.as_deref(), own.as_deref())
                     .await;
@@ -432,7 +435,8 @@ impl Face {
             found = again.map_err(Settled::Refused)?;
         }
         // Nothing says that they are two persons when nothing is open and nothing can be compared.
-        if found.compared == Compared::Same || found.is_blind && asked.is_none() {
+        let is_unopposed = found.is_blind && !found.is_another && asked.is_none();
+        if found.compared == Compared::Same || is_unopposed {
             return Ok(());
         }
         if asked == Some(Asked::Coming) {

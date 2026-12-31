@@ -194,6 +194,8 @@ pub enum Cause {
     MergedWithoutRecord,
     /// The number names another person at the identity source than the message does.
     AnotherPerson,
+    /// The number has two active patients at the identity source, and nothing says whose it is.
+    TwoPatients,
     /// It is decided at the identity source whose the number is, and what is sent differs from the
     /// one who has it.
     DecidedInTheIndex,

@@ -193,6 +193,14 @@ before.
   send an A31 of the person, or their A01 or A08 again. FerroPIX then asks the data steward. After "one patient", have the held message
   sent again. After "another patient", have it sent again under a number of their own.
 
+### A number with two active patients (0.0.52)
+
+A message under a number for which the patient index names two active patients is answered `AE` and listed as `number-of-two-patients`, unless it states the
+same given name, birth date and sex as both. Before, one that shared the name or the birth date with each of them, or stated only one of the two, was stored in the record of one of them.
+A message without a given name or a birth date now costs one ITI-78 question, so the bridge's client needs its right to that question for these messages too.
+Set your interface engine so that one `AE` does not stop the messages behind it, and look at your index before the upgrade for patients who
+stand there twice under one number: merge them ([a number of another person](hl7v2-face.md#a-number-of-another-person)).
+
 ### From 0.0.50 (0.0.51)
 
 It has no new template, and the state store gets no new table. How an `AE` for an allergy is handled stands

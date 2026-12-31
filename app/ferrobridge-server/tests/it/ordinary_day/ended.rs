@@ -142,3 +142,60 @@ async fn a_patient_whose_number_is_over_keeps_their_record() -> Result<(), Box<d
     ))
     .await
 }
+
+/// Returns the last day of one holder and the first of the next, as CX-8 and CX-7, on which a
+/// patient index that knows no time zone of them names both for at least an hour more.
+// NOTE: no specification says when a day without a zone ends: FerroPIX v0.0.79 (docs/architecture.md)
+// holds both from the first moment that the new day begins anywhere (10:00 UTC on the last day) until
+// the old one has ended everywhere (12:00 UTC on the day after).
+fn around_the_last_day() -> Result<(String, String), Box<dyn Error>> {
+    let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+    let today = now.date();
+    let last = if now.hour() < 11 {
+        today.yesterday()?
+    } else {
+        today
+    };
+    let written = |day: jiff::civil::Date| day.strftime("%Y%m%d").to_string();
+    Ok((written(last), written(last.tomorrow()?)))
+}
+
+/// Around the last day of a number the index names both holders (ITI-78): what comes for either is
+/// stored for neither, whatever it states.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_is_stored_for_neither_of_two_who_have_the_number_around_its_last_day()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open_as(
+        "authoritative",
+        async |hospital: &mut Hospital| {
+            let number = "4850031";
+            let (last, first) = around_the_last_day()?;
+            registered(hospital, 1, ((number, OPEN, FIRST), ANNA)).await?;
+            taken(hospital, &result(2, (number, FIRST))).await?;
+            let ending = format!("{OPEN}^{last}");
+            registered(hospital, 3, ((number, &ending, FIRST), ANNA)).await?;
+            let beginning = format!("^^{first}");
+            taken(hospital, &registration(4, (number, &beginning, NEXT))).await?;
+            let asked = format!("PID|1||{number}^^^&2.999.1.1&ISO^PI");
+            let both = format!("{ANNA} and {BRAM}");
+            let found = hospital.person(&asked, &both).await?;
+            assert!(
+                found.contains(ANNA) && found.contains(BRAM),
+                "two active patients: {found}: {}",
+                hospital.queue().await?
+            );
+            let unnamed = "Eersteling||19400101|F";
+            for (nth, who) in [(5, FIRST), (6, NEXT), (7, unnamed)] {
+                held(hospital, &result(nth, (number, who))).await?;
+            }
+            let queue = hospital.queue().await?;
+            println!("the failures queue: {queue}");
+            assert!(queue.contains("number-of-two-patients"), "{queue}");
+            Ok(())
+        },
+    ))
+    .await
+}
