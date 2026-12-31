@@ -701,6 +701,17 @@ async fn mount_patients(bridge: &MockServer) {
         .await;
 }
 
+/// The entry of a merge that waits, into a number that was used since.
+fn held_merge() -> Failure {
+    let mut held = asked(&HELD_MERGE, None);
+    held.merge = Some(Merge {
+        from: String::from("4711010"),
+        into: String::from("4711009"),
+        into_applied_since: true,
+    });
+    held
+}
+
 /// Mounts the failures queue on `bridge`: each tab, the newest failure and its writes.
 pub(super) async fn mount(bridge: &MockServer) {
     mount_patients(bridge).await;
@@ -732,16 +743,10 @@ pub(super) async fn mount(bridge: &MockServer) {
     });
     let mut kept = asked(&IN_THE_INDEX, None);
     kept.sent_again_at = Some(String::from("2026-12-18T09:45:00Z"));
-    let mut held = asked(&HELD_MERGE, None);
-    held.merge = Some(Merge {
-        from: String::from("4711010"),
-        into: String::from("4711009"),
-        into_applied_since: true,
-    });
     for (fixture, one) in [
         (HOLDS_A_MERGE, holds),
         (IN_THE_INDEX, kept),
-        (HELD_MERGE, held),
+        (HELD_MERGE, held_merge()),
     ] {
         Mock::given(method("GET"))
             .and(path(format!("/operator/failures/{}", fixture.0)))
