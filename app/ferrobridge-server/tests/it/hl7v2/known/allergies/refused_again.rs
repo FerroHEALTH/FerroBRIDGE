@@ -171,6 +171,21 @@ async fn a_deletion_the_cdr_refuses_is_made_by_the_same_message() -> Result<(), 
     running.stop().await
 }
 
+/// Returns the uids of the contributions the CDR of `running` was sent after the first `before`.
+pub(super) async fn uids(
+    running: &Running,
+    before: usize,
+) -> Result<BTreeSet<String>, Box<dyn Error>> {
+    let path = format!("/ehr/{EHR_ID}/contribution");
+    let sent = running.requests("POST", &path).await;
+    let mut uids = BTreeSet::new();
+    for body in sent.iter().skip(before) {
+        let sent: Value = serde_json::from_slice(body)?;
+        uids.insert(sent["uid"].to_string());
+    }
+    Ok(uids)
+}
+
 /// Has the CDR of `running` answer no read of a `kind` of the patient until what is returned
 /// is dropped.
 async fn silent(running: &Running, kind: &str) -> Arc<()> {
@@ -211,13 +226,10 @@ async fn a_repeat_nobody_heard_of_is_finished_by_the_next_and_stored_once()
             "all of it is stored: {kind}: {errors:?}"
         );
 
-        let path = format!("/ehr/{EHR_ID}/contribution");
-        let mut uids = BTreeSet::new();
-        for body in running.requests("POST", &path).await.iter().skip(before) {
-            let sent: Value = serde_json::from_slice(body)?;
-            assert_eq!(1, sent["versions"].as_array().map_or(0, Vec::len), "{sent}");
-            uids.insert(sent["uid"].to_string());
-        }
+        let sent = stored(&running).await?;
+        let repeated: Vec<&usize> = sent.iter().skip(before).collect();
+        assert!(repeated.iter().all(|one| **one == 1), "it alone: {sent:?}");
+        let uids = uids(&running, before).await?;
         assert_eq!(1, uids.len(), "{kind}: the CDR takes a uid once: {uids:?}");
         running.stop().await?;
     }

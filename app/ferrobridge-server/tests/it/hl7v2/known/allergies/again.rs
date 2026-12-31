@@ -20,6 +20,7 @@ use super::super::record::listed;
 use super::super::{PATIENT, Running, send, stored};
 use super::adt;
 use super::kept_out::{ALLERGY, PEANUT, PENICILLIN, admission, last, start_at_once, start_losing};
+use super::refused_again::uids;
 use crate::facade::EHR_ID;
 use crate::facade::stub::contribution_created;
 use crate::hl7v2::CONTAINERS;
@@ -333,10 +334,10 @@ async fn other_words_lost(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error
         "{told:?}"
     );
     twice(queue.as_deref(), &CONTAINERS[1..2]).await?;
-    let before = stored(&running).await?;
     let (code, told) = send(&running, &second).await?;
     assert_eq!("AE", code, "{told:?}");
-    assert_eq!(before, stored(&running).await?, "nothing is stored twice");
+    let uids = uids(&running, 0).await?;
+    assert_eq!(2, uids.len(), "the CDR takes a uid once: {uids:?}");
     running.stop().await
 }
 
