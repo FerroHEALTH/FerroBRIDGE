@@ -304,37 +304,31 @@ impl Inbound {
     /// Returns [`RequestError::NoSubject`] when the resource names none and
     /// [`RequestError::Link`] when what it names cannot be keyed.
     pub fn subject(&self, link: &SubjectLink) -> Result<Subject, RequestError> {
-        subject_of(&self.document, link)
-    }
-}
-
-/// Returns the subject the resource `document` names, by the rule of [`Inbound::subject`].
-///
-/// # Errors
-///
-/// Returns the errors of [`Inbound::subject`].
-pub(crate) fn subject_of(document: &Value, link: &SubjectLink) -> Result<Subject, RequestError> {
-    let link_error = |source: SubjectError| RequestError::Link { source };
-    let named = document.get("subject").or_else(|| document.get("patient"));
-    let Some(reference) = named else {
-        if document.get("resourceType").and_then(Value::as_str) == Some(PATIENT) {
-            return link.patient(document).map_err(link_error);
+        let link_error = |source: SubjectError| RequestError::Link { source };
+        let named = self
+            .document
+            .get("subject")
+            .or_else(|| self.document.get("patient"));
+        let Some(reference) = named else {
+            if self.resource_type == PATIENT {
+                return link.patient(&self.document).map_err(link_error);
+            }
+            return Err(RequestError::NoSubject);
+        };
+        if let Some(identifier) = reference.get("identifier") {
+            let value = identifier
+                .get("value")
+                .and_then(Value::as_str)
+                .ok_or(RequestError::NoSubject)?;
+            let system = identifier.get("system").and_then(Value::as_str);
+            return link.identified(system, value).map_err(link_error);
         }
-        return Err(RequestError::NoSubject);
-    };
-    if let Some(identifier) = reference.get("identifier") {
-        let value = identifier
-            .get("value")
+        let literal = reference
+            .get("reference")
             .and_then(Value::as_str)
             .ok_or(RequestError::NoSubject)?;
-        let system = identifier.get("system").and_then(Value::as_str);
-        return link.identified(system, value).map_err(link_error);
+        crate::identity::subject::patient_of_reference(literal).map_err(link_error)
     }
-    let literal = reference
-        .get("reference")
-        .and_then(Value::as_str)
-        .ok_or(RequestError::NoSubject)?;
-    crate::identity::subject::patient_of_reference(literal).map_err(link_error)
 }
 
 #[cfg(test)]

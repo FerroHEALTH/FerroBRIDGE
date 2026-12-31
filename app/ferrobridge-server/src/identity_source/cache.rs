@@ -395,7 +395,7 @@ impl PseudonymCache {
     /// number `source`, while its pseudonym is kept.
     pub(super) fn is_confirmed(&self, source: &SourceIdentifier, stated: &str) -> bool {
         let confirmed = self.kept(source).and_then(|kept| kept.confirmed);
-        confirmed.is_some() && confirmed == self.digest_of(stated)
+        confirmed.is_some() && confirmed == self.digest_as(STATED, stated)
     }
 
     /// Notes that the patient of whom `stated` is said has the number `source`, when its
@@ -408,7 +408,7 @@ impl PseudonymCache {
         if !self.serving() {
             return;
         }
-        let confirmed = self.digest_of(stated);
+        let confirmed = self.digest_as(STATED, stated);
         self.shared.entries.amend(&self.key(source), |kept| {
             let is_twice = |holder: &Holder| holder.is_same_again && holder.noted <= since.at;
             if self.changes() == since.changes && kept.holder.as_ref().is_some_and(is_twice) {
@@ -498,11 +498,6 @@ impl PseudonymCache {
         let key = self.key(source);
         self.shared.entries.remove(&key);
         self.shared.merged.remove(&key);
-    }
-
-    /// Returns the digest of what is `stated` of a patient.
-    fn digest_of(&self, stated: &str) -> Option<Vec<u8>> {
-        self.digest_as(STATED, stated)
     }
 
     /// Returns the digest of `text` for `purpose`, under the key drawn at the start.

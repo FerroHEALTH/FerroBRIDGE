@@ -48,6 +48,7 @@ use crate::facade::ingest::Ingested;
 use crate::facade::ingest::Provenance;
 use crate::facade::ingest::UnmappedEntries;
 use crate::facade::ingest::Written;
+use crate::facade::ingest::whose::patients_in;
 use crate::facade::outcome::Issue;
 use crate::facade::outcome::IssueType;
 use crate::facade::reply;
@@ -127,8 +128,7 @@ pub(crate) async fn transaction(
         .with_matched(passed_over)
         .with_updates(plan.updates);
         let resources = entries.iter().filter_map(|entry| entry.get("resource"));
-        let resources: Vec<&Value> = resources.collect();
-        ingest.about_the_holder(&resources).await?;
+        ingest.about_the_holder(&patients_in(resources)).await?;
         let ingested = ingest
             .ingest_bundle(
                 bundle.document(),
