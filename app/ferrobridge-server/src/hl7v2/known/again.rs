@@ -23,14 +23,18 @@ use super::answer::{DIFFERS_BEFORE, LEFT_OUT_BEFORE, NOT_WITHDRAWN};
 use super::beside::Beside;
 use super::open::Open;
 use super::underway::Held;
-use super::{Note, Settling, Unsettled, ehrs_of};
+use super::{Note, Settling, Unsettled, ehrs_of, is_unknown};
 use crate::cdr::ids::{ContributionUid, EhrId};
 use crate::facade::Facade;
 use crate::facade::ingest::finish::{Earlier, is_refused_for_good};
 use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused, SkipReason};
 use crate::hl7v2::Face;
 use crate::hl7v2::answer::Settled;
+use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::{Ready, Run};
+use crate::identity::PersonId;
+use crate::identity::allergy::Allergies;
+use crate::identity::placed::{Digest, Key};
 use crate::identity::store::StoreError;
 
 /// The R4 type a visit is.
@@ -105,6 +109,23 @@ impl Before {
     }
 }
 
+/// Returns each pseudonym of the patient `bundle` names, the current one first, and their EHRs as
+/// [`ehrs_of`] does: neither for a patient the identity source does not know.
+async fn whose_ehrs(
+    ingest: &Ingest<'_>,
+    bundle: &Value,
+) -> Result<(Vec<PersonId>, Vec<EhrId>), Unsettled> {
+    let patients = of_kind(bundle, "Patient");
+    let Some((_, _, patient)) = patients.first() else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    match ingest.pseudonyms_and_ehrs(patient).await {
+        Ok(whose) => Ok(whose),
+        Err(refused) if is_unknown(&refused) => Ok((Vec::new(), Vec::new())),
+        Err(refused) => Err(Unsettled::Upstream(refused)),
+    }
+}
+
 impl Settling<'_> {
     /// Returns the EHRs of the patient of `bundle` that its allergies are held against. The ones
     /// the number names now, or, where an earlier delivery of the message that `provenance` names
@@ -120,19 +141,28 @@ impl Settling<'_> {
         (bundle, provenance): (&Value, &Provenance),
         run: Run,
     ) -> Result<Vec<EhrId>, Unsettled> {
-        let now = ehrs_of(ingest, bundle, run).await?;
         if run == Run::Trial {
-            return Ok(now);
+            return ehrs_of(ingest, bundle, run).await;
         }
+        let (persons, now) = whose_ehrs(ingest, bundle).await?;
         let before = Before::of(facade, bundle, provenance).await?;
         // NOTE: no specification governs this: our own design; what another person has says
         // nothing of the patient the message was about, so it is held against their record.
         self.allergies.is_elsewhere = before.is_elsewhere(&now);
-        let ehrs = if self.allergies.is_elsewhere {
-            before.ehrs.clone()
+        // Who has no record yet is known by the pseudonym alone.
+        let (persons, ehrs) = if self.allergies.is_elsewhere {
+            (Vec::new(), before.ehrs.clone())
         } else {
-            now
+            (persons, now)
         };
+        let store = facade.store();
+        let records = ehrs.iter().map(|ehr| Key::of_ehr::<Allergies>(store, ehr));
+        let persons = persons.iter().map(|one| {
+            let name = format!("{}|{}", one.namespace(), one.id());
+            Key::of_name::<Allergies>(store, &name)
+        });
+        let keys = records.chain(persons);
+        self.allergies.records = keys.map(|key| Digest::of(key.digest())).collect();
         self.allergies.before = before;
         Ok(ehrs)
     }

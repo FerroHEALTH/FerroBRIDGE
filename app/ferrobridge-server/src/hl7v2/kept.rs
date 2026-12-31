@@ -381,7 +381,6 @@ impl Face {
             Ok(attempt) => attempt,
             Err(settled) => return Box::pin(self.dispute(message, settled)).await,
         };
-        known.list_in_new_record(&self.facade, &ingest, ready).await;
         tally.settled(&results, &known, (message, &ready.bundle));
         let sent = (place, message, peer);
         match outcome {

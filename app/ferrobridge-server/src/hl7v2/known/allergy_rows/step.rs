@@ -31,18 +31,14 @@ const UNSTORED: [Word; 4] = [
 /// record says what the message says.
 const UNCHANGED: [Word; 2] = [Word::OtherRecord, Word::NotChanged];
 
-/// What stands in the place of the record in what the queue knows an allergy by, for a patient
-/// whose record is not known. No message closes such an entry.
-pub(super) const NO_RECORD: &str = "no-record";
-
 /// Of whom a message tells an allergy.
 #[derive(Clone, Copy)]
 pub(super) struct Whose<'a> {
     /// The sender, as a person reads it.
     pub(super) sender: (&'a str, &'a str),
-    /// The digest of the patient number.
+    /// The digest of the patient numbers, for one whom nothing else tells.
     pub(super) patient: &'a Digest,
-    /// The digest of each record of the patient, the current one first.
+    /// The digest of each record of the patient and of each pseudonym, the current one first.
     pub(super) records: &'a [Digest],
 }
 
@@ -74,7 +70,8 @@ pub(in crate::hl7v2::known) struct Step {
     /// What the queue knows it by while it is not stored, whatever stands of it. It names the
     /// record, since the number can be another patient's later.
     unstored: String,
-    /// The same in each record of the patient, more than one after a merge.
+    /// The same in each record of the patient, more than one after a merge, and under each
+    /// pseudonym, by which one without a record is listed.
     of_records: Vec<String>,
     /// Why it may stand in the record twice, when it may.
     pub(in crate::hl7v2::known) beside: Option<Beside>,
@@ -103,12 +100,12 @@ impl Step {
         let (sender, patient) = (whose.sender, whose.patient);
         let within = |record: &str| {
             let sender = &one.allergy.sender;
-            format!("allergy/{sender}/{patient}/{record}/{allergen}")
+            format!("allergy/{sender}/{record}/{allergen}")
         };
         let of_records = whose.records.iter();
         let of_records: Vec<_> = of_records.map(|one| within(&one.to_string())).collect();
         let unstored = of_records.first().cloned();
-        let unstored = unstored.unwrap_or_else(|| within(NO_RECORD));
+        let unstored = unstored.unwrap_or_else(|| within(&format!("no-record.{patient}")));
         // An answer holds for this patient and these words, also in a later version.
         let is_answered = (known.as_ref()).is_some_and(|(known, _)| {
             known.answered.is_some() && known.allergen == one.allergy.allergen

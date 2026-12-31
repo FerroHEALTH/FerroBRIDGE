@@ -14,10 +14,11 @@ use std::time::Duration;
 use eehrxf::record::gather;
 use ferrobridge_operator_api::failures::{FailureSummary, State};
 use ferrobridge_server::facade::programs::Programs;
-use ferrobridge_server::facade::{Facade, programs};
+use ferrobridge_server::facade::{Facade, Settings, programs};
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::hl7v2::Face;
 use ferrobridge_server::hl7v2::visit::stored::PROFILE;
+use ferrobridge_server::identity::ehr::Policy;
 use ferrobridge_server::identity::store::MemoryStore;
 use ferrobridge_server::mappings::shipped::holds::{Fault, Holds};
 use ferrobridge_server::mappings::shipped::{Library, Shipped};
@@ -100,7 +101,8 @@ pub(super) async fn start_listing(
     holds: Arc<Holds>,
     queue: Option<Arc<Queue>>,
 ) -> Result<(Running, MockServer), Box<dyn Error>> {
-    start_as(holds, (queue, Echo::Sent), |face| face).await
+    let settings = (settings(), Echo::Sent);
+    start_as(holds, (queue, settings), |face| face).await
 }
 
 /// Starts the face over both sets whose messages wait for no other one, with the
@@ -116,7 +118,28 @@ pub(super) async fn start_losing(
     lost: usize,
     queue: Option<Arc<Queue>>,
 ) -> Result<(Running, MockServer), Box<dyn Error>> {
-    start_as(held(None), (queue, Echo::Losing(lost)), |face| {
+    start_with(settings(), lost, queue).await
+}
+
+/// Starts the same over a CDR that makes the record of a patient who has none.
+pub(super) async fn start_creating(
+    queue: Option<Arc<Queue>>,
+) -> Result<(Running, MockServer), Box<dyn Error>> {
+    let settings = Settings {
+        ehr_policy: Policy::CreateOnFirstWrite,
+        ..settings()
+    };
+    start_with(settings, 0, queue).await
+}
+
+/// Starts the face with `settings` over a CDR that loses the first `lost` answers.
+async fn start_with(
+    settings: Settings,
+    lost: usize,
+    queue: Option<Arc<Queue>>,
+) -> Result<(Running, MockServer), Box<dyn Error>> {
+    let settings = (settings, Echo::Losing(lost));
+    start_as(held(None), (queue, settings), |face| {
         face.with_order_wait(Duration::ZERO)
     })
     .await
@@ -125,7 +148,7 @@ pub(super) async fn start_losing(
 /// Starts the same as [`start_listing`], as `made` makes the face.
 async fn start_as(
     holds: Arc<Holds>,
-    (queue, echo): (Option<Arc<Queue>>, Echo),
+    (queue, (settings, echo)): (Option<Arc<Queue>>, (Settings, Echo)),
     made: impl FnOnce(Face) -> Face,
 ) -> Result<(Running, MockServer), Box<dyn Error>> {
     let cdr = MockServer::start().await;
@@ -138,7 +161,7 @@ async fn start_as(
     let compiled = compiled(&cdr, holds).await?;
     let (names, term) = terminology_stub().await;
     let store = Arc::new(MemoryStore::default());
-    let identity = crate::support::served_identity(&cdr, settings()).await;
+    let identity = crate::support::served_identity(&cdr, settings).await;
     let facade = Facade::new(compiled, handle(&store), client(&cdr), identity);
     let facade = Arc::new(facade.with_translator(Translator::new(Some(term))));
     let mut lane = lane();

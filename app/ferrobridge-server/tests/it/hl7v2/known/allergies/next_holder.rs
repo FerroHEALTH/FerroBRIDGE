@@ -16,7 +16,7 @@ use wiremock::{Mock, Request, ResponseTemplate, matchers};
 
 use super::super::undone::{OWN_PSEUDONYM, undoing};
 use super::super::{PATIENT, send, stored};
-use super::kept_out::{entry, last, start_at_once};
+use super::kept_out::{entry, last, start_creating};
 use super::moved_number::{
     first_message, in_the_other_record, stored_without_its_allergy, the_other_record_takes,
 };
@@ -27,10 +27,11 @@ use crate::support::{PIX_PATH, PSEUDONYM, merged_answer};
 /// The reason code of the entry.
 const REFUSED: &str = "allergy-refused";
 
-/// Has the entry of the queue known by what an earlier release knew it by, which names no record.
+/// Has the entry of the queue known by what an earlier release knew it by: a digest of the number
+/// in the place of the one of the record.
 async fn listed_by_an_earlier_release(pool: &sqlx::PgPool) -> Result<(), Box<dyn Error>> {
     let named = "UPDATE failure SET record_key = regexp_replace(record_key, \
-         '^(allergy/[^/]+/[^/]+)/[^/]+/([^/]+/allergy-refused)$', '\\1/\\2') \
+         '^(allergy/[^/]+)/[^/]+/', '\\1/' || md5('the number') || '/') \
          WHERE reason_code = 'allergy-refused'";
     let renamed = sqlx::query(named).execute(pool).await?.rows_affected();
     assert_eq!(1, renamed, "the entry");
@@ -38,8 +39,8 @@ async fn listed_by_an_earlier_release(pool: &sqlx::PgPool) -> Result<(), Box<dyn
 }
 
 /// The first message about the next one with the number stores the same allergy in their record. The
-/// entry of the first patient closes once it is stored in the record of that patient, and one that
-/// names no record is left to a person.
+/// entry of the first patient closes once it is stored in the record of that patient, who has another
+/// number by then, and an entry that names no record is left to a person.
 #[tokio::test]
 async fn a_first_message_about_the_next_one_with_the_number_closes_no_entry()
 -> Result<(), Box<dyn Error>> {
@@ -70,8 +71,10 @@ async fn a_first_message_about_the_next_one_with_the_number_closes_no_entry()
         let one = entry(&queue, REFUSED).await?;
         assert_eq!(State::NeedsDecision, one.state, "{names_a_record}");
 
-        moved.store(false, Ordering::SeqCst);
-        let (code, errors) = send(&running, &first_message().replace("M-1", "M-2")).await?;
+        let later = first_message()
+            .replace(PATIENT, "synthetic-subject-0003")
+            .replace("M-1", "M-2");
+        let (code, errors) = send(&running, &later).await?;
         assert_eq!("AA", code, "{errors:?}");
         let sent = last(&running).await?.to_string();
         assert!(sent.contains("\"1001\""), "the allergy of the first one");
@@ -92,7 +95,7 @@ async fn an_entry_of_a_patient_whose_record_was_just_made_closes() -> Result<(),
     let postgres = containers::postgres().await?;
     let store = crate::store::open(postgres.url()).await?;
     let queue = Arc::new(Queue::new(store.pool().clone()));
-    let (running, _names) = start_at_once(Some(Arc::clone(&queue))).await?;
+    let (running, _names) = start_creating(Some(Arc::clone(&queue))).await?;
     let made = Arc::new(AtomicBool::new(false));
     let (is_made, makes) = (Arc::clone(&made), Arc::clone(&made));
     Mock::given(matchers::method("GET"))

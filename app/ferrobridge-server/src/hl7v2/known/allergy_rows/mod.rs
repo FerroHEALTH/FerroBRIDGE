@@ -143,6 +143,8 @@ pub(super) struct Rows {
     refusals: refused::Refusals,
     /// What earlier deliveries of the message stored.
     pub(super) before: Before,
+    /// What the queue knows the records of the patient by.
+    pub(super) records: Vec<Digest>,
     /// Whether its patient number names another record than that was stored in.
     pub(super) is_elsewhere: bool,
 }
@@ -564,7 +566,7 @@ impl<'f> Settling<'f> {
         let keys: Vec<Key> = (ehrs.iter())
             .map(|ehr| Key::of_ehr::<Allergies>(store, ehr))
             .collect();
-        let records: Vec<Digest> = keys.iter().map(|key| Digest::of(key.digest())).collect();
+        let records = std::mem::take(&mut self.allergies.records);
         let name = format!("{PATIENT}/{patient}");
         let claimed: BTreeSet<String> = [name.clone()]
             .into_iter()
