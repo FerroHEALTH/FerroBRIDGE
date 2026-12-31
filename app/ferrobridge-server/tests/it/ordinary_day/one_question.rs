@@ -1,0 +1,188 @@
+// SPDX-FileCopyrightText: Cadasto B.V.
+// SPDX-License-Identifier: BUSL-1.1
+
+//! Another person under a patient number, over the whole bridge with a CDR and a patient index
+//! (#3847): one of the two products asks whose the number is, and never both. An index that states
+//! that it decides asks its data steward, and the bridge does what they said. Any other index is
+//! told nothing, and an operator of the bridge is asked. Every name, date and number is invented.
+
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+
+use std::error::Error;
+
+use ferrobridge_server::identity_source::index::Keeps;
+use ferrobridge_testkit::containers;
+use serde_json::{Value, json};
+
+use super::hospital::{self, Hospital, PAUSE, WAIT};
+use super::removed::taken;
+
+/// A laboratory report of one test.
+const REPORT: &str = include_str!("messages/lab-inr.hl7");
+
+/// Who has each number, with their given name, birth date and what the index says of them.
+const FIRST: (&str, &str, &str) = ("Mira", "19500102", "Mira Proefpersoon 1950-01-02 female");
+
+/// Who comes after them.
+const SECOND: (&str, &str, &str) = ("Ilse", "19751130", "Ilse Proefpersoon 1975-11-30 female");
+
+/// The reason code of a registration that an operator of the bridge is asked about.
+const HERE: &str = "number-of-another-person";
+
+/// The PID of the patient `number` who is `person`, with `died` in PID-30.
+fn pid(number: &str, (given, born, _): (&str, &str, &str), died: &str) -> String {
+    let rest = "|".repeat(22);
+    format!("PID|1||{number}^^^&2.999.1.1&ISO^PI||Proefpersoon^{given}||{born}|F{rest}{died}")
+}
+
+/// The message `id` that registers or updates the patient of `pid`.
+fn registration(trigger: &str, id: &str, pid: &str) -> String {
+    format!(
+        "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130120000||ADT^{trigger}^ADT_A05|{id}|P|2.5.1\rEVN||20261130120000\r{pid}\rPV1|1|N\r"
+    )
+}
+
+/// The laboratory report about the patient of `pid`.
+fn report(pid: &str, number: &str) -> String {
+    REPORT
+        .lines()
+        .map(|line| if line.starts_with("PID|") { pid } else { line })
+        .fold(String::new(), |all, line| all + line + "\r")
+        .replace("OD-LAB-04", &format!("ONE-{number}"))
+        .replace("100004", &format!("3{number}"))
+}
+
+/// The open entry of the registration of `number` once its reason code is `code`, or as it is when
+/// the time is over, null when there is none.
+async fn listed(hospital: &Hospital, number: &str, code: &str) -> Result<Value, Box<dyn Error>> {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let queue = hospital.operator("failures?lane=inbound").await?;
+        let entries = queue["failures"].as_array().ok_or("the failures")?;
+        let is_open = |entry: &&Value| {
+            entry["record"] == number
+                && !["resolved", "dismissed"].contains(&entry["state"].as_str().unwrap_or_default())
+        };
+        let entry = entries.iter().find(is_open).cloned().unwrap_or_default();
+        let is_so = entry["reason_code"].as_str().unwrap_or_default() == code;
+        if is_so || tokio::time::Instant::now() >= deadline {
+            return Ok(entry);
+        }
+        tokio::time::sleep(PAUSE).await;
+    }
+}
+
+/// Registers [`FIRST`] under `number`, and then sends [`SECOND`] under it with `died` in PID-30.
+/// Returns the open entry of that, which has to come to `code`: the index still has the first one,
+/// and a result of the second one is stored for nobody.
+async fn asked(
+    hospital: &Hospital,
+    (number, died): (&str, &str),
+    code: &str,
+) -> Result<Value, Box<dyn Error>> {
+    let first = pid(number, FIRST, "");
+    taken(
+        hospital,
+        &registration("A28", &format!("ONE-{number}"), &first),
+    )
+    .await?;
+    assert_eq!(FIRST.2, hospital.person(&first, FIRST.2).await?);
+    let second = pid(number, SECOND, died);
+    taken(
+        hospital,
+        &registration("A31", &format!("TWO-{number}"), &second),
+    )
+    .await?;
+    let entry = listed(hospital, number, code).await?;
+    assert_eq!(json!(code), entry["reason_code"], "{entry}");
+    assert_eq!(FIRST.2, hospital.now(number).await?, "nobody is replaced");
+    let before = hospital.everything().await?;
+    let ack = hospital
+        .exchange(report(&second, number).as_bytes())
+        .await?;
+    assert!(ack.contains("\rMSA|AE|"), "{ack}");
+    assert_eq!(before, hospital.everything().await?, "nothing is stored");
+    Ok(entry)
+}
+
+/// Has the data steward of the index give `verdict` on its one open question, and an operator of
+/// the bridge send `entry` again at once.
+async fn said(hospital: &Hospital, verdict: &str, entry: &Value) -> Result<(), Box<dyn Error>> {
+    let open = hospital.steward("questions", None).await?;
+    assert_eq!(json!(1), open["total"], "one question: {open}");
+    let id = open["rows"][0]["id"].as_str().ok_or("a question")?;
+    let question = hospital.steward(&format!("questions/{id}"), None).await?;
+    let messages = question["messages"].as_array().ok_or("the messages")?;
+    let last = messages.last().ok_or("a message waits")?;
+    let answer = json!({"verdict": verdict, "version": question["record"]["version"],
+        "message": last["id"], "reason": "the hospital was asked"});
+    let at = format!("questions/{id}/answer");
+    hospital.steward(&at, Some(&answer)).await?;
+    let again = json!({"ids": [entry["id"]], "reason": "answered in the patient index"});
+    hospital.settled("failures/retry", &again).await
+}
+
+/// Asserts that the second person has `number` in the index and that a result of theirs is taken.
+async fn is_the_second(hospital: &Hospital, number: &str) -> Result<(), Box<dyn Error>> {
+    let gone = listed(hospital, number, "").await?;
+    assert_eq!(Value::Null, gone, "nobody is asked any more");
+    let second = pid(number, SECOND, "");
+    assert_eq!(SECOND.2, hospital.person(&second, SECOND.2).await?);
+    taken(hospital, &report(&second, number)).await
+}
+
+/// The number of the hospital, whose patients the index is told of by the hospital alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_of_the_two_products_asks_whose_a_number_is() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open(async |hospital: &mut Hospital| {
+        if hospital.index.keeps_holder().await != Keeps::Stated {
+            let entry = asked(hospital, ("4700951", ""), HERE).await?;
+            let same = json!({"ids": [entry["id"]], "reason": "the hospital was asked"});
+            hospital.settled("failures/same-patient", &same).await?;
+            return is_the_second(hospital, "4700951").await;
+        }
+        let waits = "waits-for-the-patient-index";
+        let entry = asked(hospital, ("4700951", ""), waits).await?;
+        said(hospital, "one-patient", &entry).await?;
+        is_the_second(hospital, "4700951").await?;
+
+        let death = "death-waits-for-the-patient-index";
+        let entry = asked(hospital, ("4700952", "Y"), death).await?;
+        said(hospital, "another-patient", &entry).await?;
+        let own = "needs-a-number-of-their-own";
+        let entry = listed(hospital, "4700952", own).await?;
+        assert_eq!(json!(own), entry["reason_code"], "{entry}");
+        assert_eq!(FIRST.2, hospital.now("4700952").await?);
+        Ok(())
+    }))
+    .await
+}
+
+/// A number of a domain that the index holds to be authoritative: a death is refused and kept
+/// nowhere, so the entry asks for the correction first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_death_under_an_authoritative_number_asks_for_its_correction()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open_as(
+        "authoritative",
+        async |hospital: &mut Hospital| {
+            let states = hospital.index.keeps_holder().await == Keeps::Stated;
+            let code = if states {
+                "death-before-its-correction"
+            } else {
+                HERE
+            };
+            asked(hospital, ("4700961", "Y"), code).await.map(drop)
+        },
+    ))
+    .await
+}
