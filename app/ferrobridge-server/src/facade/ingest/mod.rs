@@ -196,6 +196,8 @@ pub enum Cause {
     AnotherPerson,
     /// The number names another record than the one an earlier delivery was stored in.
     AnotherRecord,
+    /// A registration under the number is open, and the message is not surely about who has it.
+    NumberInDoubt,
     /// The Bundle changes something in each of the two records a merged patient
     /// has.
     TwoRecords,
@@ -650,6 +652,8 @@ pub struct Ingest<'a> {
     on_behalf: ihe_atna::user::OnBehalfOf,
     /// Whether each change is made under a number of the person whose record it is in.
     changes_its_own: bool,
+    /// What everything this would store is refused with.
+    unsure: Option<Refused>,
     /// The positions of the Bundle entries a conditional create already
     /// answered, which the Bundle path neither maps nor commits.
     matched: BTreeSet<usize>,
@@ -717,6 +721,7 @@ impl<'a> Ingest<'a> {
             attributions: BTreeMap::new(),
             on_behalf: ihe_atna::user::OnBehalfOf::System,
             changes_its_own: false,
+            unsure: None,
             matched: BTreeSet::new(),
             updates: BTreeMap::new(),
             corrections: BTreeMap::new(),

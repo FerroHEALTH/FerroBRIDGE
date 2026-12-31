@@ -378,6 +378,21 @@ impl InboxStore {
             .collect())
     }
 
+    /// Returns how long it is until the next pending item is due, `None` when
+    /// none waits for its time.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub async fn next_due(&self) -> Result<Option<Duration>, sqlx::Error> {
+        let wait: Option<i64> = sqlx::query_scalar(
+            "SELECT ceil(extract(epoch FROM min(next_at) - now()) * 1000)::bigint \
+             FROM inbound_work WHERE state = 'pending' AND next_at > now()",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(wait.map(|wait| Duration::from_millis(wait.unsigned_abs())))
+    }
+
     /// Gives `item` back as `returned` says, while `holder` still holds it.
     ///
     /// When an event arrived since the item was claimed, a done, retried or

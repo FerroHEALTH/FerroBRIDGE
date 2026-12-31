@@ -16,6 +16,7 @@ use ferrobridge_server::config::Process;
 use ferrobridge_server::config::Settings;
 use ferrobridge_server::retry::Backoff;
 use ferrobridge_testkit::containers;
+use ferrobridge_testkit::net::{ClosedPort, closed_port};
 use serde_json::json;
 use tokio::net::TcpListener;
 use wiremock::matchers::{method, path};
@@ -28,11 +29,11 @@ const BACKOFF: Backoff = Backoff {
 };
 
 /// Returns settings whose events lane follows the reference CDR's feed at
-/// `cdr` and publishes to a broker on `broker_port`, where nothing listens,
+/// `cdr` and publishes to a broker on `broker`, where nothing listens,
 /// keeping its state in the database `state` reaches.
 fn settings(
     cdr: &MockServer,
-    broker_port: u16,
+    broker: &ClosedPort,
     state: &containers::Postgres,
 ) -> Result<Settings, Box<dyn Error>> {
     let text = format!(
@@ -40,18 +41,11 @@ fn settings(
          [cdr]\nendpoint.url = \"{uri}/v1\"\n\n\
          [change_feed]\nenabled = true\nsource = \"ferroehr\"\nurl = \"{uri}/ext\"\npoll_interval = \"10ms\"\nmax_poll_interval = \"20ms\"\nbackoff = \"10ms\"\nmax_backoff = \"20ms\"\n\n\
          [state]\nurl = \"{state}\"\n\n\
-         [events]\nenabled = true\nreader = \"ferrobridge-test\"\nurl = \"amqp://guest:guest@127.0.0.1:{broker_port}/%2f\"\nexchange = \"ferrobridge.test.events\"\nconfirm_timeout = \"500ms\"\n",
+         [events]\nenabled = true\nreader = \"ferrobridge-test\"\nurl = \"amqp://guest:guest@{broker}/%2f\"\nexchange = \"ferrobridge.test.events\"\nconfirm_timeout = \"500ms\"\n",
         uri = cdr.uri(),
         state = state.url(),
     );
     Ok(Config::from_sources(Some(&text), &BTreeMap::new())?.resolve(Process::Server)?)
-}
-
-/// Returns a local port nothing listens on.
-fn closed_port() -> Result<u16, Box<dyn Error>> {
-    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port())
 }
 
 #[tokio::test]
@@ -68,7 +62,7 @@ async fn a_cdr_that_serves_no_feed_for_the_reader_refuses_the_start() -> Result<
         .mount(&cdr)
         .await;
     let outcome = Box::pin(serve_settings(
-        &settings(&cdr, closed_port()?, &store)?,
+        &settings(&cdr, &closed_port()?, &store)?,
         || async { Ok(TcpListener::bind("127.0.0.1:0").await?) },
         BACKOFF,
         std::future::pending::<()>(),
@@ -120,7 +114,8 @@ async fn a_broker_that_is_down_degrades_the_lane_and_the_process_stays_ready()
         .expect(0)
         .mount(&cdr)
         .await;
-    let settings = settings(&cdr, closed_port()?, &store)?;
+    let broker = closed_port()?;
+    let settings = settings(&cdr, &broker, &store)?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();

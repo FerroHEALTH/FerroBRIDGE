@@ -7,7 +7,7 @@
 //! feed ([`e2e`]), a search by pseudonym before and after a merge
 //! ([`order`]), and how long it is remembered who has a number ([`confirmed`]).
 
-mod confirmed;
+pub(crate) mod confirmed;
 mod e2e;
 mod order;
 

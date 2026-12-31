@@ -48,6 +48,15 @@ use crate::identity::record::internal_key;
 use crate::identity::written::Table;
 use secrecy::ExposeSecret as _;
 
+/// What is open about whose a number is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Asked {
+    /// A registration under it is on its way to the identity source.
+    Coming,
+    /// A registration under it was refused, and an operator of the bridge has to look at it.
+    Here,
+}
+
 /// Why the identity store could not answer.
 ///
 /// Every variant carries its cause, so a `502` from the facade names the layer
@@ -372,6 +381,14 @@ pub trait Store: fmt::Debug + Send + Sync + Rows + Forgets {
         versioned_object_uid: &str,
     ) -> Result<Vec<SourceIdentifier>, StoreError>;
 
+    /// Returns what is open about whose `number` is, by a registration of any source that the
+    /// identity source did not take, `None` when nothing is.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    async fn asked_whose(&self, number: &SourceIdentifier) -> Result<Option<Asked>, StoreError>;
+
     /// Records that the composition `binding` names came in under `number`,
     /// beside any number it came in under before.
     ///
@@ -494,6 +511,8 @@ pub(crate) fn identified_id(key: &str, value: &str) -> Result<FhirResourceId, St
 /// The tables, as one map each.
 #[derive(Debug, Default)]
 struct Tables {
+    /// What is open about whose a patient number is, by its system and its value.
+    asked: BTreeMap<(String, String), Asked>,
     /// Patient identifier to `ehr_id`.
     patients: BTreeMap<String, String>,
     /// `ehr_id` to the person it was first recorded for.
@@ -529,7 +548,23 @@ fn same_number(one: &SourceIdentifier, other: &SourceIdentifier) -> bool {
     one.system() == other.system() && one.value().expose_secret() == other.value().expose_secret()
 }
 
+/// Returns the system and the value of `number`.
+fn stated(number: &SourceIdentifier) -> (String, String) {
+    let value = number.value().expose_secret().to_owned();
+    (number.system().to_owned(), value)
+}
+
 impl MemoryStore {
+    /// Has `asked` be open about whose `number` is, as a registration would.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when a writer panicked before.
+    pub fn ask_whose(&self, number: &SourceIdentifier, asked: Asked) -> Result<(), StoreError> {
+        self.with(|tables| tables.asked.insert(stated(number), asked))
+            .map(drop)
+    }
+
     /// Runs `f` over the tables.
     fn with<T>(&self, f: impl FnOnce(&mut Tables) -> T) -> Result<T, StoreError> {
         let mut guard = self
@@ -570,6 +605,10 @@ impl Store for MemoryStore {
     fn digest(&self, purpose: &str, value: &str) -> Vec<u8> {
         use sha2::Digest as _;
         sha2::Sha256::digest(format!("{purpose}\u{1f}{value}")).to_vec()
+    }
+
+    async fn asked_whose(&self, number: &SourceIdentifier) -> Result<Option<Asked>, StoreError> {
+        self.with(|tables| tables.asked.get(&stated(number)).copied())
     }
 
     async fn numbers_of(

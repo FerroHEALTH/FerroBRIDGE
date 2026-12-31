@@ -313,7 +313,7 @@ again from the device.
 
 **A mistyped number can still put a result in the record of somebody else.** The bridge
 notices it only when the message has a given name and a birth date and both differ from
-the patient index. A device often sends neither. The check belongs at the device: scan the
+the patient index. While [a registration under the number is refused](#while-a-registration-is-refused) it is stricter. A device often sends neither. The check belongs at the device: scan the
 bar code of the wristband or the label.
 
 ## A number of another person
@@ -340,16 +340,68 @@ changes the one and a relative can have both. A name given for want of one
 (FHIR `temp` and `anonymous`) counts as no name.
 
 The bridge asks about each message. With [`[identity_source.cache]`](configuration.md#identity_sourcecache) it remembers that
-the index confirmed a patient, while it keeps the pseudonym of that number: `max_age` at most, and only while the index
+the index confirmed a patient, once two questions had the same answers, while it keeps the pseudonym of that number: `max_age` at most, and only while the index
 announces its changes to the bridge. Only a message with the same number, given name and birth date is then stored without a new question. Anything else is
 asked about each time, a warning included. A patient message that the bridge passes on, a merge, a removal, an announcement of the index and another person under the
-number end it at once. What is left is a change in the index of which the announcement is still under way or was lost. When the index itself gave the
-number to another person, a message of the new one fits what the index says now, while the bridge still keeps the pseudonym of the one before: for at most
-`max_age` it is stored in the record of the one before.
+number end it at once.
+
+The index can give a number to another person itself, and its announcement can be late or lost. The bridge keeps beside each pseudonym whom the index
+named for the number. When the index names somebody else for a message, the bridge asks for the pseudonym again before it stores anything, so a message of the new
+patient goes to their own record. A message **without a given name or without a birth date**, as many devices send, cannot be compared. While the
+bridge keeps a pseudonym of its number, it asks the index for the pseudonym once more before it stores the message.
+
+What is left, when the announcement is late or lost:
+
+- The index gives the number on between its two answers about one message. That message can then be stored in the record of the other patient. The
+  next one is asked about again.
+- A message with the same given name and birth date as one the index confirmed is not asked about again. It is about the patient before, and goes to their record.
+- A FHIR write that names its patient by a number alone, without a `Patient` resource, says nobody's name. It can go to the record of the one before, for at most
+  `max_age`: 5 minutes by default. Send the patient with it. A shorter `max_age` makes the time shorter, and each replica then asks the index for the pseudonym of
+  a number again (ITI-83) that much more often. Without the table `[identity_source.cache]` nothing is kept, and every write and every read by a number costs that question.
+- A read or a search by the number shows the record of the one before, for at most `max_age`.
+- [A patient index without ITI-78](#a-patient-index-without-iti-78) names nobody. A message with a given name and a birth date can then be stored in the record of the one
+  before, for at most `max_age`.
 
 **When the index names two active patients for one number, the bridge stores nothing for either,** unless both can be the
 patient of the message. That can be so around the day on which a number is handed on, and nothing then says whose record the number
 leads to. The message is answered `AE`. Have it sent again when the index names one of them. When it goes on, correct the last day of the first patient in the index.
+
+### While a registration is refused
+
+The patient index can refuse a registration, for example because it cannot tell whose of two patients the number is. The
+index may then name the wrong person for it. So while a registration under a number is refused, or is on its way and not
+taken yet, one difference is enough, whatever the reason and whichever source sent it:
+
+| The message and the patient index | What happens |
+|---|---|
+| The given name, the birth date or the sex is different | `AE` at PID-3. Nothing is stored, and the failures queue lists `number-of-another-person` |
+| Neither a given name nor a birth date can be compared, or the index does not offer ITI-78 | The same |
+| Everything that both state is the same | `AA`, stored |
+
+Here all given names of the one have to be among those of the other. An initial still counts as the name it begins, and a birth
+year alone as the same year. When the registration is on its way, the message first waits for it, `registration_wait` at most, so
+a corrected name with a result right behind it is not held.
+
+This also holds a result of the right patient that has a typing error in it. **Look at the refused registration first:** it
+stands in the failures queue under the same number. Once it is applied or dismissed, send the held messages again; they are
+compared as in the table above. For one patient, say so
+at the entry with `failures/same-patient` and have the message sent again.
+What you say of a message that names nobody holds for that message alone.
+
+A FHIR write is answered `409` then, and `503` while the registration is on its way.
+
+### What a registration brings beside the patient
+
+A registration (ADT A28, A31, A05) can bring allergies (AL1), or whatever else a mapping of yours takes. The bridge hands the
+registration on to the patient index first, and stores the rest only when the given name, the birth date and the sex are those the
+index then has under the number, wherever both state them. So a corrected birth date is stored with its allergies once the index
+took the correction, and nobody has to do anything. An admission or a change (A01, A04, A08) that differs is judged in the same way.
+
+| The patient index | What happens |
+|---|---|
+| Takes the registration within `registration_wait` | `AA`, stored |
+| Has not answered yet | `AR`, and the failures queue lists `patient-being-registered`. The sender sends it again |
+| Refuses it, and something differs | `AE` at PID-3. The failures queue lists `number-of-another-person` with how many entries of each kind the message holds. The registration has its own entry |
 
 What to do with an entry `number-of-another-person`:
 

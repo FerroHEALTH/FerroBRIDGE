@@ -522,7 +522,8 @@ impl Ingest<'_> {
     }
 
     /// Refuses a Bundle an earlier delivery consumed or committed a part of,
-    /// and a message whose number its sender used before for another one.
+    /// a message whose number its sender used before for another one, and one whose patient is not
+    /// surely the one who has the number ([`Self::storing_nothing_for`]).
     pub(super) async fn unseen(
         &self,
         provenance: &Provenance,
@@ -538,12 +539,13 @@ impl Ingest<'_> {
         if seen.contains(&true) {
             return Err(partly_consumed(mapped, &seen));
         }
-        match provenance {
-            // Its number is its own, since a part of it is stored under it.
-            Provenance::Message { key, .. } if key.is_of_the_rest() => Ok(()),
-            Provenance::Message { key, .. } => self.unused_number(key).await,
-            Provenance::EachResource => Ok(()),
+        if let Provenance::Message { key, .. } = provenance
+            && !key.is_of_the_rest()
+        {
+            // The number of a rest is its own, since a part of it is stored under it.
+            self.unused_number(key).await?;
         }
+        self.refuse_the_unsure()
     }
 
     /// Refuses the message `key` names when its sender used the number for a
@@ -745,6 +747,7 @@ impl Ingest<'_> {
         (mapped, preceding, withdrawn): (&[Mapped], &[Option<ObjectVersionId>], &[ObjectVersionId]),
         provenance: &Provenance,
     ) -> Result<(ContributionUid, Returned<Contribution>), Refused> {
+        self.refuse_the_unsure()?;
         let named = match provenance {
             Provenance::Message { key, .. } => Some(key.contribution(self.store)),
             Provenance::EachResource => None,

@@ -87,7 +87,7 @@ services:
       - no-new-privileges:true
 
   ferroehr-postgres:
-    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc20@sha256:c52359137463fc296095ae7fc25e717c556125298ee3d8a11adbadbcf0eaa52a
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc21@sha256:0326291df8a120ca484b30ab55b32ad0bfa5f6bfa186750ec6d918cdae3f6813
     network_mode: service:issuer
     restart: unless-stopped
     command: [postgres, -c, listen_addresses=127.0.0.1, -c, log_error_verbosity=terse]
@@ -107,7 +107,7 @@ services:
 
   ferroehr:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc20@sha256:d87ffa5168fd0ad6b173430677b3120981c3d952f91e066b752c0259fa00ac82
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc21@sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7
     depends_on:
       ferroehr-postgres: { condition: service_healthy }
     environment:
@@ -168,7 +168,7 @@ services:
 
   ferropix:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferropix:0.0.77@sha256:5e8a2d96057a1d7d2be0a60760a4c682bf8da724a18a890064f3a2947b12d934
+    image: ghcr.io/ferrohealth/ferropix:0.0.78@sha256:724912d38d7de413cd8be0c3503f5e27dc3fdf7c78a708aedcaea1bd228b970f
     depends_on:
       issuer-ready: { condition: service_completed_successfully }
       ferropix-key: { condition: service_completed_successfully }

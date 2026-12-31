@@ -6,13 +6,15 @@
 //! It is asked once for each message, before anything of it is stored. No specification
 //! governs this: our own design.
 
+use std::collections::BTreeMap;
+
 use ferrobridge_hl7v2::inbound::Inbound;
 use ferrobridge_hl7v2::map::maps::Maps;
 use ferrobridge_hl7v2::map::single::identified;
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 use ihe_atna::user::OnBehalfOf;
-use secrecy::ExposeSecret as _;
+use secrecy::{ExposeSecret as _, SecretString};
 
 use super::answer::Settled;
 use super::answer::tally::Tally;
@@ -20,18 +22,26 @@ use super::death::{self, Said};
 use super::exchange::Run;
 use super::kept::sender_of;
 use super::visit::read;
+use super::wait::{self, Arrival, Standing};
 use super::{Face, Routed};
 use super::{failed, intake, repeat};
 use crate::facade::Settings;
-use crate::facade::ingest::whose::{Ahead, another_person, asked_ahead, compared};
+use crate::facade::ingest::Refused;
+use crate::facade::ingest::whose::{
+    Ahead, another_person, asked_ahead, asked_whose, compared, compared_while_open, in_doubt,
+};
 use crate::failures::same_patient::Decision;
 use crate::identity::message::MessageKey;
+use crate::identity::store::Asked;
 use crate::identity::subject::PATIENT;
-use crate::identity_source::holder::Compared;
+use crate::identity_source::holder::{Compared, Found};
 use crate::sources::document::Mllp;
 
 /// What a sender and the failures queue read of another person, at PID-3.
 pub(super) const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this message again";
+
+/// What a sender and the failures queue read of a message whose number is in doubt, at PID-3.
+pub(super) const IN_DOUBT: &str = "nobody can say whether this message is about the patient whom the patient index has under this patient number: the given name, the birth date or the sex differs, or there is neither a name nor a birth date to compare, and a registration under the number is not in the index, or this message was stored before and brings more now. Nothing more of it is stored; a registration in it goes on to the patient index by itself. Look in the failures queue for a registration under this number first. Two persons: give the second one a number of their own, and send this message again under it; never say that they are one. One patient: say so at this entry. Then send this message again";
 
 /// What a sender reads when the given name alone differs, at PID-5.
 const OTHER_NAME: &str = "the patient index has another given name under this patient number, and the same birth date: the message is stored for that patient. Check that it is the same person";
@@ -43,7 +53,8 @@ const OTHER_BIRTH: &str = "the patient index has another birth date under this p
 const PEOPLE: &str = "two-people-one-number";
 
 /// Whether `message` does nothing but register a patient or join two. The intake compares a
-/// registration before the index is fed, and whom a hospital joins it decides itself.
+/// registration before the index is fed, and whom a hospital joins it decides itself. What else
+/// such a message brings is compared by [`Face::brings_to_the_holder`].
 fn is_registration(message: &Message) -> bool {
     match intake::trigger(message) {
         Some(intake::Trigger::Merge) => true,
@@ -52,6 +63,28 @@ fn is_registration(message: &Message) -> bool {
         }
         Some(intake::Trigger::Death) | None => false,
     }
+}
+
+/// Returns how many resources of each kind `bundle` brings to a record beside the patient, `None`
+/// when it brings none. One that claims no profile, as the visit of a message that does nothing to
+/// one, is stored nowhere.
+fn holds(bundle: &Value) -> Option<String> {
+    let mut counted = BTreeMap::new();
+    let entries = bundle.get("entry").and_then(Value::as_array);
+    let resources = entries.unwrap_or_default().iter();
+    for resource in resources.filter_map(|entry| entry.get("resource")) {
+        let profiles = resource.get("meta").and_then(|meta| meta.get("profile"));
+        let kind = resource.get("resourceType").and_then(Value::as_str);
+        if let (Some(_), Some(kind)) = (profiles, kind.filter(|kind| *kind != PATIENT)) {
+            let count: &mut usize = counted.entry(kind).or_default();
+            *count = count.saturating_add(1);
+        }
+    }
+    let told: Vec<String> = counted
+        .iter()
+        .map(|(kind, count)| format!("{count} {kind}"))
+        .collect();
+    (!told.is_empty()).then(|| told.join(", "))
 }
 
 /// A delivery of a message, by which an earlier one is found.
@@ -110,16 +143,61 @@ impl Face {
             .await
     }
 
+    /// Compares `patient` with the one who has their number, as strictly as `asked` needs, what is
+    /// open about whose it is. What was said `ahead` counts only while nothing is.
+    async fn compared_as(
+        &self,
+        (settings, patient): (&Settings, &Value),
+        asked: Option<Asked>,
+        ahead: Option<Ahead>,
+    ) -> Result<Found, Refused> {
+        if asked.is_some() {
+            compared_while_open(settings, patient, &OnBehalfOf::System).await
+        } else {
+            compared(settings, (patient, ahead), &OnBehalfOf::System).await
+        }
+    }
+
+    /// Returns what is open about whose the number of `patient` is once the registration that is
+    /// on its way arrived, for which this waits as `Face::since_registered` does. A correction with
+    /// a result right behind it is not held then.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a store that does not answer.
+    async fn asked_after_it_came(
+        &self,
+        (settings, patient): (&Settings, &Value),
+    ) -> Result<Option<Asked>, Settled> {
+        let store = self.facade.store();
+        let look = || async {
+            let asked = asked_whose((settings, store), patient).await?;
+            Ok::<_, Refused>(match asked {
+                None => Standing::Applied,
+                Some(Asked::Coming) => Standing::Coming,
+                Some(Asked::Here) => Standing::Parked(String::new()),
+            })
+        };
+        let arrival = wait::arrival(self.registration_wait, look).await;
+        Ok(match arrival.map_err(Settled::Refused)? {
+            Arrival::Nobody | Arrival::Arrived => None,
+            Arrival::Late => Some(Asked::Coming),
+            Arrival::Parked(_) => Some(Asked::Here),
+        })
+    }
+
     /// Refuses the `message` that was `sent`, whose maps wrote `bundle`, when its patient is
     /// another person than the one who has the number, but when an operator said that they are
     /// the same: that is returned, and holds for the patient event of the message too. What else
     /// differs is told in `tally`. A message that is stored already is answered as the first time,
-    /// whoever has the number now.
+    /// whoever has the number now, and stores nothing more ([`Face::doubt_the_rest`]).
+    ///
+    /// While a registration under the number is refused or on its way, one difference is enough.
     ///
     /// # Errors
     ///
-    /// Returns [`Settled::Refused`] for another person, and for an identity source that does
-    /// not answer.
+    /// Returns [`Settled::Refused`] for another person, for one whose number is in doubt, and for
+    /// an identity source or a store that does not answer.
     pub(super) async fn is_the_holder(
         &self,
         (message, mut sent): (&Message, Option<Sent<'_>>),
@@ -129,18 +207,48 @@ impl Face {
         if is_registration(message) {
             return Ok(false);
         }
-        let Some(patient) = intake::patients(bundle).into_iter().next() else {
+        // One without a patient names no record, and the ingest refuses it.
+        let patients = intake::patients(bundle);
+        let Some(patient) = patients.first().copied() else {
             return Ok(false);
         };
         let ahead = sent.as_mut().and_then(|sent| sent.ahead.take());
-        let compared = compared(settings, (patient, ahead), &OnBehalfOf::System).await;
+        let store = self.facade.store();
+        let asked = asked_whose((settings, store), patient).await;
+        let mut asked = asked.map_err(Settled::Refused)?;
+        // Its own registration goes to the identity source first, or a correction could never end
+        // the doubt. A death is not handed on at a difference.
+        if sent.is_some()
+            && self.inbox.is_some()
+            && intake::trigger(message) == Some(intake::Trigger::Upsert)
+            && death::said(message) != Said::Died
+        {
+            tally.asked_before = asked.take();
+        }
+        let of = (settings, patient);
+        let mut compared = self.compared_as(of, asked, ahead).await;
+        // Every other PID can name somebody else under the same number.
+        for other in patients.iter().skip(1) {
+            if !matches!(&compared, Ok(found) if found.compared == Compared::Same) {
+                break;
+            }
+            compared = self.compared_as((settings, other), asked, None).await;
+        }
         if matches!(&compared, Ok(found) if found.compared == Compared::Same) {
             return Ok(false);
         }
         if let Some(sent) = &sent
             && self.is_stored(message, bundle, sent).await?
         {
+            self.doubt_the_rest((settings, &patients), (message, sent.routed), tally)
+                .await;
             return Ok(false);
+        }
+        if asked == Some(Asked::Coming)
+            && matches!(&compared, Ok(found) if found.compared == Compared::InDoubt)
+        {
+            let asked = self.asked_after_it_came(of).await?;
+            compared = self.compared_as(of, asked, None).await;
         }
         let found = compared.map_err(Settled::Refused)?;
         let people = found.people.as_ref().filter(|_| sent.is_some());
@@ -149,26 +257,163 @@ impl Face {
             failed::numbered(sender_of(sent.routed), control)
         });
         tally.people = people.map(|people| {
-            repeat::written(&self.facade.store().digest(PEOPLE, people.expose_secret()))
+            let own = own.as_deref().filter(|_| found.is_blind);
+            repeat::written(&self.digest_of(people, own))
         });
         let (field, text) = match found.compared {
             Compared::Same => return Ok(false),
             Compared::OtherName => (5, OTHER_NAME),
             Compared::OtherBirth => (7, OTHER_BIRTH),
-            Compared::Another => {
+            Compared::Another | Compared::InDoubt => {
                 tally.said = self
                     .said_the_same(tally.people.as_deref(), own.as_deref())
                     .await;
                 if tally.said.is_some() {
                     return Ok(true);
                 }
-                return Err(Settled::Refused(another_person()));
+                return Err(Settled::Refused(if found.compared == Compared::InDoubt {
+                    in_doubt()
+                } else {
+                    another_person()
+                }));
             }
         };
         tally
             .notices
             .push((Location::segment("PID", 1).with_field(field), text));
         Ok(false)
+    }
+
+    /// Compares each of `patients` of the `message`, which came from the source of `routed` and was
+    /// stored before, for what it may still store: the number can be somebody else's by now. One
+    /// difference, or an identity source that does not say, and `tally` holds what the message is
+    /// refused with then. A repeat that stores nothing more is not refused.
+    async fn doubt_the_rest(
+        &self,
+        (settings, patients): (&Settings, &[&Value]),
+        (message, routed): (&Message, &Routed),
+        tally: &mut Tally,
+    ) {
+        for patient in patients {
+            let found = match compared_while_open(settings, patient, &OnBehalfOf::System).await {
+                Ok(found) if found.compared == Compared::Same => continue,
+                Ok(found) => found,
+                Err(refused) => {
+                    tally.unsure = Some(refused);
+                    return;
+                }
+            };
+            let control = message.control_id().unwrap_or_default();
+            let own = failed::numbered(sender_of(routed), control);
+            let alone = found.is_blind.then_some(own.as_str());
+            let people = found.people.as_ref();
+            let people = people.map(|people| repeat::written(&self.digest_of(people, alone)));
+            let said = self.said_the_same(people.as_deref(), Some(&own)).await;
+            tally.people = people;
+            if !said.is_some_and(|said| said.is_of_this) {
+                tally.unsure = Some(in_doubt());
+                return;
+            }
+        }
+    }
+
+    /// Returns the digest of two `people` under one number. Where nothing tells the patient of the
+    /// next message from this one, `own`, what this one is known by, is in it, so that the answer
+    /// of an operator holds for this one alone.
+    fn digest_of(&self, people: &SecretString, own: Option<&str>) -> Vec<u8> {
+        let (store, people) = (self.facade.store(), people.expose_secret());
+        match own {
+            Some(own) => store.digest(PEOPLE, &format!("{people}\u{1e}{own}")),
+            None => store.digest(PEOPLE, people),
+        }
+    }
+
+    /// Refuses what the `message`, whose maps wrote `bundle` and which `key` names, brings beside
+    /// the registration that its source of `routed` just handed on, unless it is about the one who
+    /// has the number: it is stored under that number, whatever the identity source makes of the
+    /// registration.
+    ///
+    /// One difference is enough. A corrected name or birth date is one until the identity source
+    /// took it, so the registration is waited for, `registration_wait` at most. A message that was
+    /// compared before ([`Face::is_the_holder`]) is compared again only when something differed or
+    /// another registration under the number was open.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Settled::Registering`] while the registration is still on its way, so that the
+    /// sender sends the message again, [`Settled::Refused`] for a patient who is not surely the one
+    /// who has the number, and the refusals of an identity source or a store that does not answer.
+    pub(super) async fn brings_to_the_holder(
+        &self,
+        (message, bundle, key): (&Message, &Value, &MessageKey),
+        (routed, run): (&Routed, Run),
+        tally: &mut Tally,
+    ) -> Result<(), Settled> {
+        let differed = |tally: &Tally| {
+            let mut told = tally.notices.iter().map(|(_, text)| *text);
+            told.any(|text| [OTHER_NAME, OTHER_BIRTH].contains(&text))
+        };
+        let holds = holds(bundle);
+        let is_new = is_registration(message) && holds.is_some();
+        let is_open = tally.asked_before.is_some() || differed(tally);
+        if run == Run::Trial || intake::trigger(message).is_none() || !(is_new || is_open) {
+            return Ok(());
+        }
+        let Some(patient) = intake::patients(bundle).into_iter().next() else {
+            return Ok(());
+        };
+        let settings = self.settings_of(routed.mllp());
+        let delivered = self.delivered(bundle, key).await?;
+        if delivered.is_bound || delivered.is_unfinished {
+            self.doubt_the_rest((&settings, &[patient]), (message, routed), tally)
+                .await;
+            return Ok(());
+        }
+        let of = (&settings, patient);
+        let store = self.facade.store();
+        let asked = asked_whose((&settings, store), patient).await;
+        let mut asked = asked.map_err(Settled::Refused)?;
+        if !is_new && asked.is_none() {
+            return Ok(());
+        }
+        let on_behalf = OnBehalfOf::System;
+        let found = compared_while_open(&settings, patient, &on_behalf).await;
+        let mut found = found.map_err(Settled::Refused)?;
+        if found.compared == Compared::Same {
+            return Ok(());
+        }
+        if asked == Some(Asked::Coming) {
+            asked = self.asked_after_it_came(of).await?;
+            if !is_new && asked.is_none() {
+                return Ok(());
+            }
+            let again = compared_while_open(&settings, patient, &on_behalf).await;
+            found = again.map_err(Settled::Refused)?;
+        }
+        // Nothing says that they are two persons when nothing is open and nothing can be compared.
+        if found.compared == Compared::Same || found.is_blind && asked.is_none() {
+            return Ok(());
+        }
+        if asked == Some(Asked::Coming) {
+            return Err(Settled::Registering);
+        }
+        let control = message.control_id().unwrap_or_default();
+        let own = failed::numbered(sender_of(routed), control);
+        let people = found.people.as_ref().map(|people| {
+            let alone = found.is_blind.then_some(own.as_str());
+            repeat::written(&self.digest_of(people, alone))
+        });
+        tally.people = people;
+        tally.holds = holds;
+        tally.said = self
+            .said_the_same(tally.people.as_deref(), Some(&own))
+            .await;
+        if tally.said.is_some() {
+            return Ok(());
+        }
+        let is_stored = |text: &str| [OTHER_NAME, OTHER_BIRTH].contains(&text);
+        tally.notices.retain(|(_, text)| !is_stored(text));
+        Err(Settled::Refused(in_doubt()))
     }
 
     /// Whether an earlier delivery of the `message` that was `sent`, whose maps wrote `bundle`,

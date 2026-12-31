@@ -12,7 +12,7 @@
 //! [`ferropix`] starts the patient identity source on the host network;
 //! [`fixtures`] holds the synthetic documents the suites commit and map;
 //! [`laws`] compares the two ends of a round trip; [`net`] reserves a port
-//! no server answers on; [`oidc`] is the test OpenID Provider the operator
+//! no server answers on, or one that is a single server's; [`oidc`] is the test OpenID Provider the operator
 //! console signs in at; [`post_quantum`] holds the peers of the
 //! post-quantum key exchange cases;
 //! [`served`] holds the routes the console may ask the bridge for;

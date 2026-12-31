@@ -494,6 +494,11 @@ impl Face {
                 let patient = (&ready.settings, &ready.bundle);
                 self.is_the_holder((of_ready.0, None), patient, tally)
                     .await?;
+                if let Provenance::Message { key, .. } = &ready.provenance {
+                    let brought = (of_ready.0, &ready.bundle, key);
+                    self.brings_to_the_holder(brought, (routed, Run::Delivery), tally)
+                        .await?;
+                }
                 tried = attempt().await;
             }
             Ok(false) => {}

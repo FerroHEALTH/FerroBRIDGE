@@ -146,11 +146,9 @@ async fn a_bridge_with_no_cdm_answers_not_found() -> Result<(), Box<dyn Error>> 
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn a_cdm_database_that_does_not_answer_is_a_problem() -> Result<(), Box<dyn Error>> {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port();
+    let closed = ferrobridge_testkit::net::closed_port()?;
     let store = Store::new(&cdm(&format!(
-        "postgres://ferrobridge@127.0.0.1:{closed}/ferrobridge?sslmode=disable"
+        "postgres://ferrobridge@{closed}/ferrobridge?sslmode=disable"
     ))?)?;
     let case = Case::keeping(Arc::new(store)).await?;
     let response = case.get("/operator/etl/runs", Some(OPERATOR)).await?;
