@@ -71,6 +71,6 @@ async fn what_an_earlier_release_stored_is_looked_at_and_never_moved() -> Result
         "the entry of the earlier release has the new words"
     );
     let entry = case.queue.one(id).await?.ok_or("the entry")?;
-    assert!(entry.reason.contains("look whose this is"), "{entry:?}");
+    assert!(entry.summary.reason.contains("look whose this is"), "{entry:?}");
     Ok(())
 }

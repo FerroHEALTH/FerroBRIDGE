@@ -473,7 +473,7 @@ impl Misfiled {
                             mixed = checked.mixed,
                             passed_on = checked.passed_on,
                             "compositions stand in the record of another person since a merge was undone, or came in under a number that is another patient's now; a person decides about them in the failures queue"
-                        )
+                        );
                     }
                     Ok(_nothing) => {}
                     Err(error) => tracing::warn!(
