@@ -575,7 +575,10 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns the refusal of a store that does not answer.
-    async fn numbers_under(&self, container: &str) -> Result<Vec<SourceIdentifier>, Refused> {
+    pub(super) async fn numbers_under(
+        &self,
+        container: &str,
+    ) -> Result<Vec<SourceIdentifier>, Refused> {
         let numbers = self.store.numbers_of(container).await;
         numbers.map_err(|error| store_refusal(&error))
     }

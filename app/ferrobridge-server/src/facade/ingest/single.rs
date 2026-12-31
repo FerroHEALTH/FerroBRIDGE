@@ -6,7 +6,6 @@
 
 use fhirconnect::engine::subject::SubjectIdentifier;
 use http::StatusCode;
-
 use openehr_its::rest::generated::ehr::client::CompositionCreateOutcome;
 use openehr_its::rest::generated::ehr::client::CompositionUpdateOutcome;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -559,7 +558,7 @@ impl Ingest<'_> {
         // NOTE: no specification governs this: our own design; an update asks the identity source
         // nothing, so it names the number its subject carries, and none for a `Patient` address.
         let number = match inbound.subject(&self.settings.subject) {
-            Ok(Subject::Identified(number)) => Some(number),
+            Ok(Subject::Identified(number)) => Some(CameUnder::from(number)),
             Ok(Subject::Patient(_)) | Err(_) => None,
         };
         self.record_entry(
