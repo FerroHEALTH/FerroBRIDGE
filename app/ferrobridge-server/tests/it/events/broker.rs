@@ -65,12 +65,8 @@ fn settings_over(url: &str, tls: rustls::ClientConfig) -> Settings {
 
 #[tokio::test]
 async fn an_unreachable_broker_refuses_the_publish() -> Result<(), Box<dyn Error>> {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port();
-    let broker = AmqpBroker::new(settings(&format!(
-        "amqp://guest:guest@127.0.0.1:{port}/%2f"
-    )));
+    let port = ferrobridge_testkit::net::closed_port()?;
+    let broker = AmqpBroker::new(settings(&format!("amqp://guest:guest@{port}/%2f")));
     let refused = broker.publish("COMPOSITION.249.-", b"{}").await;
     assert!(
         matches!(

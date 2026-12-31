@@ -241,11 +241,8 @@ async fn cdm_router(url: &str) -> Result<Arc<AppState>, Box<dyn Error>> {
 #[tokio::test]
 async fn an_unreachable_cdm_database_makes_readiness_five_hundred_and_three()
 -> Result<(), Box<dyn Error>> {
-    // A port taken and released at once has no listener behind it.
-    let port = std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port();
-    let url = format!("postgres://bridge@127.0.0.1:{port}/cdm?sslmode=disable");
+    let port = ferrobridge_testkit::net::closed_port()?;
+    let url = format!("postgres://bridge@{port}/cdm?sslmode=disable");
 
     let (status, document) = readiness(cdm_router(&url).await?).await?;
     assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status);
