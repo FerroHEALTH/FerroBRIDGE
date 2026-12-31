@@ -488,7 +488,8 @@ impl Ingest<'_> {
 
     /// Refuses a write of `resources` when a patient it names is another person than the one who
     /// has their number at the identity source. While a registration under a number is open, a
-    /// resource that names its patient by that number alone says nothing to compare.
+    /// resource that names its patient by that number alone says nothing to compare. While none is
+    /// open, a pseudonym that is kept of such a number is asked for again before it is used.
     ///
     /// # Errors
     ///
@@ -521,21 +522,25 @@ impl Ingest<'_> {
             }
         }
         let link = &self.settings.subject;
+        let mut settled: Vec<SourceIdentifier> = patients
+            .iter()
+            .filter_map(|patient| match link.patient(patient) {
+                Ok(Subject::Identified(own)) => Some(own),
+                Ok(Subject::Patient(_)) | Err(_) => None,
+            })
+            .collect();
         for number in resources.iter().filter_map(|one| number_alone(link, one)) {
-            let is_carried = patients.iter().any(|patient| {
-                let own = link.patient(patient);
-                matches!(own, Ok(Subject::Identified(own)) if is_one_number(&own, &number))
-            });
-            if is_carried {
+            if settled.iter().any(|one| is_one_number(one, &number)) {
                 continue;
             }
             let asked = self.store.asked_whose(&number).await;
             match asked.map_err(|error| store_refusal(&error))? {
-                None => {}
+                None => link.identity().ask_again(&number, &self.on_behalf).await,
                 Some(Asked::Coming) => return Err(before_its_registration()),
                 Some(Asked::Here) => return Err(in_doubt()),
                 Some(Asked::Nobody | Asked::InTheIndex) => return Err(decided_there()),
             }
+            settled.push(number);
         }
         Ok(())
     }
