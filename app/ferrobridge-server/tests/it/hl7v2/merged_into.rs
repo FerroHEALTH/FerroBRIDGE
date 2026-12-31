@@ -319,6 +319,48 @@ async fn a_waiting_merge_that_names_its_patient_asks_about_a_twin() -> Result<()
     Ok(())
 }
 
+/// A twin was registered under the number a merge goes into, so a person is asked. The index has
+/// both under that number when they retry it, and nothing says whose the pseudonym is: nobody is
+/// merged until the number is of one patient again.
+#[tokio::test]
+async fn a_confirmed_merge_goes_into_no_number_of_two_active_patients() -> Result<(), Box<dyn Error>>
+{
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    backlog.send("A28", "new", None).await?;
+    backlog.work().await?;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 4).await;
+    let old = backlog.held("old").await?;
+    backlog.send("A40", "new", Some("old")).await?;
+    backlog.person = TWIN.0;
+    backlog.send("A31", "new", None).await?;
+    assert!(backlog.workers.step().await?, "the twin is registered");
+    mount_holder(&backlog.upstreams.cdr, TWIN.1, 3).await;
+    let again = Returned::Retry(Duration::ZERO);
+    backlog.let_go(&old, again).await?;
+    backlog.work().await?;
+    let changed = waits("old", "merge-number-changed-since");
+    assert_eq!(vec![changed], backlog.parked().await?, "a person is asked");
+
+    let both = [(HOLDER, true), (TWIN.1, true)];
+    mount_holders(&backlog.upstreams.cdr, &both, 2).await;
+    backlog.settle("old", Decision::Retry).await?;
+    backlog.work().await?;
+    let mut sent = vec!["new", "new", "old"];
+    assert_eq!(sent, backlog.index.sent(), "nobody is merged");
+    let another = waits("old", "merge-into-another-person");
+    assert_eq!(vec![another], backlog.parked().await?, "asked again");
+
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+    backlog.settle("old", Decision::Retry).await?;
+    backlog.work().await?;
+    sent.push("old>new");
+    assert_eq!(sent, backlog.index.sent(), "one has the number");
+    assert_eq!(0, backlog.open_entries().await?, "the entry is closed");
+    Ok(())
+}
+
 /// A refused registration, and a merge behind it that names nobody. Somebody else is registered under
 /// the number the merge goes into, and then the registration is retried: that says nothing of the
 /// merge, so a person is asked about it.
