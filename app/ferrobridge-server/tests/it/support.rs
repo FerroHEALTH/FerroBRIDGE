@@ -324,14 +324,13 @@ pub(crate) async fn mount_holders(
     holders: &[((&str, &str), bool)],
     priority: u8,
 ) {
-    let entries: Vec<serde_json::Value> = holders
+    let patients: Vec<serde_json::Value> = holders
         .iter()
         .enumerate()
         .map(|(place, ((given, birth), active))| {
-            let id = format!("holder-{place}");
             let mut patient = serde_json::json!({
                 "resourceType": "Patient",
-                "id": id,
+                "id": format!("holder-{place}"),
                 "active": active,
                 "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}]
             });
@@ -341,6 +340,39 @@ pub(crate) async fn mount_holders(
             if !birth.is_empty() {
                 patient["birthDate"] = serde_json::json!(birth);
             }
+            patient
+        })
+        .collect();
+    mount_matches(server, &patients, priority).await;
+}
+
+/// Mounts on `server` at `priority` that the identity source names one patient for every number,
+/// the resource `id`, and states nothing else of them (ITI-78).
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) async fn mount_unnamed(server: &MockServer, id: &str, priority: u8) {
+    let patient = serde_json::json!({
+        "resourceType": "Patient",
+        "id": id,
+        "active": true,
+        "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}]
+    });
+    mount_matches(server, &[patient], priority).await;
+}
+
+/// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
+/// `patients`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn mount_matches(server: &MockServer, patients: &[serde_json::Value], priority: u8) {
+    let entries: Vec<serde_json::Value> = patients
+        .iter()
+        .map(|patient| {
+            let id = patient["id"].as_str().unwrap_or_default();
             serde_json::json!({
                 "fullUrl": format!("https://pix.example.org/fhir/Patient/{id}"),
                 "resource": patient,

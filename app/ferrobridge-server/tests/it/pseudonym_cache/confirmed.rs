@@ -29,7 +29,7 @@ use wiremock::MockServer;
 use super::e2e::{BRIDGE, PSEUDONYMS, SECRET, STATUS_EVERY, SUBJECTS, bridge_config, until};
 use super::order::{Replica, replicas};
 use crate::support::{
-    PDQ_PATH, PIX_PATH, PSEUDONYM, mount_holder, mount_nobody_once, mount_pseudonym,
+    PDQ_PATH, PIX_PATH, PSEUDONYM, mount_holder, mount_nobody_once, mount_pseudonym, mount_unnamed,
     pseudonym_answer,
 };
 
@@ -69,6 +69,11 @@ impl Bed {
     /// and announce nothing.
     async fn hands_on(&self) {
         mount_holder(&self.index, OTHER, 1).await;
+        self.answers_next().await;
+    }
+
+    /// Has the index answer every number with [`NEXT`] from now on.
+    async fn answers_next(&self) {
         wiremock::Mock::given(wiremock::matchers::method("POST"))
             .and(wiremock::matchers::path(PIX_PATH))
             .respond_with(pseudonym_answer(PSEUDONYMS, NEXT))
@@ -88,7 +93,7 @@ impl Bed {
 pub(crate) async fn started() -> Result<Bed, Box<dyn Error>> {
     let index = MockServer::start().await;
     mount_pseudonym(&index, PSEUDONYMS).await;
-    mount_holder(&index, HOLDER, 2).await;
+    mount_holder(&index, HOLDER, 3).await;
     let provider = Provider::start().await?;
     provider.publish_metadata().await;
     let base = format!("{}/pix", index.uri());
@@ -156,16 +161,19 @@ impl Replica {
     }
 
     /// Takes a message of the patient `named` about the number `value`, as the lanes ask for one,
-    /// and returns the pseudonym whose record it goes into.
+    /// and returns the pseudonym whose record it goes into. A patient who is remembered is not
+    /// compared again.
     async fn takes(&self, value: &str, named: (&str, &str)) -> Result<String, Box<dyn Error>> {
         let (number, stated) = (number(value)?, stated(named)?);
         let system = &OnBehalfOf::System;
-        let (held, ()) = tokio::join!(
-            self.identity.held(&number, system),
-            self.identity.look_ahead(&number, system),
-        );
-        let found = self.identity.judged((&number, &stated), held?).await;
-        assert_eq!(Compared::Same, found.compared, "{value}: the holder");
+        if !self.identity.is_confirmed(&number, &stated) {
+            let (held, ()) = tokio::join!(
+                self.identity.held(&number, system),
+                self.identity.look_ahead(&number, system),
+            );
+            let found = self.identity.judged((&number, &stated), held?).await;
+            assert_eq!(Compared::Same, found.compared, "{value}: the holder");
+        }
         let person = self.identity.pseudonym(&number, system).await?;
         Ok(person.current().id().to_owned())
     }
@@ -280,6 +288,16 @@ async fn whatever_passes_about_a_number_forgets_who_has_it() -> Result<(), Box<d
     let settled = after(&bed.replicas, [2, 1]);
     one.identity.forget_answers().await?;
     forgotten(&bed.replicas, &settled, "n-4").await?;
+
+    // A merge that this index refuses, which it can have applied as well.
+    one.learns("n-5").await?;
+    two.learns("n-5").await?;
+    let settled = after(&bed.replicas, [2, 1]);
+    let (subsumed, survivor) = (number("n-5")?, number("n-6")?);
+    let of = patient(HOLDER)?;
+    let merged = one.identity.merge((&subsumed, &survivor), &of).await;
+    assert!(merged.is_err(), "the stub takes no merge");
+    forgotten(&bed.replicas, &settled, "n-5").await?;
     Ok(())
 }
 
@@ -339,15 +357,80 @@ async fn a_patient_who_is_confirmed_is_asked_about_no_more() -> Result<(), Box<d
         return Err("two replicas".into());
     };
     one.takes("n-1", HOLDER).await?;
-    assert!(one.remembers("n-1", HOLDER)?, "after the first message");
+    assert!(!one.remembers("n-1", HOLDER)?, "after the first message");
+    one.takes("n-1", HOLDER).await?;
+    assert!(one.remembers("n-1", HOLDER)?, "after the second message");
+    one.takes("n-1", HOLDER).await?;
     let asked = (bed.asked(PDQ_PATH).await, bed.asked(PIX_PATH).await);
-    assert_eq!((1, 1), asked, "each question once");
+    assert_eq!((2, 2), asked, "each question twice");
     let corrected = (HOLDER.0, "1980-01-02");
     let found = one.compares("n-1", corrected).await?;
     assert_eq!(Compared::OtherBirth, found, "a message that differs in one");
     one.identity
         .pseudonym(&number("n-1")?, &OnBehalfOf::System)
         .await?;
-    assert_eq!(1, bed.asked(PIX_PATH).await, "the index names the same one");
+    assert_eq!(2, bed.asked(PIX_PATH).await, "the index names the same one");
+    Ok(())
+}
+
+#[tokio::test]
+async fn two_persons_of_whom_the_index_states_nothing_are_told_apart() -> Result<(), Box<dyn Error>>
+{
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let bed = started().await?;
+    let [one, _] = bed.replicas.as_slice() else {
+        return Err("two replicas".into());
+    };
+    mount_unnamed(&bed.index, "first", 2).await;
+    for _ in 0..2 {
+        assert_eq!(PSEUDONYM, one.takes("n-1", HOLDER).await?);
+    }
+    mount_unnamed(&bed.index, "second", 1).await;
+    bed.answers_next().await;
+    assert_eq!(NEXT, one.takes("n-1", OTHER).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_number_handed_on_after_the_pseudonym_was_told_misleads_one_message()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let bed = started().await?;
+    let [one, _] = bed.replicas.as_slice() else {
+        return Err("two replicas".into());
+    };
+    // The index names the next holder already, and answered with the pseudonym before that.
+    mount_holder(&bed.index, OTHER, 1).await;
+    assert_eq!(PSEUDONYM, one.takes("n-1", OTHER).await?, "the first");
+    bed.answers_next().await;
+    assert_eq!(NEXT, one.takes("n-1", OTHER).await?, "the second");
+    assert_eq!(NEXT, one.takes("n-1", OTHER).await?, "the third");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_number_handed_on_after_its_holder_was_told_misleads_one_message()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let bed = started().await?;
+    let [one, _] = bed.replicas.as_slice() else {
+        return Err("two replicas".into());
+    };
+    // The index named the one before, and answers with the pseudonym of the next holder.
+    bed.answers_next().await;
+    assert_eq!(NEXT, one.takes("n-1", HOLDER).await?, "a late message");
+    assert!(
+        !one.remembers("n-1", HOLDER)?,
+        "so the next one is compared"
+    );
+    mount_holder(&bed.index, OTHER, 1).await;
+    assert_eq!(Compared::Another, one.compares("n-1", HOLDER).await?);
+    assert_eq!(NEXT, one.takes("n-1", OTHER).await?, "who has it now");
     Ok(())
 }

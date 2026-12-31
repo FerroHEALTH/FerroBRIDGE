@@ -1,6 +1,9 @@
-- A message of the patient who has a number now no longer goes to the record of the one before when the patient index
-  itself gave the number on and its announcement (ITI-93) is late or lost. The bridge keeps beside each pseudonym whom
-  the index named for the number, and asks for the pseudonym again (ITI-83) when the index names somebody else. The
-  first message about a number whose pseudonym was kept without that costs one more question. A message without a given
-  name or without a birth date is still compared with nobody, and can go to the record of the one before for at most
-  `max_age` of `[identity_source.cache]`, 5 minutes by default (#3835).
+- With `[identity_source.cache]`, a message of the patient who has a number now no longer goes to the record of the one
+  before when the patient index itself gave the number on and its announcement (ITI-93) is late or lost. The bridge keeps
+  beside each pseudonym whom the index named for the number, and asks for the pseudonym again (ITI-83) when the index
+  names somebody else. For a message without a given name or a birth date, and for a FHIR write that names its patient
+  by a number alone, it asks for a kept pseudonym once more before it stores anything. A patient counts as confirmed
+  after two messages with the same answers, so the second message about a number is asked about as well. A merge that the
+  index did not confirm empties the cache too, since the index can have applied it. One message can still go to the
+  record of the other patient when the number is given on between the two answers about it, and a read by the number can
+  show the record of the one before for at most `max_age`, 5 minutes by default (#3835).

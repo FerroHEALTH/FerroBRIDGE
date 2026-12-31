@@ -177,11 +177,31 @@ async fn the_index_says_at_the_start_whether_it_tells_who_has_a_number()
     Ok(())
 }
 
-#[tokio::test]
-async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before()
--> Result<(), Box<dyn Error>> {
+/// The EHR of the one who gets the number.
+const NEXT_EHR: &str = "0c1d2e3f-0000-4000-8000-00000000000e";
+
+/// Returns a transaction that writes a condition of the patient `named`, contained in it, or under
+/// their number alone.
+fn transaction(named: Option<(&str, &str)>) -> Result<Request<Body>, Box<dyn Error>> {
+    let mut holding = condition();
+    if let Some((given, birth)) = named {
+        let mut patient = patient();
+        patient["name"][0]["given"] = json!([given]);
+        patient["birthDate"] = json!(birth);
+        patient["identifier"] = json!([holding["subject"]["identifier"]]);
+        holding["contained"] = json!([patient]);
+    }
+    let body = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+        {"resource": holding, "request": {"method": "POST", "url": "Condition"}}
+    ]});
+    let to = Request::post("/fhir").header(header::CONTENT_TYPE, "application/fhir+json");
+    Ok(to.body(Body::from(body.to_string()))?)
+}
+
+/// Writes for the one before, has the index give the number to [`NAMED`] while its announcement
+/// is lost, and asserts that the write `next` goes to [`NEXT_EHR`].
+async fn goes_to_the_next(next: Request<Body>) -> Result<(), Box<dyn Error>> {
     const NEXT: &str = "synthetic-pseudonym-2";
-    const NEXT_EHR: &str = "0c1d2e3f-0000-4000-8000-00000000000e";
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -190,23 +210,11 @@ async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before(
     mount_ehr(&harness.cdr).await;
     mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
     mount_holder(&harness.cdr, OTHER, 2).await;
-    let write = |(given, birth): (&str, &str)| -> Result<Request<Body>, Box<dyn Error>> {
-        let mut patient = patient();
-        patient["name"][0]["given"] = json!([given]);
-        patient["birthDate"] = json!(birth);
-        let mut holding = condition();
-        patient["identifier"] = json!([holding["subject"]["identifier"]]);
-        holding["contained"] = json!([patient]);
-        let body = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
-            {"resource": holding, "request": {"method": "POST", "url": "Condition"}}
-        ]});
-        let to = Request::post("/fhir").header(header::CONTENT_TYPE, "application/fhir+json");
-        Ok(to.body(Body::from(body.to_string()))?)
-    };
     let first = format!("/ehr/{EHR_ID}/contribution");
-    let (status, answer) = call(harness.app(), write(OTHER)?).await?;
+    let (status, answer) = call(harness.app(), transaction(Some(OTHER))?).await?;
     assert!(status.is_success(), "the one before: {status} {answer}");
-    assert_eq!(1, harness.received("POST", &first).await);
+    let stored = harness.received("POST", &first).await;
+    assert_eq!(1, stored, "the record of the one before");
 
     // The index gives the number to somebody else, and its announcement is lost.
     mount_holder(&harness.cdr, NAMED, 1).await;
@@ -226,7 +234,7 @@ async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before(
         .with_priority(1)
         .mount(&harness.cdr)
         .await;
-    let (_, answer) = call(harness.app(), write(NAMED)?).await?;
+    let (_, answer) = call(harness.app(), next).await?;
     assert_eq!(1, harness.received("POST", &first).await, "{answer}");
     let next = format!("/ehr/{NEXT_EHR}/contribution");
     assert_eq!(1, harness.received("POST", &next).await, "{answer}");
@@ -253,4 +261,16 @@ async fn a_write_of_another_person_names_the_index_that_decides() -> Result<(), 
         assert_eq!(0, harness.received("POST", &contributions).await, "{named}");
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before()
+-> Result<(), Box<dyn Error>> {
+    goes_to_the_next(transaction(Some(NAMED))?).await
+}
+
+#[tokio::test]
+async fn a_write_under_a_number_alone_does_not_go_to_the_record_of_the_one_before()
+-> Result<(), Box<dyn Error>> {
+    goes_to_the_next(transaction(None)?).await
 }

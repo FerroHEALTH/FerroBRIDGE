@@ -8,14 +8,10 @@
 //! governs either: our own design, and that of `FerroPIX`.
 
 use ihe_iti::pixm::capabilities::CapabilitiesError;
-use ihe_iti::pixm::refusal::{FEED_REFUSAL, FeedRefusal, NumberHolder};
+use ihe_iti::pixm::refusal::{FeedRefusal, NumberHolder};
 use ihe_iti::pixm::source::error::SourceError as FeedError;
 
 use super::IdentitySource;
-
-/// The code of a death that is refused under a number of an `authoritative` domain.
-// TODO(#3855): read it as a `FeedRefusal` once the published crate names it.
-const DEATH_REFUSED: &str = "death-refused";
 
 /// What the patient index says of a registration of another person under a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,14 +44,11 @@ impl Refusal {
         let FeedError::Rejected { codings, .. } = error else {
             return None;
         };
-        match FeedRefusal::of(codings) {
-            Some(FeedRefusal::KeptForDataSteward) => Some(Self::Kept),
-            Some(FeedRefusal::SaidAnotherPatient) => Some(Self::SaidAnother),
-            Some(_) => None,
-            None => codings
-                .iter()
-                .any(|coding| coding.system() == FEED_REFUSAL && coding.code() == DEATH_REFUSED)
-                .then_some(Self::Death),
+        match FeedRefusal::of(codings)? {
+            FeedRefusal::KeptForDataSteward => Some(Self::Kept),
+            FeedRefusal::SaidAnotherPatient => Some(Self::SaidAnother),
+            FeedRefusal::DeathRefused => Some(Self::Death),
+            _ => None,
         }
     }
 }

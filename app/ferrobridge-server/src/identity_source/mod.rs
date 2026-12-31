@@ -456,16 +456,16 @@ impl IdentitySource {
                 &OnBehalfOf::System,
                 self.timeout,
             )
-            .await?;
+            .await;
         if let Some(cache) = &self.cache {
             // NOTE: no specification governs this: our own design; an answer kept under either
             // pseudonym is found by no number, so the merge empties the cache, as its own ITI-93
-            // announcement by the identity source does.
+            // announcement does, and after a failure too, since it can have been applied.
             if let Err(error) = cache.forget_all().await {
                 tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a merge was forgotten on this replica and could not be announced to the others");
             }
         }
-        Ok(fed.receipt().clone())
+        fed.map(|fed| fed.receipt().clone())
     }
 
     /// Forgets every answer the replicas keep, for a patient whose record was erased:
