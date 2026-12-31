@@ -185,6 +185,9 @@ async fn a_result_is_held_while_the_index_refuses_a_registration_under_its_numbe
     .await
 }
 
+/// Somebody who shares nothing with a patient of [`ORDINARY`].
+const STRANGER: &str = "Vreemdeling^Quirijn||19110411|M";
+
 /// What an ordinary sender writes differently of the right patient. While a registration under the
 /// number is refused, a result is held for exactly what is told in a warning otherwise.
 #[tokio::test(flavor = "multi_thread")]
@@ -200,7 +203,7 @@ async fn what_is_otherwise_a_warning_is_held_while_a_registration_is_refused()
             for (nth, (case, registered, named, warned)) in (20..).step_by(3).zip(ORDINARY) {
                 let number = format!("48600{nth}");
                 let written = |(name, rest): (&str, &str)| format!("{name}||{rest}");
-                for (nth, patient) in [(nth, written(registered)), (nth + 1, THIRD.to_owned())] {
+                for (nth, patient) in [(nth, written(registered)), (nth + 1, STRANGER.to_owned())] {
                     let sent = registration(nth, (&number, "", &patient));
                     let taken = answer(hospital, &sent).await?;
                     assert!(taken.contains("\rMSA|AA|"), "{case}: {taken}");
