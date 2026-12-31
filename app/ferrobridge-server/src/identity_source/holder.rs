@@ -779,7 +779,7 @@ mod tests {
     fn while_a_registration_is_open_one_difference_is_enough() {
         let of = |given: &[&str], birth: &str, sex: &str| stated(given, birth).of_sex(Some(sex));
         let holder = of(&["Anna", "Maria"], "1940-01-01", "female");
-        for (given, birth, sex, is_same) in [
+        let rows = [
             (&["Anna", "Maria"][..], "1940-01-01", "female", true),
             (&["Maria"], "1940", "unknown", true),
             (&["A.M."], "1940-01-01", "female", true),
@@ -793,30 +793,27 @@ mod tests {
             (&["Bram"], "", "female", false),
             (&[], "1985", "female", false),
             (&[], "", "female", false),
-        ] {
+        ];
+        for (row, (given, birth, sex, is_same)) in rows.into_iter().enumerate() {
             let message = of(given, birth, sex);
-            let told = format!("{given:?} {birth} {sex}");
-            assert_eq!(is_same, message.is_the_same_as(&holder), "{told}");
-            assert_eq!(is_same, holder.is_the_same_as(&message), "{told}");
+            assert_eq!(is_same, message.is_the_same_as(&holder), "row {row}");
+            assert_eq!(is_same, holder.is_the_same_as(&message), "row {row}");
         }
     }
 
     #[test]
     fn what_states_less_says_nothing_of_whom_the_earlier_one_was_about() {
         let earlier = stated(&["Bram"], "1985-06-15");
-        for (given, birth, is_full) in [
+        let rows = [
             (&["Bram"][..], "1985-06-15", true),
             (&["Anna"], "1940-01-01", true),
             (&["Bram"], "", false),
             (&["Bram"], "1985", false),
             (&[], "1985-06-15", false),
-        ] {
+        ];
+        for (row, (given, birth, is_full)) in rows.into_iter().enumerate() {
             let later = stated(given, birth);
-            assert_eq!(
-                is_full,
-                later.says_no_less_than(&earlier),
-                "{given:?} {birth}"
-            );
+            assert_eq!(is_full, later.says_no_less_than(&earlier), "row {row}");
             assert!(
                 later.says_no_less_than(&stated(&[], "")),
                 "nothing was stated"
