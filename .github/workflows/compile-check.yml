@@ -30,13 +30,14 @@ jobs:
   check:
     name: compile check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 100
     permissions:
       contents: read # the checkout
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       # The check-mode cache main's clippy shards save (ci.yml, #2484).
       - uses: ./.github/actions/setup-rust
         with:
@@ -57,4 +58,12 @@ jobs:
             [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
             args+=(-p "$name")
           done
-          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bad=0
+          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going -- -D warnings || bad=1
+          it=(cargo test --locked --no-fail-fast -p ferrobridge-server --all-features --test it)
+          "${it[@]}" --no-run || exit 1
+          echo "== with the change, PostgreSQL 19"; FERROBRIDGE_E2E=1 "${it[@]}" -- hl7v2:: inbound:: operator:: failures:: store:: ordinary_day:: || bad=1
+          sed -i 's/filter(|_| are_timed)/filter(|_| are_timed || true)/' app/ferrobridge-server/src/inbound/told.rs
+          git diff --stat | cat; CARGO_BUILD_WARNINGS=warn "${it[@]}" --no-run || exit 1
+          echo "== before the change"; if FERROBRIDGE_E2E=1 "${it[@]}" -- when_a_message_was_made; then echo "NOT RED"; bad=1; fi
+          exit $bad
