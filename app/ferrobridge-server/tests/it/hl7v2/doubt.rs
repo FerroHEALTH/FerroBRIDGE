@@ -34,6 +34,9 @@ pub(super) const BRAM: (&str, &str) = ("Bram", "19850615");
 /// The same person with the birth date put right.
 pub(super) const CORRECTED: (&str, &str) = ("Bram", "19920304");
 
+/// [`CORRECTED`] as the index states them, once their registration is applied.
+const CORRECTED_THERE: (&str, &str) = ("Bram", "1992-03-04");
+
 /// The entry `number` waits under, with its reason.
 pub(super) fn waits(number: &str, reason: &str) -> (String, String) {
     (number.to_owned(), reason.to_owned())
@@ -271,7 +274,7 @@ async fn two_merges_about_a_number_in_question_keep_their_order() -> Result<(), 
     let Some(mut backlog) = Backlog::open().await? else {
         return Ok(());
     };
-    mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
     backlog.minute = 10;
     for number in ["first", "third"] {
         backlog.send("A28", number, None).await?;
@@ -288,6 +291,10 @@ async fn two_merges_about_a_number_in_question_keep_their_order() -> Result<(), 
     backlog.minute = 10;
     backlog.person = CORRECTED;
     backlog.send("A28", "second", None).await?;
+    assert!(backlog.workers.step().await?, "the correction goes first");
+    let sent = backlog.index.sent().split_off(2);
+    assert_eq!(vec!["second"], sent);
+    mount_holder(&backlog.upstreams.cdr, CORRECTED_THERE, 1).await;
     backlog.work().await?;
     let sent = backlog.index.sent().split_off(2);
     assert_eq!(vec!["second", "first>second", "second>third"], sent);
@@ -342,7 +349,7 @@ async fn a_merge_is_listed_once_the_message_in_question_is_gone() -> Result<(), 
     let Some(mut backlog) = Backlog::open().await? else {
         return Ok(());
     };
-    mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
     backlog.send("A28", "old", None).await?;
     backlog.person = BRAM;
     backlog.send("A28", "new", None).await?;
@@ -357,6 +364,9 @@ async fn a_merge_is_listed_once_the_message_in_question_is_gone() -> Result<(), 
     let held = waits("old", "merge-number-in-question");
     assert!(backlog.parked().await?.contains(&held));
     backlog.send("A28", "new", None).await?;
+    assert!(backlog.workers.step().await?, "the registration goes first");
+    assert_eq!(vec!["old", "new"], backlog.index.sent());
+    mount_holder(&backlog.upstreams.cdr, CORRECTED_THERE, 1).await;
     backlog.work().await?;
     assert_eq!(vec!["old", "new", "old>new"], backlog.index.sent());
     assert_eq!(0, backlog.open_entries().await?);
