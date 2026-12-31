@@ -12,6 +12,9 @@ use crate::identity_source::holder::{Compared, Stated};
 /// The member of a merge statement that says whom its sender takes the survivor for.
 const SURVIVOR: &str = "contained";
 
+/// What the record of a message that states when it was recorded names as its source.
+const TIMED: &str = "#EVN-2";
+
 /// An event that waits, with what it says.
 pub(super) struct Told<'a> {
     /// The event.
@@ -48,13 +51,15 @@ impl Told<'_> {
     /// Whether one of `before`, which came before this update, is a merge that ended the number, and
     /// this does not say that it was recorded before that merge.
     // NOTE: HL7 v2.5.1 §3.3.40 (A40) does not say who may have the number that ends afterwards:
-    // our own design; EVN-2 orders the two where both state it.
+    // our own design; EVN-2 orders the two where both state it, and MSH-7, when a message was made
+    // or sent again, orders nothing.
     pub(super) fn is_since_a_merge<'b>(
         &self,
         mut before: impl Iterator<Item = &'b Told<'b>>,
     ) -> bool {
         before.any(|one| {
-            let times = self.one.stamp.zip(one.one.stamp);
+            let are_timed = is_timed(&self.patient) && is_timed(&one.patient);
+            let times = self.one.stamp.zip(one.one.stamp).filter(|_| are_timed);
             is_merge(&one.patient) && times.is_none_or(|(this, merge)| this >= merge)
         })
     }
@@ -75,6 +80,22 @@ pub(super) fn is_merge(patient: &Value) -> bool {
 /// Returns whether `link` names the patient that takes this one's place (R4 `link-type`).
 pub(super) fn is_replaced_by(link: &Value) -> bool {
     link.get("type").and_then(Value::as_str) == Some("replaced-by")
+}
+
+/// Notes in `patient` that its message states when it was recorded (EVN-2), and not only when the
+/// message was made. Nothing of it goes to the identity source.
+pub(crate) fn note_timed(patient: &mut Value) {
+    if let Value::Object(patient) = patient {
+        let mut meta = fhir_types::codec::Object::new();
+        meta.insert(String::from("source"), Value::String(String::from(TIMED)));
+        patient.insert(String::from("meta"), Value::Object(meta));
+    }
+}
+
+/// Whether the message of `patient` states when it was recorded.
+fn is_timed(patient: &Value) -> bool {
+    let source = patient.get("meta").and_then(|meta| meta.get("source"));
+    source.and_then(Value::as_str) == Some(TIMED)
 }
 
 /// Notes in `merge`, the statement that a patient was merged, the name and the birth date of the

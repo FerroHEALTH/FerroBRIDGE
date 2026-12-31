@@ -379,6 +379,13 @@ pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Recorded> {
     }
 }
 
+/// Whether `message` states a time of the day in EVN-2, which [`recorded`] takes before MSH-7.
+pub(super) fn states_when_recorded(message: &Message) -> bool {
+    let mut events = message.segments().iter().filter(|one| one.id() == "EVN");
+    let event = events.next().and_then(|event| event.text(2));
+    event.is_some_and(|text| digits(text) > 8 && is_time(text))
+}
+
 /// Returns the field [`recorded`] reads the time of the event from.
 #[must_use]
 pub fn recorded_at(message: &Message, zones: &Zones<'_>) -> Location {

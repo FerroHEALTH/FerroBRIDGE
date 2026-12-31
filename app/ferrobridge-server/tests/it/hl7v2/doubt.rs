@@ -224,6 +224,36 @@ async fn one_who_differs_behind_a_merge_is_asked_about() -> Result<(), Box<dyn E
     Ok(())
 }
 
+/// As above, where the later message was recorded before the merge was made, and one of the two does
+/// not say when it was recorded: a merge can be made or sent again long after, so when it was made
+/// says nothing of who had the number.
+#[tokio::test]
+async fn when_a_message_was_made_puts_nobody_before_a_merge() -> Result<(), Box<dyn Error>> {
+    for (is_merge_timed, is_next_timed) in [(false, true), (true, false), (false, false)] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+        backlog.minute = 10;
+        backlog.send("A28", "two", None).await?;
+        backlog.person = BRAM;
+        backlog.send("A28", "one", None).await?;
+        backlog.person = FIRST;
+        backlog.is_timed = is_merge_timed;
+        backlog.send("A40", "two", Some("one")).await?;
+        backlog.person = CORRECTED;
+        backlog.is_timed = is_next_timed;
+        backlog.send("A31", "one", None).await?;
+        backlog.work().await?;
+        let of = format!("{is_merge_timed}, {is_next_timed}");
+        assert_eq!(vec!["two"], backlog.index.sent(), "{of}");
+        let asks = waits("one", "number-of-another-person");
+        assert_eq!(vec![asks], backlog.parked().await?, "{of}");
+        assert_eq!(1, backlog.open_entries().await?, "{of}");
+    }
+    Ok(())
+}
+
 /// A merge into a number in question, and one of that number into a third: the correction, with the
 /// time the message had at first, frees both, in the order they were sent.
 #[tokio::test]

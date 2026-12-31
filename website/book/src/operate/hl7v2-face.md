@@ -888,7 +888,10 @@ faster than the bridge applies them, as when an interface engine sends what it k
   say whose number it is.
 - When a merge that ends the number waits behind the refused message, the number can be somebody else's after it, such as a twin's. So a
   later message with another given name or another birth date than the refused one is no correction then, and the entry stays open for
-  an operator. It is one when its EVN-2 is earlier than that of the merge: give it the time the refused message had.
+  an operator. The same holds when the refused message left out one of the two. A later message is a correction when both it and the merge
+  state a time in EVN-2 and its own is earlier: give it the time the refused message had. MSH-7 does not count here. When the source cannot
+  do that and it is the same patient, answer `number-of-another-person` with **One patient**, or discard the refused message, and then
+  decide about the merge.
 - **FerroPIX v0.0.79 and later decides whose a number is, and one person answers there, once.** The bridge reads in the
   `CapabilityStatement` of the patient index that it never writes one person over another, at the moment it finds another person
   under a number. It then sends the whole registration once and asks nobody here. FerroPIX keeps it, and the entry reads
