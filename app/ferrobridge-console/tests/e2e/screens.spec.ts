@@ -193,6 +193,33 @@ test('a merge that waits for an operator', async ({ page }) => {
     await expect(page.getByText('Retry puts the two patients together.')).toBeVisible();
     await expect(page.getByText('Look whose the number it goes into is now')).toBeVisible();
     await capture(page, 'failure-merge-held');
+    await page.getByRole('button', { name: 'Retry', exact: true }).first().click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByText('4711010', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Reason').fill('Both numbers looked up in the source');
+    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    await dialog.getByRole('checkbox').click();
+    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeEnabled();
+});
+
+test('a retry from the list asks to compare the two numbers of a merge', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signIn(page);
+    await page.goto('/failures?lane=inbound');
+    await page.getByRole('checkbox', { name: 'Select F-3118' }).click();
+    await page.locator('[data-slot="data-table-selection"]').getByRole('button', { name: 'Retry' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('heading', { name: 'Put these two patients together?' })).toBeVisible();
+    await expect(dialog.getByText('4711010', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('4711009', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Reason').fill('Both numbers looked up in the source');
+    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    await capture(page, 'failures-merge-confirm');
+    await dialog.getByRole('checkbox', { name: 'I looked: both numbers are of one patient' }).click();
+    const sent = page.waitForRequest((request) => request.url().endsWith('/failures/retry'));
+    await dialog.getByRole('button', { name: 'Retry' }).click();
+    expect((await sent).postDataJSON().confirmed).toMatchObject({ from: '4711010', into: '4711009', changes: 2 });
+    await expect(page.getByText('Retry asked for 1 failure', { exact: true })).toBeVisible();
 });
 
 test('a message whose number is of another person', async ({ page }) => {

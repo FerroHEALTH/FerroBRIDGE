@@ -194,16 +194,18 @@ async fn retry(
     Lane(queue): Lane<Queue>,
     State(launcher): State<Option<Arc<Launcher>>>,
     access: Access,
-    axum::Json(settle): axum::Json<Settle>,
+    axum::Json(retry): axum::Json<failures::Retry>,
 ) -> Result<Response, Refused> {
-    let decided = decided(&access, Decision::Retry, &settle)?;
-    let settled = settled((&queue, None), launcher.as_deref(), &settle.ids, &decided).await?;
+    let decided = decided(&access, Decision::Retry, (&retry.ids, &retry.reason))?;
+    let through = (&*queue, None);
+    let selection = (retry.ids.as_slice(), retry.confirmed.as_ref());
+    let settled = settled(through, launcher.as_deref(), selection, &decided).await?;
     audited!(
         decided.by.as_str(),
         "failures-retry",
         StatusCode::OK,
         reason = decided.reason.as_str(),
-        failures = settle.ids.len(),
+        failures = retry.ids.len(),
         run = settled.run.as_deref().unwrap_or("-"),
     )
     .await;
@@ -219,8 +221,9 @@ async fn dismiss(
     access: Access,
     axum::Json(settle): axum::Json<Settle>,
 ) -> Result<Response, Refused> {
-    let decided = decided(&access, Decision::Discard, &settle)?;
-    let settled = settled((&queue, facade.as_deref()), None, &settle.ids, &decided).await?;
+    let decided = decided(&access, Decision::Discard, (&settle.ids, &settle.reason))?;
+    let through = (&*queue, facade.as_deref());
+    let settled = settled(through, None, (&settle.ids, None), &decided).await?;
     audited!(
         decided.by.as_str(),
         "failures-dismiss",
@@ -239,7 +242,7 @@ async fn same_patient(
     Lane(queue): Lane<Queue>,
     State(facade): State<Option<Arc<Facade>>>,
     access: Access,
-    axum::Json(settle): axum::Json<Settle>,
+    axum::Json(settle): axum::Json<failures::Retry>,
 ) -> Result<Response, Refused> {
     let through = (&*queue, facade.as_deref());
     let (decided, outcomes) = each_said_the_same(through, &access, &settle).await?;
@@ -266,9 +269,9 @@ async fn same_patient(
 async fn each_said_the_same(
     (queue, facade): (&Queue, Option<&Facade>),
     access: &Access,
-    settle: &Settle,
+    settle: &failures::Retry,
 ) -> Result<(Decided, Vec<Outcome>), Refused> {
-    let decided = decided(access, Decision::Retry, settle)?;
+    let decided = decided(access, Decision::Retry, (&settle.ids, &settle.reason))?;
     let targets = queue.targets(&settle.ids).await;
     let targets = targets.map_err(|error| unavailable(&error))?;
     let mut outcomes = Vec::with_capacity(settle.ids.len());
@@ -279,7 +282,10 @@ async fn each_said_the_same(
             Some(target) if settle.ids.len() > 1 && has_merge(queue, target).await? => {
                 OutcomeKind::MergeStays
             }
-            Some(target) => said_the_same((queue, facade), target, &decided).await?,
+            Some(target) => {
+                let confirmed = settle.confirmed.as_ref();
+                said_the_same((queue, facade), target, (&decided, confirmed)).await?
+            }
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
@@ -308,14 +314,14 @@ fn is_open_question(code: &str) -> bool {
 }
 
 /// Records what `decided` says of the open failure `target`, and applies it when the bridge
-/// holds its patient event.
+/// holds its patient event. Nothing is said of a merge that needs `confirmed` and is not that one.
 ///
 /// # Errors
 /// Returns the refusal of a store that could not be written.
 async fn said_the_same(
     (queue, facade): (&Queue, Option<&Facade>),
     target: &Target,
-    decided: &Decided,
+    (decided, confirmed): (&Decided, Option<&failures::Merge>),
 ) -> Result<OutcomeKind, Refused> {
     if is_answered_in_the_index(target, facade).await {
         return Ok(OutcomeKind::AnsweredInTheIndex);
@@ -327,9 +333,15 @@ async fn said_the_same(
     if !said.map_err(|error| unavailable(&error))? {
         return Ok(OutcomeKind::NeedsDecision);
     }
+    if let Some(key) = &target.inbound {
+        let is_confirmed = crate::inbound::order::is_confirmed(&mut tx, key, confirmed).await;
+        if !is_confirmed.map_err(|error| unavailable(&error))? {
+            return Ok(OutcomeKind::NotConfirmed);
+        }
+    }
     tx.commit().await.map_err(|error| unavailable(&error))?;
     match target.lane {
-        failures::Lane::Inbound => lane_settled((queue, None), target, decided).await,
+        failures::Lane::Inbound => lane_settled((queue, None), target, (decided, confirmed)).await,
         _ => Ok(OutcomeKind::SenderResends),
     }
 }
@@ -544,11 +556,15 @@ async fn check(
     Ok(axum::Json(checked).into_response())
 }
 
-/// Returns the decision `access` takes over the selection `settle`, refusing
+/// Returns the decision `access` takes over the selection `ids`, refusing
 /// an empty selection or an unusable reason.
-fn decided(access: &Access, decision: Decision, settle: &Settle) -> Result<Decided, Refused> {
-    selected(&settle.ids)?;
-    let reason = reasoned(&settle.reason).ok_or(Refused::Problem(
+fn decided(
+    access: &Access,
+    decision: Decision,
+    (ids, reason): (&[u64], &str),
+) -> Result<Decided, Refused> {
+    selected(ids)?;
+    let reason = reasoned(reason).ok_or(Refused::Problem(
         Kind::ReasonRequired,
         "a settlement names its reason in one short line",
     ))?;
@@ -572,7 +588,8 @@ fn selected(ids: &[u64]) -> Result<(), Refused> {
 
 /// Settles the failures `ids` as `decided` says through each one's lane,
 /// a retry of OMOP ETL failures by one run `launcher` starts; returns what
-/// became of each, in the order of `ids`.
+/// became of each, in the order of `ids`. A merge that needs it is retried when it is the one that
+/// the operator `confirmed`.
 ///
 /// # Errors
 /// Returns the refusal of a retry run that did not start, which settles no
@@ -580,7 +597,7 @@ fn selected(ids: &[u64]) -> Result<(), Refused> {
 async fn settled(
     (queue, facade): (&Queue, Option<&Facade>),
     launcher: Option<&Launcher>,
-    ids: &[u64],
+    (ids, confirmed): (&[u64], Option<&failures::Merge>),
     decided: &Decided,
 ) -> Result<Settled, Refused> {
     let targets = queue
@@ -633,7 +650,7 @@ async fn settled(
             {
                 OutcomeKind::MergeStays
             }
-            Some(target) => lane_settled((queue, facade), target, decided).await?,
+            Some(target) => lane_settled((queue, facade), target, (decided, confirmed)).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
@@ -668,7 +685,7 @@ async fn has_merge(queue: &Queue, target: &Target) -> Result<bool, Refused> {
 async fn lane_settled(
     (queue, facade): (&Queue, Option<&Facade>),
     target: &Target,
-    decided: &Decided,
+    (decided, confirmed): (&Decided, Option<&failures::Merge>),
 ) -> Result<OutcomeKind, Refused> {
     let done = match (target.lane, &target.dead_letter, &target.inbound) {
         (failures::Lane::OmopEtl, _, _) => true,
@@ -685,12 +702,13 @@ async fn lane_settled(
         }
         (failures::Lane::Inbound, _, Some(key)) => {
             let settled = InboxStore::new(queue.pool().clone())
-                .settle(key, decided)
+                .settle(key, decided, confirmed)
                 .await
                 .map_err(|error| unavailable(&error))?;
             return Ok(match settled {
                 settle::Settled::NotWaiting => OutcomeKind::Closed,
                 settle::Settled::Done => OutcomeKind::Done,
+                settle::Settled::NotConfirmed => OutcomeKind::NotConfirmed,
                 settle::Settled::MergeStays => OutcomeKind::MergeStays,
             });
         }

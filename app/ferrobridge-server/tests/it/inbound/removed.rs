@@ -226,7 +226,11 @@ async fn a_told_removal_of_a_client_the_source_holds_registers_nobody() -> Resul
     };
     let retry = decided(Decision::Retry, "the client is back");
     let inbox = InboxStore::new(outage.pool.clone());
-    assert_eq!(Settled::Done, inbox.settle(&key, &retry).await?, "a retry");
+    assert_eq!(
+        Settled::Done,
+        inbox.settle(&key, &retry, None).await?,
+        "a retry"
+    );
     outage.attempt().await?;
     assert_eq!(1, outage.upstreams.fed().await?.len(), "the client is fed");
     let states: Vec<State> = outage.asked().await?.into_iter().map(|one| one.0).collect();
@@ -372,7 +376,7 @@ async fn a_dismissed_removal_hides_nothing_that_comes_later() -> Result<(), Box<
             let dismiss = decided(Decision::Discard, "the patient left");
             assert_eq!(
                 Settled::Done,
-                inbox.settle(&key, &dismiss).await?,
+                inbox.settle(&key, &dismiss, None).await?,
                 "step {nth}: dismissed"
             );
         }

@@ -9,7 +9,7 @@
 //! before it about the other one, and holds up nobody else. No specification governs an
 //! inbound intake: our own design.
 
-use ferrobridge_operator_api::failures::Lane;
+use ferrobridge_operator_api::failures::{Lane, Merge};
 use uuid::Uuid;
 
 use super::bodies::{Body, body_context, clear_bodies};
@@ -41,7 +41,15 @@ type WaitingRow = (Uuid, Vec<u8>, String, bool, Option<String>);
 
 /// What waits of a patient as it is counted: the fields of [`Behind`] but `joining` and what was
 /// applied since, and the id and the stamp of the event that is next.
-type NextRow = (Option<String>, i64, i64, bool, Option<Uuid>, Option<String>);
+type NextRow = (
+    Option<String>,
+    i64,
+    i64,
+    bool,
+    Option<Uuid>,
+    Option<String>,
+    bool,
+);
 
 /// What waits of a patient: the event that is next, and what is behind it.
 #[derive(Clone, PartialEq, Eq)]
@@ -49,7 +57,12 @@ pub(crate) struct Behind {
     /// The number the event that is next merges its patient into, `None` when it is no merge.
     pub(crate) into: Option<String>,
     /// Whether something about that number was applied after the merge was sent.
-    pub(crate) into_applied_since: bool,
+    into_applied_since: bool,
+    /// How often something about that number was applied, or sent to the patient index for a patient
+    /// who differs.
+    into_changes: i64,
+    /// Whether the merge is compared with whom the patient index has there.
+    is_compared: bool,
     /// How many events.
     pub(crate) messages: i64,
     /// How many of them are merges.
@@ -61,6 +74,17 @@ pub(crate) struct Behind {
 }
 
 impl Behind {
+    /// Returns the merge that is next, of the patient `from`, `None` when it is no merge.
+    pub(crate) fn merge(&self, from: &str) -> Option<Merge> {
+        self.into.as_ref().map(|into| Merge {
+            from: from.to_owned(),
+            into: into.clone(),
+            into_applied_since: self.into_applied_since,
+            needs_confirmation: !self.is_compared,
+            changes: self.into_changes.cast_unsigned(),
+        })
+    }
+
     /// Whether a merge waits, as the next one, behind it or for the answer about its number.
     pub(crate) const fn has_merge(&self) -> bool {
         self.into.is_some() || self.merges > 0 || self.joining > 0
@@ -75,12 +99,13 @@ pub(crate) async fn behind(
     connection: &mut sqlx::PgConnection,
     key: &WorkKey,
 ) -> Result<Behind, sqlx::Error> {
-    let (into, messages, merges, is_held, merge, stamp): NextRow = sqlx::query_as(
+    let (into, messages, merges, is_held, merge, stamp, is_compared): NextRow = sqlx::query_as(
         "SELECT max(survivor) FILTER (WHERE place = 1), count(*) FILTER (WHERE place > 1), \
            count(survivor) FILTER (WHERE place > 1), \
            COALESCE(bool_or(superseded) FILTER (WHERE place = 2), false), \
-           (array_agg(id) FILTER (WHERE place = 1))[1], max(stamp) FILTER (WHERE place = 1) \
-         FROM (SELECT id, stamp, survivor, superseded, row_number() OVER (ORDER BY id) AS place \
+           (array_agg(id) FILTER (WHERE place = 1))[1], max(stamp) FILTER (WHERE place = 1), \
+           COALESCE(bool_or(is_compared) FILTER (WHERE place = 1), false) \
+         FROM (SELECT id, stamp, survivor, superseded, is_compared, row_number() OVER (ORDER BY id) AS place \
            FROM inbound_event \
            WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL) AS waiting",
     )
@@ -89,17 +114,19 @@ pub(crate) async fn behind(
     .bind(&key.entity)
     .fetch_one(&mut *connection)
     .await?;
-    let into_applied_since = match (&into, merge) {
+    let (into_applied_since, into_changes) = match (&into, merge) {
         (Some(into), Some(merge)) => {
             let sent = (merge, stamp.as_deref());
-            is_applied_since(connection, (&key.tenant, into), sent).await?
+            since(connection, (&key.tenant, into), sent).await?
         }
-        _ => false,
+        _ => (false, 0),
     };
     let joining = joining(connection, key).await?;
     Ok(Behind {
         into,
         into_applied_since,
+        into_changes,
+        is_compared,
         messages,
         merges,
         joining,
@@ -109,19 +136,19 @@ pub(crate) async fn behind(
 
 /// Whether something about the number `into` of the identifier system `system` was applied, from
 /// whichever source, after the merge `event` came, or was recorded after `stamp`, when the sender
-/// recorded that merge.
+/// recorded that merge, and how often that number changed so far.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when the statement fails.
-async fn is_applied_since(
+async fn since(
     connection: &mut sqlx::PgConnection,
     (system, into): (&str, &str),
     (event, stamp): (Uuid, Option<&str>),
-) -> Result<bool, sqlx::Error> {
+) -> Result<(bool, i64), sqlx::Error> {
     // An item that an earlier release applied last says so by its state alone.
-    let applied: Vec<(bool, Option<String>)> = sqlx::query_as(
+    let applied: Vec<(bool, Option<String>, i64)> = sqlx::query_as(
         "SELECT COALESCE(COALESCE(w.applied_event_id, \
-             CASE WHEN w.state = 'done' THEN w.event_id END) > $3, false), w.applied_stamp \
+             CASE WHEN w.state = 'done' THEN w.event_id END) > $3, false), w.applied_stamp, w.changes \
          FROM inbound_work w WHERE w.entity_key = $2 AND (w.tenant = $1 OR EXISTS ( \
            SELECT FROM inbound_tenant t WHERE t.source_id = w.source_id \
              AND t.tenant = w.tenant AND t.identifier_system = $1))",
@@ -134,10 +161,12 @@ async fn is_applied_since(
     // NOTE: our own design; a stamp that is no RFC 3339 instant orders nothing.
     let instant = |stamp: &str| stamp.parse::<jiff::Timestamp>().ok();
     let sent = stamp.and_then(instant);
-    Ok(applied.iter().any(|(is_since, stamp)| {
+    let is_since = applied.iter().any(|(is_since, stamp, _)| {
         let recorded = stamp.as_deref().and_then(instant);
         *is_since || recorded.zip(sent).is_some_and(|(this, sent)| this > sent)
-    }))
+    });
+    let changes = applied.iter().map(|(_, _, changes)| changes);
+    Ok((is_since, changes.sum()))
 }
 
 /// Notes that `event` of the item `key` was applied.
@@ -151,7 +180,7 @@ pub(super) async fn note_applied(
 ) -> Result<(), sqlx::Error> {
     // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so the greatest came last.
     sqlx::query(
-        "UPDATE inbound_work SET applied_event_id = GREATEST(applied_event_id, $4) \
+        "UPDATE inbound_work SET applied_event_id = GREATEST(applied_event_id, $4), changes = changes + 1 \
          WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
     )
     .bind(key.source_id)
@@ -161,6 +190,35 @@ pub(super) async fn note_applied(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Whether the merge that is next of the item `key` may be applied, as far as its two numbers go: it
+/// is no merge with numbers, it is compared with the patient index, or `confirmed` is the merge as
+/// it is now. What changes under the number it goes into waits until `tx` ends.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when a statement fails.
+pub(crate) async fn is_confirmed(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &WorkKey,
+    confirmed: Option<&Merge>,
+) -> Result<bool, sqlx::Error> {
+    let next = behind(tx, key).await?;
+    let Some(into) = next.into.as_deref().filter(|_| !next.is_compared) else {
+        return Ok(true);
+    };
+    sqlx::query(
+        "SELECT FROM inbound_work w WHERE w.entity_key = $2 AND (w.tenant = $1 OR EXISTS ( \
+           SELECT FROM inbound_tenant t WHERE t.source_id = w.source_id \
+             AND t.tenant = w.tenant AND t.identifier_system = $1)) \
+         ORDER BY w.source_id, w.tenant FOR UPDATE OF w",
+    )
+    .bind(&key.tenant)
+    .bind(into)
+    .execute(&mut **tx)
+    .await?;
+    let now = behind(tx, key).await?.merge(&key.entity);
+    Ok(now.is_none() || now.as_ref() == confirmed)
 }
 
 impl InboxStore {
@@ -175,10 +233,14 @@ impl InboxStore {
         key: &WorkKey,
         event: Option<Uuid>,
     ) -> Result<bool, sqlx::Error> {
+        // The time is read once the row is held, so it is later than a retry that held it before.
         sqlx::query(
-            "UPDATE inbound_work SET holder_changed_at = now(), \
+            "WITH held AS MATERIALIZED (SELECT source_id, tenant, entity_key FROM inbound_work \
+               WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 FOR UPDATE) \
+             UPDATE inbound_work w SET holder_changed_at = clock_timestamp(), changes = changes + 1, \
                holder_changed_event_id = GREATEST(holder_changed_event_id, $4) \
-             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
+             FROM held WHERE w.source_id = held.source_id AND w.tenant = held.tenant \
+               AND w.entity_key = held.entity_key",
         )
         .bind(key.source_id)
         .bind(&key.tenant)

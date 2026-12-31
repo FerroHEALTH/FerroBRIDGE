@@ -119,7 +119,7 @@ pub(crate) fn name_survivor(merge: &mut Value, survivor: &Value) {
 }
 
 /// Returns what `merge` states of the patient it goes into, which can be nothing.
-pub(super) fn named_survivor(merge: &Value) -> Stated {
+pub(crate) fn named_survivor(merge: &Value) -> Stated {
     let named = merge.get(SURVIVOR).and_then(Value::as_array);
     named
         .and_then(|named| named.first())

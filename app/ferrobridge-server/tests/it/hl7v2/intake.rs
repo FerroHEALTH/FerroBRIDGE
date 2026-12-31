@@ -177,7 +177,7 @@ fn a_newborn_enters_with_its_birth_order_and_without_a_name()
         let [event] = stored.as_slice() else {
             return Err(format!("one event, got {stored:?}").into());
         };
-        let body: serde_json::Value = serde_json::from_slice(event.body().as_bytes())?;
+        let body: serde_json::Value = serde_json::from_slice(event.body(true).as_bytes())?;
         assert_eq!(value, body[member], "{body}");
         assert!(body.get("name").is_none(), "{body}");
     }

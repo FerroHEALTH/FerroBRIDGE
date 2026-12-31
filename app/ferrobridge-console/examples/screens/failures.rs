@@ -708,6 +708,8 @@ fn held_merge() -> Failure {
         from: String::from("4711010"),
         into: String::from("4711009"),
         into_applied_since: true,
+        needs_confirmation: true,
+        changes: 2,
     });
     held
 }
@@ -784,6 +786,14 @@ pub(super) async fn mount(bridge: &MockServer) {
     Mock::given(method("POST"))
         .and(path_regex(r"^/operator/failures/[0-9]+/answer$"))
         .respond_with(StillStands)
+        .mount(bridge)
+        .await;
+    // The lane of the inbound work lists the merge alone.
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .and(query_param("lane", "inbound"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(tab(&[HELD_MERGE])))
+        .with_priority(1)
         .mount(bridge)
         .await;
     for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {

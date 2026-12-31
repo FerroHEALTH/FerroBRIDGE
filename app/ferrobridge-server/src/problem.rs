@@ -102,6 +102,8 @@ pub enum Kind {
     UnknownSource,
     /// `404`: no parked item has the entity.
     NotParked,
+    /// `409`: a merge is compared with nobody, and the retry does not say that its two numbers were.
+    MergeNotConfirmed,
     /// `503`: the intake holds as much pending work as the source allows.
     InboundBusy,
     /// `503`: the inbox could not be read or written.
@@ -169,6 +171,7 @@ impl Kind {
         Self::UnreadableEvent,
         Self::UnknownSource,
         Self::NotParked,
+        Self::MergeNotConfirmed,
         Self::InboundBusy,
         Self::InboundUnavailable,
         Self::RecoveryLeased,
@@ -364,6 +367,11 @@ impl Kind {
                 "not-parked",
                 "No parked item has this entity",
                 StatusCode::NOT_FOUND,
+            ),
+            Self::MergeNotConfirmed => (
+                "merge-not-confirmed",
+                "The two numbers of the merge are not confirmed as they are now",
+                StatusCode::CONFLICT,
             ),
             Self::InboundBusy => (
                 "inbound-busy",

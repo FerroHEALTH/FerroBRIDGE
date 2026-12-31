@@ -308,7 +308,7 @@ async fn a_retry_of_what_came_before_answers_nothing_about_the_merge() -> Result
 }
 
 /// Waits until a statement in the store waits for a lock.
-async fn one_waits(backlog: &Backlog) -> Result<(), Box<dyn Error>> {
+pub(super) async fn one_waits(backlog: &Backlog) -> Result<(), Box<dyn Error>> {
     let waits = "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted)";
     while !sqlx::query_scalar::<_, bool>(waits)
         .fetch_one(backlog.inbox.pool())

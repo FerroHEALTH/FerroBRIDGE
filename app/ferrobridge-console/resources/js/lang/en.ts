@@ -73,6 +73,8 @@ export const en = {
         'test-sent': 'The test message went out.',
         'test-nowhere': 'No destination is saved yet, so no test message went out.',
         'test-failed': 'A destination did not take the test message. The audit trail records the test.',
+        'merge-not-confirmed':
+            'The merge is not applied. It was not confirmed, or something came in about the number it goes into since you looked. Look again whose both numbers are.',
         'same-patient-resend': 'Recorded as one patient. Now have the message sent again.',
         'same-patient-index':
             'Nothing is recorded here. Answer it in the patient index, under Same patient?. No question there: settle the refused registration under Failures, or have the source register this person whole.',
@@ -86,6 +88,10 @@ export const en = {
             title: `Retry asked for ${count} of the selected failures`,
             description:
                 'The others are closed, only their sender can send them again, or a merge of two patients waits in them. Decide about a merge on its own page.',
+        }),
+        'failures-retried-merge': (count: number) => ({
+            title: count === 0 ? 'The merge stays' : `Retry asked for ${count}, and a merge stays`,
+            description: 'A merge of two patients waits in an entry you selected. Retry that entry by itself.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? 'Dismissed 1 failure' : `Dismissed ${count} failures`,
@@ -414,6 +420,13 @@ export const en = {
         reasonHint: 'One short line. The audit trail keeps it with your name.',
         nobody: 'Nobody',
         assignTo: 'Assign to',
+        confirming: {
+            title: 'Put these two patients together?',
+            line: 'The bridge cannot tell whose these two numbers are. Look in the source system before you retry.',
+            compared: 'I looked: both numbers are of one patient',
+            unread: 'This entry could not be read',
+            unreadLine: 'Close this and try again, or open the entry.',
+        },
         retrying: {
             title: (count: number) => (count === 1 ? 'Retry 1 failure?' : `Retry ${count} failures?`),
             line: 'Each lane runs its failures again. A FHIR facade or HL7 v2 record comes again only from its sender.',

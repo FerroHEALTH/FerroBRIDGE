@@ -12,6 +12,7 @@ use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use ferrobridge_operator_api::failures::Merge;
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::hl7v2::intake::{Trigger, events};
 use ferrobridge_server::identity_source::domains::Domains;
@@ -155,6 +156,8 @@ pub(super) struct Backlog {
     sent: u8,
     /// The given name and the birth date of whom the next message is about.
     pub(super) person: (&'static str, &'static str),
+    /// Whether the identity source offers a patient search.
+    offers: bool,
     /// The minute after 08:00 at which the sender records the next message.
     pub(super) minute: u8,
     /// Whether the next message says when it was recorded (EVN-2). Each was made at 09:00 (MSH-7).
@@ -238,6 +241,7 @@ impl Backlog {
             inbox,
             index,
             sent: 0,
+            offers,
             person: FIRST,
             minute: 59,
             is_timed: true,
@@ -292,7 +296,7 @@ impl Backlog {
                     self.source,
                     &patient.tenant,
                     &patient.event,
-                    &patient.body(),
+                    &patient.body(self.offers),
                 )
                 .await?;
             assert_eq!(self.became, accepted, "{trigger} of {number}");
@@ -328,11 +332,24 @@ impl Backlog {
         sent
     }
 
-    /// Lets an operator settle what waits of `number`; returns what that did.
+    /// Lets an operator settle what waits of `number`, who compared the numbers of its merge now;
+    /// returns what that did.
     pub(super) async fn settle(
         &self,
         number: &str,
         decision: Decision,
+    ) -> Result<Settled, Box<dyn Error>> {
+        let shown = super::confirmed::shown(self, number).await?;
+        self.settle_as(number, decision, shown.as_ref()).await
+    }
+
+    /// Lets an operator settle what waits of `number`, who confirms the merge `confirmed`; returns
+    /// what that did.
+    pub(super) async fn settle_as(
+        &self,
+        number: &str,
+        decision: Decision,
+        confirmed: Option<&Merge>,
     ) -> Result<Settled, Box<dyn Error>> {
         let item = WorkKey {
             source_id: self.source,
@@ -344,7 +361,7 @@ impl Backlog {
             by: String::from("operator-test"),
             reason: String::from("synthetic"),
         };
-        Ok(self.inbox.settle(&item, &decided).await?)
+        Ok(self.inbox.settle(&item, &decided, confirmed).await?)
     }
 
     /// Registers `number`, whose registration a worker of another replica takes and holds.

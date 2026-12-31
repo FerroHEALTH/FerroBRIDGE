@@ -418,6 +418,7 @@ export default function FailuresShow({
                     <SettleDialog
                         action="retry"
                         ids={[failure.id]}
+                        merge={merge}
                         open={open === 'retry'}
                         onOpenChange={toggle('retry')}
                     />
@@ -431,6 +432,7 @@ export default function FailuresShow({
                     <SettleDialog
                         action="same-patient"
                         ids={[failure.id]}
+                        merge={merge}
                         open={open === 'same-patient'}
                         onOpenChange={toggle('same-patient')}
                     />

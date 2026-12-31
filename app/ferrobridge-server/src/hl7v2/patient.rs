@@ -464,11 +464,13 @@ impl Face {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(became);
         };
+        let identity = self.facade.settings().subject.identity();
+        let offers_search = identity.offers_patient_search();
         for patient in events {
             patient.event.stamp.clone_from(&recorded);
             let (tenant, event) = (&patient.tenant, &patient.event);
             let accepted = inbox
-                .accept_with_body(routed.source.id, tenant, event, &patient.body())
+                .accept_with_body(routed.source.id, tenant, event, &patient.body(offers_search))
                 .await
                 .map_err(|error| {
                     tracing::warn!(error = %ferrohealth_server::run::chain(&error), "a patient event could not be stored");

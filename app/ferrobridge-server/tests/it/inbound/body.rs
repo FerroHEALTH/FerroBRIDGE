@@ -211,7 +211,7 @@ async fn a_discarded_park_clears_its_bodies() -> Result<(), Box<dyn Error>> {
     };
     assert_eq!(
         Settled::Done,
-        inbox.settle(&key(source, "PAT-3"), &decided).await?
+        inbox.settle(&key(source, "PAT-3"), &decided, None).await?
     );
     let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
     assert_eq!(0, kept.len());

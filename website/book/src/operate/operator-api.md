@@ -365,6 +365,9 @@ reason. An entry on allergies that came in words (`allergy-stored-in-words`,
 the newest first, and `waiting` counts all without one. No document here holds the words.
 An open entry about a merge of two patients names both numbers in `merge`, `from` for the one that ends and `into` for the one that goes on.
 `into_applied_since` is `true` when something about the number that goes on was applied after the merge was sent: look whose number it is now before you retry.
+`needs_confirmation` is `true` when the bridge compares nobody before it applies the merge, since the message does not
+name the patient it goes into by a given name and a birth date, or since the patient index offers no search. `changes`
+counts what came about the number that goes on.
 An open entry of a patient event also says what waits `behind` it: how many `messages`, and how many of them are `merges`,
 with the merges of other patients into this number that wait for the answer
 ([the order of a sender's messages](hl7v2-face.md#the-order-of-a-senders-messages)).
@@ -386,7 +389,14 @@ each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
 `sender-resends`, `not-readable`, `report-not-reached` or `report-changed` for a dismissed HL7 v2 result whose report
 still says that it is in dispute, `merge-stays` for a dismissed patient event with a merge behind it, which stays open for a decision about the
 merge, and for one with an HL7 v2 merge in it that was retried together with others, which only a retry of its own applies, or `needs-decision` for one of the lane
-`patient-record`, which a person moves or dismisses) and the started `run`. A
+`patient-record`, which a person moves or dismisses) and the started `run`.
+
+A merge whose `needs_confirmation` is `true` puts two patients together that nobody compared. Look in the source system
+whether both numbers are of one patient, and send the entry's `merge` back unchanged as `confirmed`, with that entry alone in `ids`. Without it, or when
+something came about the number that goes on after you read the entry, the outcome is `not-confirmed` and the entry
+stays as it was: read it again. The same holds for `/same-patient`.
+
+A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
 
@@ -1109,7 +1119,9 @@ Settles one parked item from `{"tenant", "entity", "settlement", "reason"}`,
 `settlement` being `retry` or `discard`; `204`. The subject of the
 operator's token and the reason are recorded with it. A blank reason answers
 `400` [`reason-required`](problems.md#reason-required), and an entity with no
-parked item `404` [`not-parked`](problems.md#not-parked).
+parked item `404` [`not-parked`](problems.md#not-parked). The retry of a merge whose failure says
+`needs_confirmation` takes that `merge` as `confirmed`, and answers `409`
+[`merge-not-confirmed`](problems.md#merge-not-confirmed) without it.
 
 ### `POST /operator/sources/{id}/replay`
 

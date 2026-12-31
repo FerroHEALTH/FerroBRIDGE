@@ -927,6 +927,8 @@ faster than the bridge applies them, as when an interface engine sends what it k
   - A merge of a patient who is another person stays a question for an operator here, since FerroPIX does not ask about it.
 - A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
 - An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".
+  When the merge does not say in full whom it goes into, or your patient index offers no search, the console repeats both numbers and asks you to
+  confirm that you compared them. When something came about the number it goes into since you looked, nothing is applied and you look again.
   When you retry several entries at once, one with an HL7 v2 merge in it stays (`merge-stays`): decide about it by itself. A merge from a
   [webhook source](../integrate/inbound.md#resolve-and-apply) is retried with the others, and its entry shows no numbers.
 - A discard drops the refused message alone. When a merge waits behind it, the entry stays open with the reason

@@ -330,6 +330,7 @@ impl InboxStore {
                 key_id: key_id.as_str(),
                 bytes: sealed.as_slice(),
                 survivor: body.survivor.as_deref(),
+                is_compared: body.is_compared,
             }),
         )
         .await?;
@@ -657,6 +658,8 @@ pub(super) struct Sealed<'a> {
     bytes: &'a [u8],
     /// The number of the patient the event merges its own into.
     survivor: Option<&'a str>,
+    /// Whether that patient is compared with the identity source.
+    is_compared: bool,
 }
 
 /// Stores `event` of `source_id` for `tenant` in `tx`, with its sealed
@@ -690,8 +693,8 @@ pub(super) async fn store_event(
     let body = body.filter(|body| !superseded || body.survivor.is_some());
     let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO inbound_event (source_id, dedupe_key, tenant, entity_key, change, stamp, \
-           body, body_key_id, superseded, survivor) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+           body, body_key_id, superseded, survivor, is_compared) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
          ON CONFLICT (source_id, dedupe_key) DO NOTHING RETURNING id",
     )
     .bind(source_id)
@@ -704,6 +707,7 @@ pub(super) async fn store_event(
     .bind(body.map(|body| body.key_id))
     .bind(superseded)
     .bind(body.and_then(|body| body.survivor))
+    .bind(body.is_some_and(|body| body.is_compared))
     .fetch_optional(&mut **tx)
     .await?;
     let Some(id) = inserted else {
