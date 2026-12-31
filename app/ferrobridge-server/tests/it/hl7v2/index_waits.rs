@@ -264,7 +264,7 @@ async fn same_patient_at(running: &Running, queue: &Arc<Queue>) -> Result<Value,
 }
 
 /// An operator said "same patient" of a result before the upgrade. It is not stored while the index
-/// does not say whether it decides, nor once it states it.
+/// does not say whether it decides, nor once it states it, nor ever after.
 #[tokio::test]
 async fn what_was_said_of_a_result_before_the_upgrade_stores_nothing() -> Result<(), Box<dyn Error>>
 {
@@ -296,11 +296,11 @@ async fn what_was_said_of_a_result_before_the_upgrade_stores_nothing() -> Result
     assert!(is_told_where, "{held}");
     assert_eq!(0, running.contributions().await);
 
-    // The same message over an index that states nothing: what was said holds, as before.
+    // Once it was decided there, what was said here before holds nowhere any more.
     statement.says(Says::Nothing);
-    let taken = running.send(&oru_r01(CONTROL_ID)).await?;
-    assert_eq!(Some("AA"), code(&taken), "{taken}");
-    assert_eq!(1, running.contributions().await);
+    let again = running.send(&oru_r01(CONTROL_ID)).await?;
+    assert_eq!(Some("AE"), code(&again), "{again}");
+    assert_eq!(0, running.contributions().await);
     running.stop().await
 }
 
