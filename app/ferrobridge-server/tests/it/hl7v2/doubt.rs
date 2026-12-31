@@ -536,7 +536,7 @@ async fn several_retried_at_once_take_no_merge_along() -> Result<(), Box<dyn Err
     assert_eq!(vec![json!("merge-stays"), json!("done")], told);
     let id = u64::try_from(old)?;
     let entry = serde_json::to_value(queue.one(id).await?.ok_or("the entry")?)?;
-    let numbers = json!({"from": "old", "into": "new"});
+    let numbers = json!({"from": "old", "into": "new", "into_applied_since": false});
     assert_eq!(numbers, entry["merge"], "{entry}");
     assert_eq!(vec![json!("done")], decide("retry", &[old]).await?);
     backlog.work().await?;
