@@ -90,23 +90,52 @@ fn named(name: &str) -> Result<NoticeKind, sqlx::Error> {
 impl InboxStore {
     /// Records that the patient of the item `key` was changed as `kind` says.
     ///
-    /// It stays when a later event changes nothing, since nobody may have looked yet.
+    /// It stays when a later event changes nothing, since nobody may have looked yet. Returns
+    /// whether it was not recorded before.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
-    pub(super) async fn changed(&self, key: &WorkKey, kind: NoticeKind) -> Result<(), sqlx::Error> {
-        sqlx::query(
+    pub(super) async fn changed(
+        &self,
+        key: &WorkKey,
+        kind: NoticeKind,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
             "INSERT INTO index_notice (source_id, tenant, entity_key, kind) \
              VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (source_id, tenant, entity_key, kind) DO UPDATE SET seen_at = now()",
+             ON CONFLICT (source_id, tenant, entity_key, kind) DO UPDATE SET seen_at = now() \
+             RETURNING xmax = 0",
         )
         .bind(key.source_id)
         .bind(&key.tenant)
         .bind(&key.entity)
         .bind(kind.as_str())
+        .fetch_one(self.pool())
+        .await
+    }
+
+    /// Takes back that the patient of the item `key` was changed as `kinds` say, since the patient
+    /// index refused it.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub(super) async fn unchanged(
+        &self,
+        key: &WorkKey,
+        kinds: &[NoticeKind],
+    ) -> Result<(), sqlx::Error> {
+        let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
+        sqlx::query(
+            "DELETE FROM index_notice \
+             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND kind = ANY($4)",
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .bind(kinds)
         .execute(self.pool())
-        .await?;
-        Ok(())
+        .await
+        .map(drop)
     }
 
     /// Records the `kinds` of the warnings of the newest feed of the item `key`.

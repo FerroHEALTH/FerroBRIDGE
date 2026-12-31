@@ -108,6 +108,8 @@ pub struct Target {
     pub lane: Lane,
     /// The lane's own name for the record.
     pub record_key: String,
+    /// Why it was refused, as the queue codes it.
+    pub reason_code: String,
     /// Whether it is still open.
     pub open: bool,
     /// The OMOP ETL run that refused it last.
@@ -285,6 +287,17 @@ impl Queue {
         let summary = summary(row)?;
         let (asks, waiting) = self.asked(id).await?;
         let (merge, behind) = self.behind(id).await?;
+        let sent_again_at: Option<String> = sqlx::query_scalar(concat!(
+            "SELECT to_char(w.looks_again_at AT TIME ZONE 'UTC', ",
+            instant!(),
+            ") FROM failure f JOIN inbound_work w ON w.source_id = f.inbound_source \
+               AND w.tenant = f.inbound_tenant AND w.entity_key = f.inbound_entity \
+             WHERE f.id = $1 AND w.state = 'parked' AND w.looks_again_at IS NOT NULL \
+               AND f.state NOT IN ('resolved', 'dismissed')"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
         let history: Vec<(String, String, Option<String>, Option<String>)> =
             sqlx::query_as(concat!(
                 "SELECT to_char(at AT TIME ZONE 'UTC', ",
@@ -329,6 +342,7 @@ impl Queue {
             waiting,
             merge,
             behind,
+            sent_again_at,
         }))
     }
 
@@ -377,6 +391,7 @@ impl Queue {
             String,
             String,
             String,
+            String,
             Option<String>,
             Option<String>,
             Option<i64>,
@@ -389,7 +404,7 @@ impl Queue {
             .filter_map(|id| i64::try_from(*id).ok())
             .collect();
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT f.id, f.lane, f.record_key, f.state, f.run, d.reader, f.dead_letter_id, \
+            "SELECT f.id, f.lane, f.record_key, f.reason_code, f.state, f.run, d.reader, f.dead_letter_id, \
                f.inbound_source, f.inbound_tenant, f.inbound_entity \
              FROM failure f LEFT JOIN dead_letter d ON d.id = f.dead_letter_id \
              WHERE f.id = ANY($1) ORDER BY f.last_seen DESC, f.id DESC",
@@ -403,6 +418,7 @@ impl Queue {
                     id,
                     lane,
                     record_key,
+                    reason_code,
                     state,
                     run,
                     reader,
@@ -416,6 +432,7 @@ impl Queue {
                         id: id.cast_unsigned(),
                         lane: lane_of(&lane).ok_or_else(|| unreadable("lane", &lane))?,
                         record_key,
+                        reason_code,
                         open: !matches!(state, State::Resolved | State::Dismissed),
                         run,
                         dead_letter: reader.zip(dead_letter.map(i64::cast_unsigned)),

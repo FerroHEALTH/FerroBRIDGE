@@ -300,6 +300,11 @@ impl PseudonymCache {
         }
     }
 
+    /// Returns the pool of the state store it announces through.
+    pub(super) fn pool(&self) -> &PgPool {
+        &self.shared.pool
+    }
+
     /// Returns the listener state the replica's `LISTEN` session carries.
     #[must_use]
     pub fn listened(&self) -> Arc<Listened> {

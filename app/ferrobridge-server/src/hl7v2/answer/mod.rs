@@ -20,9 +20,11 @@ use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
+use crate::facade::ingest::whose::DECIDED_THERE;
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
+use crate::failures::same_patient::DECIDED_IN_THE_INDEX;
 use crate::hl7v2::answer::authority::Unsettled;
 use crate::hl7v2::correction;
 use crate::hl7v2::correction::disputed::Disputed;
@@ -395,6 +397,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
         Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
         Cause::AnotherPerson => Some(("number-of-another-person", ANOTHER_PERSON)),
+        Cause::DecidedInTheIndex => Some((DECIDED_IN_THE_INDEX, DECIDED_THERE)),
         Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
         Cause::MergedWithoutRecord => {
             Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
@@ -634,6 +637,7 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         Some(Cause::PatientUnknown) => Some(UNKNOWN),
         Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
         Some(Cause::AnotherPerson) => Some(ANOTHER_PERSON),
+        Some(Cause::DecidedInTheIndex) => Some(DECIDED_THERE),
         _ => None,
     };
     if let Some(text) = unknown {

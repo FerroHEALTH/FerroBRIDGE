@@ -192,6 +192,9 @@ pub enum Cause {
     MergedWithoutRecord,
     /// The number names another person at the identity source than the message does.
     AnotherPerson,
+    /// It is decided at the identity source whose the number is, and what is sent differs from the
+    /// one who has it.
+    DecidedInTheIndex,
     /// The Bundle changes something in each of the two records a merged patient
     /// has.
     TwoRecords,

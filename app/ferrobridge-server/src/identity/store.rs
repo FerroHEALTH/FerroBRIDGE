@@ -48,6 +48,15 @@ use crate::identity::record::internal_key;
 use crate::identity::written::Table;
 use secrecy::ExposeSecret as _;
 
+/// Who is asked whose a number is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Asked {
+    /// An operator of the bridge.
+    Here,
+    /// A data steward of the patient index, who may have answered since.
+    InTheIndex,
+}
+
 /// Why the identity store could not answer.
 ///
 /// Every variant carries its cause, so a `502` from the facade names the layer
@@ -372,6 +381,14 @@ pub trait Store: fmt::Debug + Send + Sync + Rows + Forgets {
         versioned_object_uid: &str,
     ) -> Result<Vec<SourceIdentifier>, StoreError>;
 
+    /// Returns who is asked whose `number` is, by a registration that is still open, `None` when
+    /// nobody is.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    async fn asked_whose(&self, number: &SourceIdentifier) -> Result<Option<Asked>, StoreError>;
+
     /// Records that the composition `binding` names came in under `number`,
     /// beside any number it came in under before.
     ///
@@ -570,6 +587,11 @@ impl Store for MemoryStore {
     fn digest(&self, purpose: &str, value: &str) -> Vec<u8> {
         use sha2::Digest as _;
         sha2::Sha256::digest(format!("{purpose}\u{1f}{value}")).to_vec()
+    }
+
+    async fn asked_whose(&self, _number: &SourceIdentifier) -> Result<Option<Asked>, StoreError> {
+        // It keeps no intake, so no registration waits here.
+        Ok(None)
     }
 
     async fn numbers_of(

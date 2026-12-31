@@ -24,7 +24,7 @@ use super::bodies::Body;
 use super::bodies::{body_context, clear_bodies};
 use super::event::{Change, Event};
 use super::question::{LOOKS_AGAIN, answered};
-use crate::failures::same_patient::{NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS};
+use crate::failures::same_patient::asks_of;
 use crate::failures::{Failed, Link, REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
@@ -88,6 +88,9 @@ pub struct Claimed {
     pub attempts: u32,
     /// The event that moved the entity to this generation.
     pub event: Option<Uuid>,
+    /// How long the patient index keeps what is next of it for a data steward, `None` when it does
+    /// not.
+    pub kept_for: Option<Duration>,
     /// The worker that holds it.
     pub holder: Uuid,
     /// How long it is held at a time.
@@ -124,6 +127,9 @@ pub enum Returned {
     /// It waits for what an operator is asked about, which wakes it: not attempted, and nobody is
     /// asked about it.
     Await,
+    /// The patient index keeps it for a data steward: listed for the reason, or as it was without
+    /// one, and tried again after the delay, `None` for never.
+    AwaitIndex(Option<std::borrow::Cow<'static, str>>, Option<Duration>),
 }
 
 /// One parked item, as the operator API lists it.
@@ -174,14 +180,16 @@ static WORK: LazyLock<String> = LazyLock::new(|| {
         table: "inbound_work",
         keys: &["source_id", "tenant", "entity_key"],
         due: "(state = 'pending' AND next_at <= now()) \
-              OR (state = 'running' AND leased_until < now())",
+              OR (state = 'running' AND leased_until < now()) \
+              OR (state = 'parked' AND looks_again_at <= now())",
         order: "next_at",
         limit: "$3",
         mark: "state = 'running', holder = $1, \
                leased_until = now() + $2 * interval '1 millisecond', updated_at = now()",
         returning: "claimed.source_id, claimed.tenant, claimed.entity_key, \
                     claimed.generation, claimed.change, claimed.attempts, \
-                    claimed.event_id",
+                    claimed.event_id, \
+                    (extract(epoch FROM now() - claimed.index_asked_at) * 1000)::bigint",
     }
     .statement()
 });
@@ -210,7 +218,16 @@ const fn change_text(change: Change) -> &'static str {
 }
 
 /// The columns of a claimed row.
-type ClaimedRow = (Uuid, String, String, i64, String, i32, Option<Uuid>);
+type ClaimedRow = (
+    Uuid,
+    String,
+    String,
+    i64,
+    String,
+    i32,
+    Option<Uuid>,
+    Option<i64>,
+);
 
 impl InboxStore {
     /// Returns the intake's rows in the store behind `pool`.
@@ -357,7 +374,7 @@ impl InboxStore {
         Ok(rows
             .into_iter()
             .map(
-                |(source_id, tenant, entity, generation, change, attempts, event)| Claimed {
+                |(source_id, tenant, entity, generation, change, attempts, event, kept)| Claimed {
                     key: WorkKey {
                         source_id,
                         tenant,
@@ -371,6 +388,7 @@ impl InboxStore {
                     },
                     attempts: attempts.unsigned_abs(),
                     event,
+                    kept_for: kept.map(|kept| Duration::from_millis(kept.max(0).unsigned_abs())),
                     holder,
                     lease,
                 },
@@ -398,6 +416,7 @@ impl InboxStore {
             _ => None,
         };
         let is_applied = returned == Returned::Done;
+        let looks_again = !matches!(returned, Returned::AwaitIndex(_, None));
         let (how, delay, reason) = match returned {
             Returned::Done | Returned::Removed | Returned::StillHeld => {
                 ("done", Duration::ZERO, None)
@@ -406,28 +425,42 @@ impl InboxStore {
             Returned::Park(reason) => ("park", Duration::ZERO, Some(reason)),
             Returned::Defer(delay) => ("defer", delay, None),
             Returned::Await => ("defer", LOOKS_AGAIN, Some(NUMBER_IN_QUESTION.into())),
+            Returned::AwaitIndex(reason, again) => ("await", again.unwrap_or(LOOKS_AGAIN), reason),
         };
         let mut tx = self.pool.begin().await?;
+        // `waits` says that the patient index keeps it, so that it stays in question in between.
         let kept: Option<(bool, Option<Uuid>)> = sqlx::query_as(
-            "UPDATE inbound_work SET \
+            "UPDATE inbound_work w SET \
                state = CASE \
-                 WHEN $5 = 'defer' OR generation <> $4 THEN 'pending' \
+                 WHEN kept.waits THEN 'parked' \
+                 WHEN $5 IN ('defer', 'await') OR generation <> $4 THEN 'pending' \
                  WHEN $5 = 'done' THEN 'done' \
                  WHEN $5 = 'park' THEN 'parked' \
                  ELSE 'pending' END, \
                attempts = CASE \
+                 WHEN kept.waits THEN 0 \
                  WHEN $5 = 'defer' THEN attempts \
                  WHEN $5 = 'done' OR generation <> $4 THEN 0 \
                  ELSE attempts + 1 END, \
                next_at = CASE \
                  WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
                  ELSE now() + $6 * interval '1 millisecond' END, \
-               park_reason = CASE WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
+               looks_again_at = CASE WHEN kept.waits AND $10 \
+                 THEN now() + $6 * interval '1 millisecond' END, \
+               index_asked_at = CASE WHEN kept.waits THEN COALESCE(index_asked_at, now()) \
+                 WHEN $5 = 'retry' THEN index_asked_at END, \
+               park_reason = CASE WHEN kept.waits THEN COALESCE($7, park_reason) \
+                 WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
                is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
                holder = NULL, leased_until = NULL, updated_at = now() \
-             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
-               AND holder = $8 AND state = 'running' \
-             RETURNING generation = $4, event_id",
+             FROM (SELECT o.source_id, o.tenant, o.entity_key, o.generation = $4 \
+                 AND (CASE WHEN $7::text IS NULL THEN $5 IN ('defer', 'await') \
+                   AND o.index_asked_at IS NOT NULL ELSE $5 = 'await' END) AS waits \
+               FROM inbound_work o WHERE o.source_id = $1 AND o.tenant = $2 \
+                 AND o.entity_key = $3 FOR UPDATE) AS kept \
+             WHERE w.source_id = kept.source_id AND w.tenant = kept.tenant \
+               AND w.entity_key = kept.entity_key AND holder = $8 AND state = 'running' \
+             RETURNING w.generation = $4, event_id",
         )
         .bind(item.key.source_id)
         .bind(&item.key.tenant)
@@ -438,6 +471,7 @@ impl InboxStore {
         .bind(reason.as_deref())
         .bind(holder)
         .bind(is_applied)
+        .bind(looks_again)
         .fetch_optional(&mut *tx)
         .await?;
         let same = kept.map(|(same, _)| same);
@@ -467,14 +501,11 @@ impl InboxStore {
         let asks = if let Some(asks) = removal {
             Some((REMOVED, asks, State::NeedsDecision))
         } else {
-            reason.as_deref().map(|reason| match reason {
-                NUMBER_OF_ANOTHER_PERSON => {
-                    (NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS, State::Parked)
-                }
-                _ => match super::asks::of(reason) {
-                    Some((code, asks)) => (code, asks, State::Parked),
-                    None => (crate::failures::PARKED, reason, State::Parked),
-                },
+            reason.as_deref().map(|reason| {
+                let (code, asks) = asks_of(reason)
+                    .or_else(|| super::asks::of(reason))
+                    .unwrap_or((crate::failures::PARKED, reason));
+                (code, asks, State::Parked)
             })
         };
         if same == Some(true)
@@ -936,6 +967,7 @@ async fn bump(
              ON CONFLICT (source_id, tenant, entity_key) DO UPDATE SET \
                generation = inbound_work.generation + 1, \
                change = EXCLUDED.change, \
+               index_asked_at = NULL, looks_again_at = NULL, \
                event_id = COALESCE(EXCLUDED.event_id, inbound_work.event_id), \
                state = CASE WHEN inbound_work.state = 'running' THEN 'running' ELSE 'pending' END, \
                attempts = CASE WHEN inbound_work.state = 'running' THEN inbound_work.attempts ELSE 0 END, \

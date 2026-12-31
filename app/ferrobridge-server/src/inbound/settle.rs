@@ -13,7 +13,7 @@ use super::order::behind;
 use super::question::answered;
 use super::store::{InboxStore, Replay, WorkKey, listed};
 use crate::failures::REMOVED;
-use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
+use crate::failures::same_patient::OPEN_QUESTIONS;
 use crate::retry::{Decided, Decision};
 use crate::store::listen::INBOUND;
 
@@ -50,9 +50,11 @@ impl InboxStore {
             "UPDATE inbound_work w SET attempts = 0, next_at = now(), \
                state = CASE WHEN w.state = 'done' AND $4 = 'discarded' THEN 'done' ELSE $4 END, \
                change = CASE WHEN $4 = 'pending' THEN 'upsert' ELSE w.change END, \
-               question_dismissed_at = CASE WHEN $4 = 'discarded' AND w.park_reason = $11 \
+               question_dismissed_at = CASE WHEN $4 = 'discarded' AND w.park_reason = ANY($11) \
                  THEN clock_timestamp() ELSE w.question_dismissed_at END, \
-               is_in_doubt = w.is_in_doubt OR $4 = 'discarded' AND w.park_reason IS NOT DISTINCT FROM $11, \
+               is_in_doubt = w.is_in_doubt OR $4 = 'discarded' AND COALESCE(w.park_reason = ANY($11), false), \
+               looks_again_at = NULL, \
+               index_asked_at = CASE WHEN $4 = 'pending' THEN w.index_asked_at END, \
                settled_by = $5, settled_reason = $6, settled_at = now(), updated_at = now() \
              WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
                AND (w.state = 'parked' OR w.state = 'done' AND EXISTS ( \
@@ -69,7 +71,7 @@ impl InboxStore {
         .bind(crate::failures::inbound_key(key))
         .bind(REMOVED)
         .bind(crate::failures::state_name(State::NeedsDecision))
-        .bind(NUMBER_OF_ANOTHER_PERSON)
+        .bind(OPEN_QUESTIONS)
         .execute(&mut *tx)
         .await?
         .rows_affected()

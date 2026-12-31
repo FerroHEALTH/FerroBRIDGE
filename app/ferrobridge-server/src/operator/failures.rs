@@ -41,8 +41,12 @@ use crate::etl::launch::Launcher;
 use crate::etl::{Retry, RunOptions};
 use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
+use crate::failures::same_patient::{
+    DECIDED_IN_THE_INDEX, NUMBER_OF_ANOTHER_PERSON, OPEN_QUESTIONS,
+};
 use crate::failures::words::{close_unasked, is_on_words};
 use crate::hl7v2::correction::signed::{self, Unaligned};
+use crate::identity_source::index::Keeps;
 use crate::inbound::settle;
 use crate::inbound::store::InboxStore;
 use crate::misfiled::carry::CarryError;
@@ -233,10 +237,12 @@ async fn dismiss(
 /// message is taken when its sender sends it again.
 async fn same_patient(
     Lane(queue): Lane<Queue>,
+    State(facade): State<Option<Arc<Facade>>>,
     access: Access,
     axum::Json(settle): axum::Json<Settle>,
 ) -> Result<Response, Refused> {
-    let (decided, outcomes) = each_said_the_same(&queue, &access, &settle).await?;
+    let through = (&*queue, facade.as_deref());
+    let (decided, outcomes) = each_said_the_same(through, &access, &settle).await?;
     audited!(
         decided.by.as_str(),
         "failures-same-patient",
@@ -258,7 +264,7 @@ async fn same_patient(
 /// # Errors
 /// Returns the refusals of [`decided`] and of a store that does not answer.
 async fn each_said_the_same(
-    queue: &Queue,
+    (queue, facade): (&Queue, Option<&Facade>),
     access: &Access,
     settle: &Settle,
 ) -> Result<(Decided, Vec<Outcome>), Refused> {
@@ -273,11 +279,32 @@ async fn each_said_the_same(
             Some(target) if settle.ids.len() > 1 && has_merge(queue, target).await? => {
                 OutcomeKind::MergeStays
             }
-            Some(target) => said_the_same(queue, target, &decided).await?,
+            Some(target) => said_the_same((queue, facade), target, &decided).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
     Ok((decided, outcomes))
+}
+
+/// Whether whose the number of the open failure `target` is, is answered in the patient index: it
+/// keeps the registration, or it decides that itself and `target` is a message. A registration that
+/// was refused before the index did so goes there when it is applied, whatever is said here.
+async fn is_answered_in_the_index(target: &Target, facade: Option<&Facade>) -> bool {
+    let code = target.reason_code.as_str();
+    if code == DECIDED_IN_THE_INDEX || code != NUMBER_OF_ANOTHER_PERSON && is_open_question(code) {
+        return true;
+    }
+    match facade {
+        Some(facade) if target.lane == failures::Lane::Hl7v2 && is_open_question(code) => {
+            facade.settings().subject.identity().keeps_holder().await == Keeps::Stated
+        }
+        _ => false,
+    }
+}
+
+/// Whether `code` asks whose a number is.
+fn is_open_question(code: &str) -> bool {
+    OPEN_QUESTIONS.contains(&code)
 }
 
 /// Records what `decided` says of the open failure `target`, and applies it when the bridge
@@ -286,10 +313,13 @@ async fn each_said_the_same(
 /// # Errors
 /// Returns the refusal of a store that could not be written.
 async fn said_the_same(
-    queue: &Queue,
+    (queue, facade): (&Queue, Option<&Facade>),
     target: &Target,
     decided: &Decided,
 ) -> Result<OutcomeKind, Refused> {
+    if is_answered_in_the_index(target, facade).await {
+        return Ok(OutcomeKind::AnsweredInTheIndex);
+    }
     let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
     let failure = (target.lane, target.record_key.as_str());
     let by = (decided.by.as_str(), decided.reason.as_str());

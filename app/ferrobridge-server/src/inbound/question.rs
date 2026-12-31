@@ -10,11 +10,14 @@
 use std::time::Duration;
 
 use ferrobridge_operator_api::failures::Lane;
+use ihe_iti::pixm::identifier::SourceIdentifier;
+use secrecy::ExposeSecret as _;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::asks::NUMBER_IN_QUESTION;
 use super::store::{InboxStore, WorkKey};
-use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
+use crate::failures::same_patient::OPEN_QUESTIONS;
 use crate::store::listen::INBOUND;
 
 /// How long a merge waits for an answer before it looks again by itself. The answer wakes it, so
@@ -83,7 +86,7 @@ impl Open {
     /// wait for each other.
     fn turn(&self) -> Turn {
         let reason = self.park_reason.as_deref();
-        let is_asked = reason == Some(NUMBER_OF_ANOTHER_PERSON);
+        let is_asked = reason.is_some_and(|reason| OPEN_QUESTIONS.contains(&reason));
         let awaits = reason == Some(NUMBER_IN_QUESTION);
         match self.state.as_str() {
             "parked" if is_asked || awaits => {
@@ -244,8 +247,9 @@ pub(super) async fn out_of_doubt(
     key: &WorkKey,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE inbound_work SET is_in_doubt = false \
-         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND is_in_doubt",
+        "UPDATE inbound_work SET is_in_doubt = false, index_asked_at = NULL \
+         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
+           AND (is_in_doubt OR index_asked_at IS NOT NULL)",
     )
     .bind(key.source_id)
     .bind(&key.tenant)
@@ -253,6 +257,60 @@ pub(super) async fn out_of_doubt(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Has the registrations look again at once that the patient index keeps for a data steward, now
+/// that it says that the patient who has one of `numbers`, each a system and a value, was updated.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when a statement fails.
+pub(crate) async fn index_answered(
+    pool: &PgPool,
+    numbers: &[SourceIdentifier],
+) -> Result<(), sqlx::Error> {
+    let (systems, values): (Vec<&str>, Vec<&str>) = numbers
+        .iter()
+        .map(|number| (number.system(), number.value().expose_secret()))
+        .unzip();
+    let mut tx = pool.begin().await?;
+    let woken: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE inbound_work w SET looks_again_at = now(), next_at = now() \
+         FROM unnest($1::text[], $2::text[]) AS named (system, value) \
+         WHERE w.state = 'parked' AND w.index_asked_at IS NOT NULL AND w.entity_key = named.value \
+           AND (w.tenant = named.system OR EXISTS (SELECT FROM inbound_tenant t \
+             WHERE t.source_id = w.source_id AND t.tenant = w.tenant \
+               AND t.identifier_system = named.system)) \
+         RETURNING w.source_id",
+    )
+    .bind(systems)
+    .bind(values)
+    .fetch_all(&mut *tx)
+    .await?;
+    for source in std::collections::BTreeSet::from_iter(woken) {
+        INBOUND.notify(&mut tx, &source.to_string()).await?;
+    }
+    tx.commit().await
+}
+
+/// How long the bridge sends a registration again that the patient index keeps.
+const SENT_AGAIN_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// The least time between two of these.
+const SENT_AGAIN_AFTER: Duration = Duration::from_secs(15 * 60);
+
+/// The most time between two of these.
+const SENT_AGAIN_WITHIN: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Returns after how long a registration is sent again that the patient index keeps for `waited`
+/// already: 15 minutes at first, each time twice as long up to a day, `None` after 30 days.
+///
+/// An update of the patient in the index wakes it before that ([`index_answered`]).
+pub(super) fn sent_again(waited: Duration) -> Option<Duration> {
+    (waited < SENT_AGAIN_FOR).then(|| {
+        waited
+            .saturating_add(SENT_AGAIN_AFTER)
+            .min(SENT_AGAIN_WITHIN)
+    })
 }
 
 /// Returns how many merges into the number of the item `key` wait for an answer about it.
@@ -276,4 +334,28 @@ pub(super) async fn joining(
     .bind(&key.entity)
     .fetch_one(connection)
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::sent_again;
+
+    #[test]
+    fn what_the_index_keeps_is_sent_again_ever_later_and_not_for_ever() {
+        let mut waited = Duration::ZERO;
+        let mut minutes = Vec::new();
+        while let Some(delay) = sent_again(waited) {
+            minutes.push(delay.as_secs() / 60);
+            waited += delay;
+        }
+        assert_eq!(
+            Some(&[15, 30, 60, 120, 240, 480, 960, 1440, 1440][..]),
+            minutes.get(..9)
+        );
+        assert!(minutes.iter().skip(7).all(|one| *one == 1440), "once a day");
+        let days = waited.as_secs() / 86_400;
+        assert!((30..32).contains(&days), "it ends after 30 days: {days}");
+    }
 }

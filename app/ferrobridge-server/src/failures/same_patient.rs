@@ -12,6 +12,7 @@ use ferrobridge_operator_api::failures::{EntryKind, Lane};
 use sqlx::{PgConnection, PgPool};
 
 use super::{kind_name, lane_name};
+use crate::identity::store::Asked;
 
 /// What the history of a refused message says once another one was taken by what was said of it.
 const USED: &str = "another message about the same two people was taken by this decision";
@@ -30,6 +31,97 @@ pub(crate) const NUMBER_OF_ANOTHER_PERSON: &str = "number-of-another-person";
 
 /// What [`NUMBER_OF_ANOTHER_PERSON`] asks of a person about a registration.
 pub(crate) const REGISTRATION_ASKS: &str = "the patient index has another person under this patient number, with another given name and another birth date, or such a message came before and this one leaves out the given name or the birth date. The patient index was told nothing. Look whose number it is. One patient: say so here, and the patient index then shows this name and birth date instead of its own. Two persons: give the second one a number of their own at the source and dismiss this; never write them over the first one in the patient index, which mixes their records";
+
+/// The reason code of a registration that the patient index keeps for a data steward.
+pub(crate) const WAITS: &str = "waits-for-the-patient-index";
+
+/// The reason code of [`WAITS`] for a registration that says that the patient died.
+pub(crate) const DEATH_WAITS: &str = "death-waits-for-the-patient-index";
+
+/// The reason code of a registration of whom a data steward said that they are another patient.
+pub(crate) const OWN_NUMBER: &str = "needs-a-number-of-their-own";
+
+/// The reason code of a death that the patient index does not write on the patient who has the
+/// number, and does not keep.
+pub(crate) const DEATH_REFUSED: &str = "death-before-its-correction";
+
+/// The reason code of a message that is held because the patient index decides whose its number is.
+pub(crate) const DECIDED_IN_THE_INDEX: &str = "number-decided-in-the-patient-index";
+
+/// Every reason code of a registration with which it is open whose its number is.
+pub(crate) const OPEN_QUESTIONS: [&str; 5] = [
+    NUMBER_OF_ANOTHER_PERSON,
+    WAITS,
+    DEATH_WAITS,
+    OWN_NUMBER,
+    DEATH_REFUSED,
+];
+
+/// What each code of a registration that the patient index refused asks of a person.
+const INDEX_ASKS: [(&str, &str); 4] = [
+    (
+        WAITS,
+        "not yet in the patient index, kept there for a data steward: this patient number is of a patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. Until then nothing of this message is in a record, and a result with another given name or birth date than the patient who has the number is held. The bridge sends this again by itself. One patient: it is stored then. Two persons: give the second one a number of their own at the source and dismiss this",
+    ),
+    (
+        DEATH_WAITS,
+        "this message says that the patient died, and the death is in no record yet. It is kept in the patient index for a data steward: this patient number is of a living patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. The bridge sends this again by itself. One patient: it is stored then. When it cannot wait, send the correction first, then the death in a new message. Two persons: give the second one a number of their own at the source and dismiss this",
+    ),
+    (
+        OWN_NUMBER,
+        "a data steward said in the patient index that this is another patient than the one who has this patient number, so this person needs a number of their own. Nothing of this message is stored. Give them the number at the source, have what came for them sent again under it, their held results too, and dismiss this. Is it one patient after all: ask the data steward, then retry this",
+    ),
+    (
+        DEATH_REFUSED,
+        "this message says that the patient died, and nothing of it is stored: the living patient who has this number in the patient index differs from this one. One patient: send the correction first, then the death in a new message. Two persons: give the second one a number of their own at the source. Then dismiss this",
+    ),
+];
+
+/// Returns the reason code and what is asked of a person for a registration parked for `reason`,
+/// `None` for one about something else than whose its number is.
+pub(crate) fn asks_of(reason: &str) -> Option<(&'static str, &'static str)> {
+    std::iter::once((NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS))
+        .chain(INDEX_ASKS)
+        .find(|(code, _)| *code == reason)
+}
+
+/// Whether the patient index keeps what is parked for `reason`, so that it is sent again.
+pub(crate) fn is_kept_there(reason: &str) -> bool {
+    [WAITS, DEATH_WAITS].contains(&reason)
+}
+
+/// Returns who is asked whose the number `value` of the identifier system `system` is, by a
+/// registration of any source that is still open, `None` when nobody is.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when the query fails.
+pub(crate) async fn asked_whose(
+    pool: &PgPool,
+    (system, value): (&str, &str),
+) -> Result<Option<Asked>, sqlx::Error> {
+    let codes: Vec<String> = sqlx::query_scalar(
+        "SELECT f.reason_code FROM failure f \
+         WHERE f.inbound_entity = $2 AND f.lane = $3 AND f.reason_code = ANY($4) \
+           AND f.state NOT IN ('resolved', 'dismissed') \
+           AND (f.inbound_tenant = $1 OR EXISTS (SELECT FROM inbound_tenant t \
+             WHERE t.source_id = f.inbound_source AND t.tenant = f.inbound_tenant \
+               AND t.identifier_system = $1))",
+    )
+    .bind(system)
+    .bind(value)
+    .bind(lane_name(Lane::Inbound))
+    .bind(OPEN_QUESTIONS)
+    .fetch_all(pool)
+    .await?;
+    let asked = codes.iter().map(|code| {
+        if code == NUMBER_OF_ANOTHER_PERSON {
+            Asked::Here
+        } else {
+            Asked::InTheIndex
+        }
+    });
+    Ok(asked.max())
+}
 
 /// Records on `connection` that `by` said, for `reason`, that the open failure `record_key` of
 /// `lane` is about the patient who has the number, and returns whether it asks for that.

@@ -44,6 +44,7 @@ use crate::identity::record::Identifier;
 use crate::identity::record::IdentifierQuery;
 use crate::identity::record::SourceVersion;
 use crate::identity::record::SystemMatch;
+use crate::identity::store::Asked;
 use crate::identity::store::EntryWrite;
 use crate::identity::store::NumbersOf;
 use crate::identity::store::Store;
@@ -252,6 +253,14 @@ impl Store for StateStore {
 
     fn listened(&self) -> Option<Arc<Listened>> {
         self.copy.as_ref().map(IdentityCopy::listened)
+    }
+
+    async fn asked_whose(&self, number: &SourceIdentifier) -> Result<Option<Asked>, StoreError> {
+        let named = (number.system(), number.value().expose_secret());
+        let asked = crate::failures::same_patient::asked_whose(&self.pool, named).await;
+        asked.map_err(|source| StoreError::Database {
+            source: Box::new(source),
+        })
     }
 
     async fn numbers_of(
@@ -814,6 +823,7 @@ mod tests {
         assert!(refused(&map.committed(&source).await));
         let number = SourceIdentifier::new("urn:oid:2.999.1", "n-1".into()).expect("a number");
         assert!(refused(&map.numbers_of("u").await));
+        assert!(refused(&map.asked_whose(&number).await));
         assert!(refused(&map.record_number(&binding, &number).await));
         for of in [
             NumbersOf::Composition("u"),

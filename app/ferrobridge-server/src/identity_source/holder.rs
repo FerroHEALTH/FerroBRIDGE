@@ -127,6 +127,14 @@ fn is_a_name(named: Option<&str>) -> bool {
     !matches!(named, Some("temp" | "anonymous"))
 }
 
+/// Whether `c` stands between two parts of a name, as the marks between initials do: it is no
+/// letter, no digit and no accent of its own.
+// NOTE: no specification governs this: our own design, and the same as FerroPIX has it
+// (FerroHEALTH/FerroPIX#1447), so that both read "J/M" as "Johannes".
+fn is_between(c: char) -> bool {
+    !c.is_alphanumeric() && !matches!(c, '\u{300}'..='\u{36f}')
+}
+
 impl Stated {
     /// Returns what the FHIR `patient` states.
     #[must_use]
@@ -164,7 +172,7 @@ impl Stated {
     fn from_parts<'a>(given: impl Iterator<Item = &'a str>, birth: Option<&str>) -> Self {
         Self {
             given: given
-                .flat_map(|name| name.split(|c: char| c.is_whitespace() || matches!(c, '.' | '-')))
+                .flat_map(|name| name.split(is_between))
                 .map(fhir_search::string::fold)
                 .filter(|name| !name.is_empty())
                 .collect(),
@@ -574,6 +582,25 @@ mod tests {
                 "{given}"
             );
         }
+    }
+
+    #[test]
+    fn initials_are_the_names_they_begin_whatever_stands_between_them() {
+        let first = (&["Johannes"][..], "1940-01-01");
+        for given in ["J.M.", "J/M", "J,M", "J. M.", "J.-M."] {
+            assert_eq!(
+                Compared::OtherBirth,
+                compared((&[given], "1985-06-15"), first),
+                "{given}"
+            );
+        }
+        assert_eq!(Compared::Another, compared((&["B/M"], "1985-06-15"), first));
+        // An accent that is a character of its own parts no name.
+        let line = (&["Line"][..], "1940-01-01");
+        assert_eq!(
+            Compared::Another,
+            compared((&["Ce\u{301}line"], "1985-06-15"), line)
+        );
     }
 
     #[test]

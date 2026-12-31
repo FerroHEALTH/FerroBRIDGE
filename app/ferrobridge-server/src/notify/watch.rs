@@ -116,13 +116,11 @@ async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
          ORDER BY f.id LIMIT $3",
     )
     .bind(
-        [
-            crate::failures::PARKED,
-            crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON,
-        ]
-        .into_iter()
-        .chain(crate::inbound::asks::codes())
-        .collect::<Vec<_>>(),
+        [crate::failures::PARKED]
+            .into_iter()
+            .chain(crate::failures::same_patient::OPEN_QUESTIONS)
+            .chain(crate::inbound::asks::codes())
+            .collect::<Vec<_>>(),
     )
     .bind(Event::Parked.name())
     .bind(PARKED_MOST)

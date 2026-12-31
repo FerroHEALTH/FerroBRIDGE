@@ -40,12 +40,15 @@ use super::told::{Told, is_merge, is_replaced_by, named_survivor};
 use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
-use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
+use crate::failures::same_patient::{
+    DEATH_REFUSED, DEATH_WAITS, NUMBER_OF_ANOTHER_PERSON, OWN_NUMBER, WAITS,
+};
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::store::Store;
 use crate::identity_source::IdentitySource;
 use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Stated};
+use crate::identity_source::index::{Keeps, Refusal};
 use crate::retry::Failure;
 use crate::sources::Source;
 use crate::sources::document::{Document, Tenant};
@@ -248,7 +251,7 @@ impl Apply {
                     }
                     let correction = match why.failure {
                         Failure::Poisoned => {
-                            self.correction(source, &tenant, item, (&next, &told))
+                            self.correction(source, &tenant, item, (&next, &why.reason, &told))
                                 .await?
                         }
                         Failure::Transient => None,
@@ -277,7 +280,8 @@ impl Apply {
     }
 
     /// Applies the first update among `later` that says anew who the `refused` one is about and is
-    /// not refused itself, and returns its place, `None` when there is none.
+    /// not refused itself, and returns its place, `None` when there is none. `why` is the reason
+    /// that one was refused for.
     ///
     /// # Errors
     /// Returns the failure of an update that may be taken at a repeat.
@@ -286,17 +290,20 @@ impl Apply {
         source: &Source,
         tenant: &Tenant,
         item: &Claimed,
-        (refused, later): (&Told<'_>, &VecDeque<Told<'_>>),
+        (refused, why, later): (&Told<'_>, &str, &VecDeque<Told<'_>>),
     ) -> Result<Option<usize>, Failed> {
         if is_merge(&refused.patient) {
             return Ok(None);
         }
         let earlier = Stated::of(&refused.patient);
+        // A death that waits in the index is not dropped for a message that does not say it.
+        let is_dead = why == DEATH_WAITS;
         for (at, next) in later.iter().enumerate() {
             let behind = later.iter().skip(at.saturating_add(1));
             let stated = Stated::of(&next.patient);
             if is_merge(&next.patient)
                 || next.is_said_again(behind)
+                || is_dead && !says_death(&next.patient)
                 || !stated.says_no_less_than(&earlier)
                 || stated.compared(&earlier) == Compared::Another
             {
@@ -333,14 +340,20 @@ impl Apply {
         }
         let key = &item.key;
         let update = event.or(item.event).filter(|_| survivor.is_none());
-        let differs = self.is_the_holder((key, update), &local, &patient).await?;
+        let is_merge = survivor.is_some();
+        let differs = self
+            .is_the_holder((item, update, is_merge), &local, &patient)
+            .await?;
         // Before the feed, since a second attempt finds the new one in the index. Two patients who
         // are joined can well be named otherwise.
-        if let (Some(kind), Some(inbox), None) = (differs, self.inbox.as_ref(), &survivor) {
-            inbox
-                .changed(key, kind)
-                .await
-                .map_err(|error| unlisted(&error))?;
+        let mut noted = Vec::new();
+        if let (Some(inbox), None) = (self.inbox.as_ref(), &survivor) {
+            for kind in differs {
+                let is_new = inbox.changed(key, *kind).await;
+                if is_new.map_err(|error| unlisted(&error))? {
+                    noted.push(*kind);
+                }
+            }
         }
         let place = self.reserve().await?;
         self.hold_on(item).await?;
@@ -352,11 +365,10 @@ impl Apply {
                 .merge((&local, survivor), &patient)
                 .await
                 .map_err(|error| fed_failed(&error))?,
-            None => self
-                .identity
-                .feed(&local, &patient)
-                .await
-                .map_err(|error| fed_failed(&error))?,
+            None => match self.identity.feed(&local, &patient).await {
+                Ok(receipt) => receipt,
+                Err(error) => return Err(self.not_fed(key, &error, (resolved, &noted)).await?),
+            },
         };
         let kinds = warned(
             &receipt,
@@ -374,6 +386,28 @@ impl Apply {
         }
         self.hold_on(item).await?;
         self.ensure_ehr(&local).await
+    }
+
+    /// Returns how the update of `patient` fails the item `key`, which the index answered with
+    /// `error`, and takes back what was `noted` of it when nothing of it was changed there.
+    ///
+    /// # Errors
+    /// Returns the failure of a store that could not be written.
+    async fn not_fed(
+        &self,
+        key: &WorkKey,
+        error: &FeedError,
+        (patient, noted): (&Value, &[NoticeKind]),
+    ) -> Result<Failed, Failed> {
+        let failed = refused_whose(error, patient).unwrap_or_else(|| fed_failed(error));
+        if let Some(inbox) = self.inbox.as_ref()
+            && failed.failure == Failure::Poisoned
+            && !noted.is_empty()
+        {
+            let unchanged = inbox.unchanged(key, noted).await;
+            unchanged.map_err(|error| unlisted(&error))?;
+        }
+        Ok(failed)
     }
 
     /// Holds `item` for another lease, or fails when another worker took it over since.
@@ -464,17 +498,22 @@ impl Apply {
         })
     }
 
-    /// Fails the item `key` when `patient` is another person than the one who has the number
+    /// Fails the `item` when `patient` is another person than the one who has the number
     /// `local`, before the index replaces the one by the other, but when an operator said that they
-    /// are the same. Returns which of the two differs when one does. While an operator is asked
+    /// are the same. Returns what differs of one who goes to the index. While an operator is asked
     /// whose the number is, or once that was dismissed after the update `event` came, a patient
     /// without a name or a birth date answers nothing.
+    ///
+    /// An index that states that it never writes one person over another decides itself, whatever an
+    /// operator said here, and is sent the update. That holds for no merge, whose sender says that
+    /// the two are one, and for no patient without a name or a birth date.
     async fn is_the_holder(
         &self,
-        (key, event): (&WorkKey, Option<Uuid>),
+        (item, event, is_merge): (&Claimed, Option<Uuid>, bool),
         local: &SourceIdentifier,
         patient: &fhir_types::r4::patient::Patient,
-    ) -> Result<Option<NoticeKind>, Failed> {
+    ) -> Result<&'static [NoticeKind], Failed> {
+        let key = &item.key;
         let stated = Stated::of_typed(patient);
         let compared = if stated.tells() {
             let compared = self
@@ -486,13 +525,29 @@ impl Apply {
         } else {
             Compared::Same
         };
+        if compared == Compared::Another && stated.tells() && !is_merge {
+            match (self.identity.keeps_holder().await, item.kept_for) {
+                (Keeps::Stated, None) => {
+                    return Ok(&[NoticeKind::GivenName, NoticeKind::BirthDate]);
+                }
+                // A data steward answered it.
+                (Keeps::Stated, Some(_)) => return Ok(&[]),
+                (Keeps::Unanswered, Some(_)) => {
+                    return Err(Failed {
+                        failure: Failure::Transient,
+                        reason: Cow::Borrowed("holder-unavailable"),
+                    });
+                }
+                (Keeps::Unanswered, None) | (Keeps::NotStated, _) => {}
+            }
+        }
         match compared {
             Compared::Another if !self.is_said_the_same(key).await? => {
                 Err(refused(NUMBER_OF_ANOTHER_PERSON))
             }
-            Compared::Another | Compared::Same => Ok(None),
-            Compared::OtherName => Ok(Some(NoticeKind::GivenName)),
-            Compared::OtherBirth => Ok(Some(NoticeKind::BirthDate)),
+            Compared::Another | Compared::Same => Ok(&[]),
+            Compared::OtherName => Ok(&[NoticeKind::GivenName]),
+            Compared::OtherBirth => Ok(&[NoticeKind::BirthDate]),
         }
     }
 
@@ -716,6 +771,23 @@ fn survivor_of(patient: &Value, tenant: &Tenant) -> Result<Option<SourceIdentifi
         }
         _ => Err(refused("merge-survivor-unidentified")),
     }
+}
+
+/// Whether `patient`, a FHIR `Patient`, states that they died.
+fn says_death(patient: &Value) -> bool {
+    patient.get("deceasedDateTime").is_some()
+        || patient.get("deceasedBoolean").and_then(Value::as_bool) == Some(true)
+}
+
+/// Returns how an update of `patient` fails the item when the identity source refused it with
+/// `error` over whose the number is, `None` for every other reason.
+fn refused_whose(error: &FeedError, patient: &Value) -> Option<Failed> {
+    Some(refused(match Refusal::of(error)? {
+        Refusal::Kept if says_death(patient) => DEATH_WAITS,
+        Refusal::Kept => WAITS,
+        Refusal::SaidAnother => OWN_NUMBER,
+        Refusal::Death => DEATH_REFUSED,
+    }))
 }
 
 /// Returns how a failed ITI-104 message fails the item: `5xx`, `429`, `423`,

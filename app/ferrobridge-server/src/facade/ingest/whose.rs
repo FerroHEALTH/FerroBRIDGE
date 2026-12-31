@@ -28,9 +28,14 @@ use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
 use crate::identity::ehr;
 use crate::identity::person::Person;
+use crate::identity::store::{Asked, Store};
 use crate::identity::subject::{PATIENT, Subject};
 use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Found, Held, Stated};
+use crate::identity_source::index::Keeps;
+
+/// What a sender and the failures queue read while the patient index decides whose a number is.
+pub(crate) const DECIDED_THERE: &str = "whose this patient number is, is answered in the patient index, under Same patient?: the patient it has under this number has another given name or birth date. Nothing of this is stored. One patient: send this again once the patient index shows this given name and birth date. Two persons: give the second one a number of their own at the source, and send this again under it; never write them over the first one in the patient index, which mixes their records";
 
 /// Why nothing is stored for a patient who is not the one that has the number.
 const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this again";
@@ -95,6 +100,77 @@ pub(crate) fn another_person() -> Refused {
         Issue::error(IssueType::Conflict).diagnosing(ANOTHER_PERSON),
     )
     .with_cause(Cause::AnotherPerson)
+}
+
+/// Whose a message is of whom something differs from the one who has the number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Whose {
+    /// Of the one who has it, as far as the bridge knows.
+    OfTheHolder,
+    /// Of another person, and an operator of the bridge can say otherwise.
+    Anothers,
+    /// Of another person, and the identity source gave no answer now whether it decides that.
+    AnothersUnanswered,
+    /// It is decided at the identity source, and nothing is stored before.
+    DecidedThere,
+}
+
+/// Returns whose what is sent about `patient` is, a FHIR `Patient` who `compared` so with the one
+/// who has their number at the identity source of `settings`.
+///
+/// While `store` holds a registration of which it is asked there whose the number is, one
+/// difference is enough. One without a difference costs no question.
+///
+/// # Errors
+///
+/// Returns the refusal of a store that does not answer.
+pub(crate) async fn whose(
+    (settings, store): (&Settings, &dyn Store),
+    patient: &Value,
+    compared: Compared,
+) -> Result<Whose, Refused> {
+    if compared == Compared::Same {
+        return Ok(Whose::OfTheHolder);
+    }
+    let asked = match settings.subject.patient(patient) {
+        Ok(Subject::Identified(number)) => store.asked_whose(&number).await,
+        _ => Ok(None),
+    };
+    let asked = asked.map_err(|error| store_refusal(&error))?;
+    if asked == Some(Asked::InTheIndex) {
+        return Ok(Whose::DecidedThere);
+    }
+    let is_another = compared == Compared::Another;
+    if !is_another && asked.is_none() {
+        return Ok(Whose::OfTheHolder);
+    }
+    Ok(match settings.subject.identity().keeps_holder().await {
+        Keeps::Stated => Whose::DecidedThere,
+        Keeps::Unanswered if is_another => Whose::AnothersUnanswered,
+        Keeps::NotStated if is_another => Whose::Anothers,
+        Keeps::Unanswered | Keeps::NotStated => Whose::OfTheHolder,
+    })
+}
+
+/// Returns the refusal of what is sent while it is decided at the identity source whose the number
+/// is.
+pub(crate) fn decided_there() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(DECIDED_THERE),
+    )
+    .with_cause(Cause::DecidedInTheIndex)
+}
+
+/// Returns the refusal, for now, of what an operator said is of the one who has the number, while
+/// the identity source does not say whether it decides that itself.
+pub(crate) fn not_known_who_decides() -> Refused {
+    Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        Issue::error(IssueType::Transient).diagnosing(
+            "the identity source did not say whether it decides itself whose the patient number is: nothing is stored; send this again",
+        ),
+    )
 }
 
 /// What the identity source said of a number before the patient of it was read whole.
@@ -221,12 +297,15 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns a `409` with [`Cause::AnotherPerson`], and the refusals of [`compared`].
+    /// Returns a `409` with [`Cause::AnotherPerson`] or [`Cause::DecidedInTheIndex`], and the
+    /// refusals of [`compared`] and [`whose`].
     pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
         for patient in patients {
             let found = compared(self.settings, (patient, None), &self.on_behalf).await?;
-            if found.compared == Compared::Another {
-                return Err(another_person());
+            match whose((self.settings, self.store), patient, found.compared).await? {
+                Whose::OfTheHolder => {}
+                Whose::Anothers | Whose::AnothersUnanswered => return Err(another_person()),
+                Whose::DecidedThere => return Err(decided_there()),
             }
         }
         Ok(())

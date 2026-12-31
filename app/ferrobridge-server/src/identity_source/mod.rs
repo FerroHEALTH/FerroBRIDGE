@@ -19,6 +19,7 @@ pub mod demographics;
 pub mod domains;
 pub mod feed;
 pub mod holder;
+pub mod index;
 pub mod merged;
 pub mod subscription;
 

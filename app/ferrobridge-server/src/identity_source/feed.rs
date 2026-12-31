@@ -29,6 +29,7 @@ use ihe_iti::pmir::feed::{Event, Feed, PatientIdentity, ResponseId, refusal};
 use secrecy::ExposeSecret as _;
 
 use super::cache::PseudonymCache;
+use crate::inbound::question::index_answered;
 use crate::misfiled::{CheckError, Misfiled, Scope};
 use crate::smart::{Routed, Smart};
 
@@ -239,6 +240,11 @@ async fn receive(State(receiver): State<Receiver>, headers: HeaderMap, body: Byt
     if let Err(error) = receiver.look_at_updated(&feed).await {
         tracing::warn!(error = %ferrohealth_server::run::chain(&error), "the records of an updated patient could not be looked at; the message is refused for the identity source to send again");
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    // NOTE: no specification governs this: our own design; what waits looks again by itself, so a
+    // store that does not answer delays it and refuses no message.
+    if let Err(error) = index_answered(receiver.cache.pool(), &updated(&feed)).await {
+        tracing::warn!(reason = %crate::indicators::reason(&error), "the registrations that the patient index keeps could not be woken");
     }
     let response_id = uuid::Uuid::new_v4().hyphenated().to_string();
     let acknowledged = ResponseId::new(&response_id)

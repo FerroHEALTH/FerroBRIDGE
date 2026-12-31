@@ -148,6 +148,10 @@ pub struct Failure {
     /// settled, `None` when nothing does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behind: Option<Behind>,
+    /// When the bridge sends it again by itself, RFC 3339 UTC, when the patient index keeps it for a
+    /// data steward. `None` when nothing is sent again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_again_at: Option<String>,
 }
 
 /// A merge of two patients that waits, by their numbers. Its `Debug` names neither.
@@ -363,6 +367,8 @@ pub enum OutcomeKind {
     /// A merge of two patients waits for a decision of its own, and the failure stays open: the
     /// message before it is dropped, or it was retried or answered together with other failures.
     MergeStays,
+    /// Whose the number is, is answered in the patient index and not here; nothing changes.
+    AnsweredInTheIndex,
 }
 
 /// The body of `POST /operator/failures/{id}/move`: why the composition goes

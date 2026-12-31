@@ -23,7 +23,10 @@ use super::visit::read;
 use super::{Face, Routed};
 use super::{failed, intake, repeat};
 use crate::facade::Settings;
-use crate::facade::ingest::whose::{Ahead, another_person, asked_ahead, compared};
+use crate::facade::ingest::whose::{
+    Ahead, Whose, another_person, asked_ahead, compared, decided_there, not_known_who_decides,
+    whose,
+};
 use crate::failures::same_patient::Decision;
 use crate::identity::message::MessageKey;
 use crate::identity::subject::PATIENT;
@@ -118,7 +121,8 @@ impl Face {
     ///
     /// # Errors
     ///
-    /// Returns [`Settled::Refused`] for another person, and for an identity source that does
+    /// Returns [`Settled::Refused`] for another person, for one of whom the patient index decides
+    /// that, and for an identity source that does
     /// not answer.
     pub(super) async fn is_the_holder(
         &self,
@@ -151,6 +155,17 @@ impl Face {
         tally.people = people.map(|people| {
             repeat::written(&self.facade.store().digest(PEOPLE, people.expose_secret()))
         });
+        let store = self.facade.store();
+        let whose = whose((settings, store), patient, found.compared).await;
+        let whose = whose.map_err(Settled::Refused)?;
+        if whose == Whose::DecidedThere {
+            if let Some(sent) = &sent
+                && found.compared == Compared::Another
+            {
+                self.asked_there(message, bundle, sent).await?;
+            }
+            return Err(Settled::Refused(decided_there()));
+        }
         let (field, text) = match found.compared {
             Compared::Same => return Ok(false),
             Compared::OtherName => (5, OTHER_NAME),
@@ -160,6 +175,10 @@ impl Face {
                     .said_the_same(tally.people.as_deref(), own.as_deref())
                     .await;
                 if tally.said.is_some() {
+                    // The answer of a data steward goes before what was said here.
+                    if whose == Whose::AnothersUnanswered {
+                        return Err(Settled::Refused(not_known_who_decides()));
+                    }
                     return Ok(true);
                 }
                 return Err(Settled::Refused(another_person()));
@@ -169,6 +188,32 @@ impl Face {
             .notices
             .push((Location::segment("PID", 1).with_field(field), text));
         Ok(false)
+    }
+
+    /// Hands the registration in the `message` of a visit that was `sent`, whose maps wrote `bundle`,
+    /// on to the patient index, which asks a data steward whose its number is. The visit itself is
+    /// stored when the message comes again after the answer.
+    ///
+    /// Any other message says too little of its patient, or is known by its event when it comes
+    /// again, so it asks nobody.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Face::store_patient`].
+    async fn asked_there(
+        &self,
+        message: &Message,
+        bundle: &Value,
+        sent: &Sent<'_>,
+    ) -> Result<(), Settled> {
+        let is_of_a_visit = read::trigger(message).is_some();
+        if !is_of_a_visit || intake::trigger(message) != Some(intake::Trigger::Upsert) {
+            return Ok(());
+        }
+        let delivered = (sent.routed, Run::Delivery);
+        self.store_patient(message, bundle, delivered, (sent.key, false))
+            .await
+            .map(drop)
     }
 
     /// Whether an earlier delivery of the `message` that was `sent`, whose maps wrote `bundle`,
