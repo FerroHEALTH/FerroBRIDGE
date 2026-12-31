@@ -70,7 +70,8 @@ pub struct Settings {
     pub lease: Duration,
     /// The retry policy.
     pub policy: Policy,
-    /// How long an idle worker waits before it looks again unwoken.
+    /// The longest an idle worker waits before it looks again unwoken; an
+    /// item that is due earlier ends the wait.
     pub idle: Duration,
 }
 
@@ -204,6 +205,20 @@ impl Pool {
         self.settings.policy.next(failure, attempts, random)
     }
 
+    /// Applies one due item, or returns how long to rest when none was due:
+    /// until the next item is, `idle` at most.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when a claim, a release or the read fails.
+    async fn turn(&self) -> Result<Option<Duration>, sqlx::Error> {
+        if self.step().await? {
+            return Ok(None);
+        }
+        let idle = self.settings.idle;
+        let due = self.store.next_due().await?;
+        Ok(Some(due.map_or(idle, |due| due.min(idle))))
+    }
+
     /// Runs the workers on their own tasks until `stop` reads `true`.
     #[must_use]
     pub fn spawn(
@@ -217,16 +232,18 @@ impl Pool {
                 tokio::spawn(async move {
                     while !*stop.borrow() {
                         let woken = pool.wake.armed();
-                        match crate::connections::calls::LANE.scope("inbound", pool.step()).await {
-                            Ok(true) => continue,
-                            Ok(false) => {}
+                        let turn = crate::connections::calls::LANE.scope("inbound", pool.turn());
+                        let rest = match turn.await {
+                            Ok(None) => continue,
+                            Ok(Some(rest)) => rest,
                             Err(error) => {
                                 tracing::warn!(%error, "the inbound store failed; the worker waits");
+                                pool.settings.idle
                             }
-                        }
+                        };
                         tokio::select! {
                             () = woken => {}
-                            () = tokio::time::sleep(pool.settings.idle) => {}
+                            () = tokio::time::sleep(rest) => {}
                             _ = stop.changed() => {}
                         }
                     }
