@@ -97,6 +97,8 @@ pub struct PatientEvent {
     pub patient: Value,
     /// Whether an operator said of its message that the patient is the one who has the number.
     pub is_said_the_same: bool,
+    /// Whether its message was refused, and it only has it asked whose the number is.
+    pub asks_only: bool,
 }
 
 /// What a message says of one detail of its patient.
@@ -132,6 +134,7 @@ impl PatientEvent {
             .and_then(Value::as_str);
         Body::new(written(&self.patient))
             .said_the_same(self.is_said_the_same)
+            .asking(self.asks_only)
             .into_merge(survivor.map(str::to_owned))
     }
 
@@ -252,6 +255,7 @@ pub fn events(
         tenant,
         patient,
         is_said_the_same: false,
+        asks_only: false,
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {

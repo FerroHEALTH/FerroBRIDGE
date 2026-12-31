@@ -75,43 +75,57 @@ async fn listed(hospital: &Hospital, number: &str, code: &str) -> Result<Value, 
     }
 }
 
-/// Registers [`FIRST`] under `number`, and then sends [`SECOND`] under it with `died` in PID-30.
-/// Returns the open entry of that, which has to come to `code`: the index still has the first one,
-/// and a result of the second one is stored for nobody.
-async fn asked(
-    hospital: &Hospital,
-    (number, died): (&str, &str),
-    code: &str,
-) -> Result<Value, Box<dyn Error>> {
+/// Registers [`FIRST`] under `number`, and then sends [`SECOND`] under it with `died` in PID-30, which
+/// is refused when they died.
+async fn both(hospital: &Hospital, number: &str, died: &str) -> Result<(), Box<dyn Error>> {
     let first = pid(number, FIRST, "");
-    taken(
-        hospital,
-        &registration("A28", &format!("ONE-{number}"), &first),
-    )
-    .await?;
+    let registered = registration("A28", &format!("ONE-{number}"), &first);
+    taken(hospital, &registered).await?;
     assert_eq!(FIRST.2, hospital.person(&first, FIRST.2).await?);
     let second = pid(number, SECOND, died);
-    taken(
-        hospital,
-        &registration("A31", &format!("TWO-{number}"), &second),
-    )
-    .await?;
+    let next = registration("A31", &format!("TWO-{number}"), &second);
+    let ack = hospital.exchange(next.as_bytes()).await?;
+    let code = if died.is_empty() { "AA" } else { "AE" };
+    assert!(ack.contains(&format!("\rMSA|{code}|")), "{ack}");
+    Ok(())
+}
+
+/// Returns the open entry of the registration of `number`, which has to come to `code`: the index
+/// still has the first person, and a result of the second one is stored for nobody.
+async fn asked(hospital: &Hospital, number: &str, code: &str) -> Result<Value, Box<dyn Error>> {
     let entry = listed(hospital, number, code).await?;
     assert_eq!(json!(code), entry["reason_code"], "{entry}");
-    assert_eq!(FIRST.2, hospital.now(number).await?, "nobody is replaced");
-    let before = hospital.everything().await?;
-    let ack = hospital
-        .exchange(report(&second, number).as_bytes())
-        .await?;
-    assert!(ack.contains("\rMSA|AE|"), "{ack}");
-    assert_eq!(before, hospital.everything().await?, "nothing is stored");
+    is_the_first(hospital, number).await?;
     Ok(entry)
 }
 
-/// Has the data steward of the index give `verdict` on its one open question, and an operator of
-/// the bridge send `entry` again at once.
-async fn said(hospital: &Hospital, verdict: &str, entry: &Value) -> Result<(), Box<dyn Error>> {
-    let open = hospital.steward("questions", None).await?;
+/// Asserts that the first person has `number` in the index and that a result of the second one is
+/// stored for nobody.
+async fn is_the_first(hospital: &Hospital, number: &str) -> Result<(), Box<dyn Error>> {
+    assert_eq!(FIRST.2, hospital.now(number).await?, "nobody is replaced");
+    let before = hospital.everything().await?;
+    let second = report(&pid(number, SECOND, ""), number);
+    let ack = hospital.exchange(second.as_bytes()).await?;
+    assert!(ack.contains("\rMSA|AE|"), "{ack}");
+    assert_eq!(before, hospital.everything().await?, "nothing is stored");
+    Ok(())
+}
+
+/// Whether the index states that it decides whose a number is.
+pub(super) async fn index_decides(hospital: &Hospital) -> bool {
+    hospital.index.keeps_holder().await == Keeps::Stated
+}
+
+/// Has the data steward of the index give `verdict` on its one question, once it is asked.
+pub(super) async fn answered(hospital: &Hospital, verdict: &str) -> Result<(), Box<dyn Error>> {
+    let deadline = tokio::time::Instant::now() + WAIT;
+    let open = loop {
+        let open = hospital.steward("questions", None).await?;
+        if open["total"] != 0 || tokio::time::Instant::now() >= deadline {
+            break open;
+        }
+        tokio::time::sleep(PAUSE).await;
+    };
     assert_eq!(json!(1), open["total"], "one question: {open}");
     let id = open["rows"][0]["id"].as_str().ok_or("a question")?;
     let question = hospital.steward(&format!("questions/{id}"), None).await?;
@@ -120,7 +134,12 @@ async fn said(hospital: &Hospital, verdict: &str, entry: &Value) -> Result<(), B
     let answer = json!({"verdict": verdict, "version": question["record"]["version"],
         "message": last["id"], "reason": "the hospital was asked"});
     let at = format!("questions/{id}/answer");
-    hospital.steward(&at, Some(&answer)).await?;
+    hospital.steward(&at, Some(&answer)).await.map(drop)
+}
+
+/// Has the data steward answer `verdict`, and an operator of the bridge send `entry` again at once.
+async fn said(hospital: &Hospital, verdict: &str, entry: &Value) -> Result<(), Box<dyn Error>> {
+    answered(hospital, verdict).await?;
     let again = json!({"ids": [entry["id"]], "reason": "answered in the patient index"});
     hospital.settled("failures/retry", &again).await
 }
@@ -141,25 +160,25 @@ async fn one_of_the_two_products_asks_whose_a_number_is() -> Result<(), Box<dyn 
         return Ok(());
     }
     Box::pin(hospital::open(async |hospital: &mut Hospital| {
-        if hospital.index.keeps_holder().await != Keeps::Stated {
-            let entry = asked(hospital, ("4700951", ""), HERE).await?;
+        if !index_decides(hospital).await {
+            both(hospital, "4700951", "").await?;
+            let entry = asked(hospital, "4700951", HERE).await?;
             let same = json!({"ids": [entry["id"]], "reason": "the hospital was asked"});
             hospital.settled("failures/same-patient", &same).await?;
             return is_the_second(hospital, "4700951").await;
         }
         let waits = "waits-for-the-patient-index";
-        let entry = asked(hospital, ("4700951", ""), waits).await?;
+        both(hospital, "4700951", "").await?;
+        let entry = asked(hospital, "4700951", waits).await?;
         said(hospital, "one-patient", &entry).await?;
         is_the_second(hospital, "4700951").await?;
 
         let death = "death-waits-for-the-patient-index";
-        let entry = asked(hospital, ("4700952", "Y"), death).await?;
+        both(hospital, "4700952", "Y").await?;
+        let entry = asked(hospital, "4700952", death).await?;
         said(hospital, "another-patient", &entry).await?;
         let own = "needs-a-number-of-their-own";
-        let entry = listed(hospital, "4700952", own).await?;
-        assert_eq!(json!(own), entry["reason_code"], "{entry}");
-        assert_eq!(FIRST.2, hospital.now("4700952").await?);
-        Ok(())
+        asked(hospital, "4700952", own).await.map(drop)
     }))
     .await
 }
@@ -175,13 +194,12 @@ async fn a_death_under_an_authoritative_number_asks_for_its_correction()
     Box::pin(hospital::open_as(
         "authoritative",
         async |hospital: &mut Hospital| {
-            let states = hospital.index.keeps_holder().await == Keeps::Stated;
-            let code = if states {
-                "death-before-its-correction"
-            } else {
-                HERE
-            };
-            asked(hospital, ("4700961", "Y"), code).await.map(drop)
+            both(hospital, "4700961", "Y").await?;
+            if !index_decides(hospital).await {
+                return is_the_first(hospital, "4700961").await;
+            }
+            let code = "death-before-its-correction";
+            asked(hospital, "4700961", code).await.map(drop)
         },
     ))
     .await

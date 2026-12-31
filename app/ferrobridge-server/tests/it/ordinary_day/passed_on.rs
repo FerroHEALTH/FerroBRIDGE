@@ -33,6 +33,7 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 
 use super::hospital::{self, Hospital, PATIENTS};
+use super::one_question::{answered, index_decides};
 
 /// The first holder of a number, as PID-5, PID-7 and PID-8.
 const FIRST: (&str, &str) = ("Eersteling^Anna", "19400101|F");
@@ -284,9 +285,15 @@ impl<'a> Told<'a> {
     }
 }
 
-/// Says of every message that is held for its number that both are one patient, and returns how
-/// many there were.
-async fn said_one_patient(hospital: &Hospital) -> Result<usize, Box<dyn Error>> {
+/// Says of every message that is held for its number that both are one patient, in the product that
+/// asks it, and returns how many there were. `is_held` says whether one is.
+async fn said_one_patient(hospital: &Hospital, is_held: bool) -> Result<usize, Box<dyn Error>> {
+    if index_decides(hospital).await {
+        if is_held {
+            answered(hospital, "one-patient").await?;
+        }
+        return Ok(usize::from(is_held));
+    }
     let queue: Value = serde_json::from_str(&hospital.queue().await?)?;
     let ids: Vec<&Value> = queue["failures"]
         .as_array()
@@ -327,14 +334,18 @@ async fn an_unknown_patient_who_is_identified_takes_one_decision() -> Result<(),
                 );
                 one.sent("A08 of the patient by name", FIRST, &known)
                     .await?;
-                let asked = said_one_patient(hospital).await?;
+                let is_held = !one
+                    .text
+                    .contains("A08 of the patient by name\n    answer: AA");
+                let asked = said_one_patient(hospital, is_held).await?;
                 if asked > 0 {
                     one.sent("A08 again after the decision", FIRST, &known)
                         .await?;
                 }
                 one.text.clear();
                 one.result("ORU of the patient by name", FIRST, 41).await?;
-                let decided = said_one_patient(hospital).await?;
+                let is_held = !one.text.contains("answer: AA");
+                let decided = said_one_patient(hospital, is_held).await?;
                 assert_eq!(0, decided, "one decision is enough: {}", one.text);
                 assert!(one.text.contains("answer: AA"), "{}", one.text);
                 assert!(
@@ -355,7 +366,8 @@ async fn an_unknown_patient_who_is_identified_takes_one_decision() -> Result<(),
 async fn who_is_written_over_another_in_the_index_is_taken_for_them() -> Result<(), Box<dyn Error>>
 {
     // NOTE: no specification governs this: the bridge asks the index who has the number, so what an
-    // index writes over the first patient itself is not seen here (FerroPIX#1427).
+    // index writes over the first patient itself is not seen here. One that states that it decides
+    // writes nobody over another (FerroPIX#1427).
     if !containers::e2e_enabled() {
         return Ok(());
     }
@@ -371,9 +383,15 @@ async fn who_is_written_over_another_in_the_index_is_taken_for_them() -> Result<
             };
             let next = Patient::from_json(&next, &mut Path::root("Patient"))
                 .map_err(|_unread| "a legal Patient")?;
-            hospital.index.feed(&number, &next).await?;
+            let fed = hospital.index.feed(&number, &next).await;
             one.text.clear();
             one.result("ORU of the next", NEXT, 42).await?;
+            if index_decides(hospital).await {
+                assert!(fed.is_err(), "the index keeps the first");
+                assert!(one.text.contains("answer: AE"), "{}", one.text);
+                return Ok(());
+            }
+            fed?;
             assert!(one.text.contains("answer: AA"), "{}", one.text);
             assert!(
                 one.text.contains("the record of the first gained"),

@@ -283,6 +283,46 @@ impl Face {
         admitted
     }
 
+    /// Hands the registration in `message`, whose maps wrote `bundle` and which is refused, on to the
+    /// patient index, which asks a data steward whose its number is. What else it says is stored when
+    /// it comes again after the answer.
+    ///
+    /// Nothing is noted under the number, since that is of the patient who has it: a death of the one
+    /// would else go with the next message of the other. One that leaves out what the index holds, and
+    /// one that registers nobody, asks nobody.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Face::store_patient`].
+    pub(super) async fn ask_there(
+        &self,
+        message: &Message,
+        bundle: &Value,
+        (routed, key): (&Routed, &MessageKey),
+    ) -> Result<(), Settled> {
+        if intake::trigger(message) != Some(intake::Trigger::Upsert) || self.inbox.is_none() {
+            return Ok(());
+        }
+        let read = (routed, Run::Trial);
+        let read = self
+            .store_patient(message, bundle, read, (key, false))
+            .await?;
+        if read.unsent.is_some() {
+            return Ok(());
+        }
+        let domains = routed.mllp().domains();
+        let named = (intake::Trigger::Upsert, &domains);
+        let mut events =
+            intake::events(message, bundle, named, key).map_err(Settled::Unidentified)?;
+        for event in &mut events {
+            event.asks_only = true;
+        }
+        let zone = routed.mllp().zone();
+        let recorded = times::recorded(message, &Zones::of(message, local(zone.as_ref())));
+        let recorded = recorded.map(|at| at.event().to_string());
+        self.hand_on(&mut events, routed, recorded).await.map(drop)
+    }
+
     /// Hands `events`, those of `message`, on to the intake with what stands of the
     /// death of the patient, writes what is `known` of the patient then, and returns
     /// what became of them.

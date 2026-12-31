@@ -842,6 +842,9 @@ faster than the bridge applies them, as when an interface engine sends what it k
     came for them sent again under it, and dismiss the entry.
   - Until the entry is closed, a message with another given name **or** another birth date than the patient who has the number is
     not stored. It is answered `AE` and listed as `number-decided-in-the-patient-index`. A merge and a death of that number wait.
+  - A refused message that registers or updates another person whole (such as A01, A08, or an A31 that states a death) still has FerroPIX
+    asked. What else it says is stored when the source sends it again after the answer. A result, or a message that leaves out a detail
+    the patient index holds, asks nobody: have the source register the person whole first, as with an A31.
   - **A result that leaves out the given name or the birth date is compared with nobody.** It is stored for the patient who has the
     number, also while the question is open.
   - A death that FerroPIX does not keep, under a number of an `authoritative` domain, reads `death-before-its-correction`: send the

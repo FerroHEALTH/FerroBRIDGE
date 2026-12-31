@@ -511,7 +511,7 @@ export const nl: ConsoleMessages = {
                 'death-before-its-correction':
                     'Het overlijden staat in geen dossier. De levende patiënt die dit nummer heeft verschilt. Eén patiënt: verstuur eerst de correctie, daarna het overlijden in een nieuw bericht. Twee personen: geef de tweede een eigen nummer. Sluit dit daarna.',
                 'number-decided-in-the-patient-index':
-                    'Van dit bericht is niets opgeslagen. Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: laat het opnieuw versturen zodra de patiëntenindex deze naam en geboortedatum toont. Twee personen: laat het opnieuw versturen onder een eigen nummer.',
+                    'Van dit bericht is niets opgeslagen. Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: laat het opnieuw versturen zodra de patiëntenindex deze naam en geboortedatum toont. Twee personen: laat het opnieuw versturen onder een eigen nummer. Staat daar geen vraag: laat de bron deze persoon volledig registreren.',
             },
         },
         tries: (count: number) => (count === 1 ? '1 poging' : `${count} pogingen`),

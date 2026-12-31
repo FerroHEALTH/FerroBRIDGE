@@ -162,7 +162,8 @@ impl Face {
             if let Some(sent) = &sent
                 && found.compared == Compared::Another
             {
-                self.asked_there(message, bundle, sent).await?;
+                self.ask_there(message, bundle, (sent.routed, sent.key))
+                    .await?;
             }
             return Err(Settled::Refused(decided_there()));
         }
@@ -188,32 +189,6 @@ impl Face {
             .notices
             .push((Location::segment("PID", 1).with_field(field), text));
         Ok(false)
-    }
-
-    /// Hands the registration in the `message` of a visit that was `sent`, whose maps wrote `bundle`,
-    /// on to the patient index, which asks a data steward whose its number is. The visit itself is
-    /// stored when the message comes again after the answer.
-    ///
-    /// Any other message says too little of its patient, or is known by its event when it comes
-    /// again, so it asks nobody.
-    ///
-    /// # Errors
-    ///
-    /// Returns the refusals of [`Face::store_patient`].
-    async fn asked_there(
-        &self,
-        message: &Message,
-        bundle: &Value,
-        sent: &Sent<'_>,
-    ) -> Result<(), Settled> {
-        let is_of_a_visit = read::trigger(message).is_some();
-        if !is_of_a_visit || intake::trigger(message) != Some(intake::Trigger::Upsert) {
-            return Ok(());
-        }
-        let delivered = (sent.routed, Run::Delivery);
-        self.store_patient(message, bundle, delivered, (sent.key, false))
-            .await
-            .map(drop)
     }
 
     /// Whether an earlier delivery of the `message` that was `sent`, whose maps wrote `bundle`,

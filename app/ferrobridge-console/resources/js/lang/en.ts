@@ -502,7 +502,7 @@ export const en = {
                 'death-before-its-correction':
                     'The death is in no record. The living patient who has this number differs. One patient: send the correction first, then the death in a new message. Two persons: give the second one a number of their own. Then dismiss this.',
                 'number-decided-in-the-patient-index':
-                    'Nothing of this message is stored. Answer it in FerroPIX, under Same patient?, not here. One patient: have it sent again once the patient index shows this name and birth date. Two persons: have it sent again under a number of their own.',
+                    'Nothing of this message is stored. Answer it in FerroPIX, under Same patient?, not here. One patient: have it sent again once the patient index shows this name and birth date. Two persons: have it sent again under a number of their own. No question there: have the source register this person whole.',
             } as Record<string, string>,
         },
         tries: (count: number) => (count === 1 ? '1 try' : `${count} tries`),
