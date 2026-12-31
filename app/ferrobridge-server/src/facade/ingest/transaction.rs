@@ -394,6 +394,7 @@ impl Ingest<'_> {
         }
         self.unseen(provenance, &partition.mapped, &known, &committed)
             .await?;
+        self.refuse_the_unsure()?;
         let standing = self.changed_in(subject, &partition.mapped).await?;
         let ehr_id = if let Some(standing) = standing {
             standing
@@ -743,6 +744,7 @@ impl Ingest<'_> {
         (mapped, preceding, withdrawn): (&[Mapped], &[Option<ObjectVersionId>], &[ObjectVersionId]),
         provenance: &Provenance,
     ) -> Result<(ContributionUid, Returned<Contribution>), Refused> {
+        self.refuse_the_unsure()?;
         let named = match provenance {
             Provenance::Message { key, .. } => Some(key.contribution(self.store)),
             Provenance::EachResource => None,

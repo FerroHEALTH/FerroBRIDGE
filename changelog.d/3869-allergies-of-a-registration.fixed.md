@@ -1,0 +1,3 @@
+- The allergies of an `ADT^A28`, `A31` or `A05` were stored in the record of whoever had the patient number, without comparing the two persons, and answered `AA`. The bridge now hands the registration on to the patient index, waits for its answer, and stores the rest only when the given name, the birth date and the sex are those the index has under the number. Otherwise the message is answered `AE`, and the failures queue says how many entries of each kind it holds (#3869).
+- A message with a second patient (PID) under the same number is compared for each of them (#3869).
+- A message that comes again and brings more than its earlier delivery stored is compared for that rest: nothing goes into the record of whoever has the number by then (#3869).

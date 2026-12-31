@@ -110,6 +110,8 @@ pub(super) struct Ready {
     pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
     control: ItemId,
+    /// What it is refused with when it was stored before and would store more.
+    unsure: Option<Refused>,
     /// What the message holds in every replica while it is stored.
     pub(super) underway: Arc<Held>,
 }
@@ -150,6 +152,7 @@ impl Ready {
             .ingest_under(client, &self.settings)
             .with_references(references)
             .with_hold(self.underway.as_ref())
+            .storing_nothing_for(self.unsure.clone())
             .changing_its_own()
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
@@ -185,6 +188,8 @@ pub(super) struct Answered {
     pub(super) used: Option<String>,
     /// The digest of the two people that share its number, when it is refused for that.
     pub(super) people: Option<String>,
+    /// How many resources of each kind it brings then.
+    pub(super) holds: Option<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
     pub(super) patient: Vec<Open>,
 }
@@ -206,6 +211,7 @@ impl Answered {
             settled: Vec::new(),
             used: None,
             people: None,
+            holds: None,
             patient: Vec::new(),
         }
     }
@@ -401,6 +407,7 @@ impl Face {
                 used: of_another.map(|said| said.record_key.clone()),
                 patient: tally.patient.clone(),
                 people: tally.people.clone(),
+                holds: tally.holds.clone(),
                 reason,
                 standing,
             }),
@@ -516,7 +523,7 @@ impl Face {
     /// # Errors
     ///
     /// Returns the refusals of `Face::named`, of [`checked`], of `Face::is_the_holder`, of the
-    /// patient events, of `Face::edited` and of `Face::visit`.
+    /// patient events, of `Face::brings_to_the_holder`, of `Face::edited` and of `Face::visit`.
     pub(super) async fn ready(
         &self,
         inbound: &Inbound,
@@ -570,6 +577,15 @@ impl Face {
             patient.death.tell(patient.key.as_deref(), tally);
         }
         let visit = visit.map_err(Settled::Visit)?;
+        let brought = (message, &bundle, &key);
+        if run == Run::Delivery
+            && let Err(held) = self.brings_to_the_holder(brought, routed, tally).await
+        {
+            if visit.is_some() {
+                patient.death.tell(patient.key.as_deref(), tally);
+            }
+            return Err(held);
+        }
         if let Some(due) = &visit {
             due.tell(tally);
         } else {
@@ -617,6 +633,7 @@ impl Face {
             types,
             allergies,
             control: control_item,
+            unsure: tally.unsure.take(),
         };
         Ok((ready, visit))
     }

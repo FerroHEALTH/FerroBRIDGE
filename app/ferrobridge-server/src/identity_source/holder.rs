@@ -83,6 +83,9 @@ pub enum Compared {
     OtherBirth,
     /// No given name is shared and the birth date is another one.
     Another,
+    /// While a registration under the number is open: something that both state is not the same,
+    /// or nothing of either tells who it is.
+    InDoubt,
 }
 
 /// What a comparison found.
@@ -93,6 +96,9 @@ pub struct Found {
     /// For another person, the number with what is stated of both, by which the same question is
     /// known again. It is for a digest, never to be kept or shown.
     pub people: Option<SecretString>,
+    /// Whether neither a given name nor a birth date could be compared, so what a person says of
+    /// it holds for the one message alone.
+    pub is_blind: bool,
 }
 
 impl From<Compared> for Found {
@@ -100,6 +106,7 @@ impl From<Compared> for Found {
         Self {
             compared,
             people: None,
+            is_blind: false,
         }
     }
 }
@@ -111,6 +118,8 @@ pub struct Stated {
     given: Vec<String>,
     /// The birth date, to the precision it is stated with.
     birth: Option<String>,
+    /// The sex, `None` when it is unknown.
+    sex: Option<String>,
 }
 
 impl std::fmt::Debug for Stated {
@@ -139,7 +148,8 @@ impl Stated {
             .filter_map(|name| name.get("given").and_then(Value::as_array))
             .flatten()
             .filter_map(Value::as_str);
-        Self::from_parts(given, patient.get("birthDate").and_then(Value::as_str))
+        let birth = patient.get("birthDate").and_then(Value::as_str);
+        Self::from_parts(given, birth).of_sex(patient.get("gender").and_then(Value::as_str))
     }
 
     /// Returns what `patient` states.
@@ -156,7 +166,20 @@ impl Stated {
             .filter_map(|given| given.value.as_deref());
         let birth = patient.birth_date.as_ref();
         let birth = birth.and_then(|birth| birth.value.as_ref());
+        let sex = patient.gender.as_ref();
+        let sex = sex.and_then(|sex| sex.value.as_ref());
         Self::from_parts(given, birth.map(ToString::to_string).as_deref())
+            .of_sex(sex.map(ToString::to_string).as_deref())
+    }
+
+    /// Returns this with the sex `sex`.
+    // NOTE: FHIR R4 AdministrativeGender (https://hl7.org/fhir/R4/valueset-administrative-gender.html):
+    // `unknown` states none.
+    fn of_sex(self, sex: Option<&str>) -> Self {
+        Self {
+            sex: sex.filter(|sex| *sex != "unknown").map(str::to_owned),
+            ..self
+        }
     }
 
     /// Returns the given names `given` and the birth date `birth` as they are compared: each
@@ -169,6 +192,7 @@ impl Stated {
                 .filter(|name| !name.is_empty())
                 .collect(),
             birth: birth.map(str::to_owned),
+            sex: None,
         }
     }
 
@@ -223,6 +247,42 @@ impl Stated {
         }
     }
 
+    /// Whether the given names are the same as those of `held`, `None` when one of the two states
+    /// none. All names of the one are among those of the other, and a letter by itself is the name
+    /// it begins.
+    fn is_named_as(&self, held: &Self) -> Option<bool> {
+        let begins = |one: &str, other: &str| one.chars().count() == 1 && other.starts_with(one);
+        let is_in = |one: &String, all: &[String]| {
+            all.iter()
+                .any(|other| one == other || begins(one, other) || begins(other, one))
+        };
+        let are_in = |few: &[String], all: &[String]| few.iter().all(|one| is_in(one, all));
+        let is_stated = !self.given.is_empty() && !held.given.is_empty();
+        is_stated.then(|| are_in(&self.given, &held.given) || are_in(&held.given, &self.given))
+    }
+
+    /// Whether the birth date is the one of `held` to the precision both have, `None` when one of
+    /// the two states none.
+    fn is_born_as(&self, held: &Self) -> Option<bool> {
+        let (born, held) = (self.birth.as_deref()?, held.birth.as_deref()?);
+        Some(born.starts_with(held) || held.starts_with(born))
+    }
+
+    /// Whether a given name or a birth date can be compared with `held`.
+    fn can_be_told_from(&self, held: &Self) -> bool {
+        self.is_named_as(held).is_some() || self.is_born_as(held).is_some()
+    }
+
+    /// Whether the given name, the birth date and the sex are the same as those of `held` wherever
+    /// both state them, and one of the first two is stated by both.
+    fn is_the_same_as(&self, held: &Self) -> bool {
+        let is_other_sex = matches!((&self.sex, &held.sex), (Some(one), Some(held)) if one != held);
+        self.can_be_told_from(held)
+            && self.is_named_as(held) != Some(false)
+            && self.is_born_as(held) != Some(false)
+            && !is_other_sex
+    }
+
     /// Compares this with each of `held`, whom the number names or named, and returns what the
     /// nearest of them says: a merged patient is still who they were.
     fn nearest<'a>(&self, held: impl Iterator<Item = &'a Self>) -> Compared {
@@ -275,6 +335,28 @@ fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
     }
     let counts = |one: &&Named| one.is_active || one.stated.tells();
     stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
+}
+
+/// Whether nothing that is `stated` differs from what `held` says of who has the number, while a
+/// registration under it is open: from none of several active patients, and otherwise from the
+/// holder or from a patient merged into them.
+fn is_surely_held_by(stated: &Stated, held: &[Named]) -> bool {
+    let mut active = held.iter().filter(|one| one.is_active);
+    if active.clone().count() > 1 {
+        return active.all(|one| stated.is_the_same_as(&one.stated));
+    }
+    held.iter()
+        .filter(|one| one.is_active || one.stated.tells())
+        .any(|one| stated.is_the_same_as(&one.stated))
+}
+
+/// Returns the `number` with what is `stated` of its patient and of those who are `held` to have
+/// it, as one text.
+fn people_of((number, stated): (&SourceIdentifier, String), mut held: Vec<String>) -> SecretString {
+    held.sort_unstable();
+    let number = [number.system(), number.value().expose_secret()].map(str::to_owned);
+    let all = number.into_iter().chain([stated]).chain(held);
+    SecretString::from(all.collect::<Vec<_>>().join("\u{1e}"))
 }
 
 /// Returns everybody `held` names as one text, the same one whatever their order. Two persons of
@@ -385,13 +467,47 @@ impl IdentitySource {
             cache.confirm(since, number, &stated.written());
         }
         let people = (compared == Compared::Another).then(|| {
-            let mut held: Vec<String> = held.iter().map(|one| one.stated.written()).collect();
-            held.sort_unstable();
-            let number = [number.system(), number.value().expose_secret()].map(str::to_owned);
-            let all = number.into_iter().chain([stated.written()]).chain(held);
-            SecretString::from(all.collect::<Vec<_>>().join("\u{1e}"))
+            let held = held.iter().map(|one| one.stated.written()).collect();
+            people_of((number, stated.written()), held)
         });
-        Found { compared, people }
+        Found {
+            compared,
+            people,
+            is_blind: false,
+        }
+    }
+
+    /// Compares as [`IdentitySource::judged`] does while a registration under the `number` is open,
+    /// so that the identity source may name the wrong one for it: one difference in the given name,
+    /// the birth date or the sex is [`Compared::InDoubt`], and so is a patient of whom neither a
+    /// name nor a birth date can be compared.
+    ///
+    /// A number nobody has is nobody else's.
+    pub async fn judged_while_open(
+        &self,
+        (number, stated): (&SourceIdentifier, &Stated),
+        Held { since, named }: Held,
+    ) -> Found {
+        if let Some(held) = &named {
+            // It forgets a pseudonym that is kept of somebody else, for one who is the holder too.
+            self.nearest_holder((number, stated), held, since).await;
+            if held.is_empty() || is_surely_held_by(stated, held) {
+                return Compared::Same.into();
+            }
+        } else {
+            uncompared();
+        }
+        let held = named.unwrap_or_default();
+        let with_sex = |one: &Stated| {
+            let sex = one.sex.as_deref().unwrap_or_default();
+            format!("{}\u{1f}{sex}", one.written())
+        };
+        let all = held.iter().map(|one| with_sex(&one.stated)).collect();
+        Found {
+            compared: Compared::InDoubt,
+            people: Some(people_of((number, with_sex(stated)), all)),
+            is_blind: !held.iter().any(|one| stated.can_be_told_from(&one.stated)),
+        }
     }
 
     /// Returns whether who has the `number` can be the person a merge states as `named`, on behalf
@@ -554,6 +670,7 @@ impl Compared {
             Self::OtherName => "given-name",
             Self::OtherBirth => "birth-date",
             Self::Another => "given-name-and-birth-date",
+            Self::InDoubt => "in-doubt",
         }
     }
 }
@@ -621,6 +738,32 @@ mod tests {
             Compared::OtherBirth,
             compared((&["Bram"], "1985-06-15"), (&["."], "1940-01-01"))
         );
+    }
+
+    #[test]
+    fn while_a_registration_is_open_one_difference_is_enough() {
+        let of = |given: &[&str], birth: &str, sex: &str| stated(given, birth).of_sex(Some(sex));
+        let holder = of(&["Anna", "Maria"], "1940-01-01", "female");
+        for (given, birth, sex, is_same) in [
+            (&["Anna", "Maria"][..], "1940-01-01", "female", true),
+            (&["Maria"], "1940", "unknown", true),
+            (&["A.M."], "1940-01-01", "female", true),
+            (&["Anna"], "", "female", true),
+            (&[], "1940-01-01", "female", true),
+            (&["Bram"], "1940-01-01", "female", false),
+            (&["Anna", "Sofia"], "1940-01-01", "female", false),
+            (&["Ann"], "1940-01-01", "female", false),
+            (&["Anna"], "1940-10-01", "female", false),
+            (&["Anna"], "1940-01-01", "male", false),
+            (&["Bram"], "", "female", false),
+            (&[], "1985", "female", false),
+            (&[], "", "female", false),
+        ] {
+            let message = of(given, birth, sex);
+            let told = format!("{given:?} {birth} {sex}");
+            assert_eq!(is_same, message.is_the_same_as(&holder), "{told}");
+            assert_eq!(is_same, holder.is_the_same_as(&message), "{told}");
+        }
     }
 
     #[test]

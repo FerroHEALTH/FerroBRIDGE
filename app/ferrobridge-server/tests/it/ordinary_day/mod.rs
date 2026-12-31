@@ -19,6 +19,7 @@ mod hospital;
 mod looked_at;
 mod passed_on;
 mod record;
+mod refused;
 mod removed;
 
 use std::error::Error;
