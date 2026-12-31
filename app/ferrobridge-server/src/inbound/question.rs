@@ -173,10 +173,9 @@ impl InboxStore {
                WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5)) \
              UNION ALL \
              SELECT 'changed', NULL, true, NULL, false, true FROM inbound_event said \
-             JOIN inbound_work m ON m.source_id = $1 AND m.tenant = $2 AND m.entity_key = $3 \
              JOIN inbound_work w ON w.entity_key = $6 \
                AND COALESCE(w.holder_changed_event_id > said.id, w.holder_changed_at > said.received_at) \
-               AND w.holder_changed_at > COALESCE(m.settled_at, '-infinity') \
+               AND w.holder_changed_at > COALESCE(said.retried_at, '-infinity') \
              WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
                WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5))",
         )

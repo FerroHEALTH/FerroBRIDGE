@@ -270,6 +270,43 @@ async fn a_waiting_merge_that_names_nobody_asks_about_one_who_differs() -> Resul
     Ok(())
 }
 
+/// A refused registration, and a merge behind it that names nobody. Somebody else is registered under
+/// the number the merge goes into, and then the registration is retried: that says nothing of the
+/// merge, so a person is asked about it.
+#[tokio::test]
+async fn a_retry_of_what_came_before_answers_nothing_about_the_merge() -> Result<(), Box<dyn Error>>
+{
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    backlog.send("A28", "new", None).await?;
+    backlog.work().await?;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
+    backlog.person = BRAM;
+    backlog.send("A28", "old", None).await?;
+    backlog.person = ("", "");
+    backlog.send("A40", "new", Some("old")).await?;
+    backlog.work().await?;
+    let asks = waits("old", "number-of-another-person");
+    assert_eq!(vec![asks], backlog.parked().await?);
+    backlog.person = ("Mia", FIRST.1);
+    backlog.send("A31", "new", None).await?;
+    backlog.work().await?;
+    assert_eq!(vec!["new", "new"], backlog.index.sent());
+
+    mount_holder(&backlog.upstreams.cdr, IN_THE_INDEX, 1).await;
+    backlog.settle("old", Decision::Retry).await?;
+    backlog.work().await?;
+    assert_eq!(vec!["new", "new", "old"], backlog.index.sent());
+    let asks = waits("old", "merge-number-changed-since");
+    assert_eq!(vec![asks], backlog.parked().await?, "nobody is merged");
+    backlog.settle("old", Decision::Retry).await?;
+    backlog.work().await?;
+    assert_eq!(vec!["new", "new", "old", "old>new"], backlog.index.sent());
+    assert_eq!(0, backlog.open_entries().await?);
+    Ok(())
+}
+
 /// Waits until a statement in the store waits for a lock.
 async fn one_waits(backlog: &Backlog) -> Result<(), Box<dyn Error>> {
     let waits = "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted)";

@@ -88,6 +88,18 @@ impl InboxStore {
         let mut became = Settled::Done;
         if decided.decision == Decision::Retry {
             INBOUND.notify(&mut tx, &key.source_id.to_string()).await?;
+            sqlx::query(
+                "UPDATE inbound_event SET retried_at = now() WHERE id = COALESCE( \
+                   (SELECT id FROM inbound_event WHERE source_id = $1 AND tenant = $2 \
+                      AND entity_key = $3 AND body IS NOT NULL ORDER BY id LIMIT 1), \
+                   (SELECT event_id FROM inbound_work WHERE source_id = $1 AND tenant = $2 \
+                      AND entity_key = $3))",
+            )
+            .bind(key.source_id)
+            .bind(&key.tenant)
+            .bind(&key.entity)
+            .execute(&mut *tx)
+            .await?;
             // NOTE: our own design; the operator gives the merge its place, so its own time orders nothing.
             sqlx::query(
                 "UPDATE inbound_event e SET superseded = false, stamp = NULL FROM inbound_work w \
