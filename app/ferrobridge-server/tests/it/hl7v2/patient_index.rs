@@ -34,9 +34,9 @@ const DIED: &str = "20260925140000+0200";
 const DIED_AT: &str = "2026-09-25T14:00:00+02:00";
 
 /// The face with an intake whose events no worker applies.
-struct Desk {
+pub(super) struct Desk {
     /// The face.
-    running: Running,
+    pub(super) running: Running,
     /// The intake.
     inbox: InboxStore,
     /// What a person has to look at.
@@ -64,7 +64,7 @@ struct Adt<'a> {
 
 impl Desk {
     /// Starts the face, `None` without the harness.
-    async fn open() -> Result<Option<Self>, Box<dyn Error>> {
+    pub(super) async fn open() -> Result<Option<Self>, Box<dyn Error>> {
         let Some((postgres, store)) = crate::store::sealed_store().await? else {
             return Ok(None);
         };
@@ -139,7 +139,7 @@ impl Desk {
 
     /// Returns the record the newest event of the patient carries, with how many
     /// events moved the patient.
-    async fn handed(&self) -> Result<(i64, Value), Box<dyn Error>> {
+    pub(super) async fn handed(&self) -> Result<(i64, Value), Box<dyn Error>> {
         let (source_id, tenant, generation): (Uuid, String, i64) = sqlx::query_as(
             "SELECT source_id, tenant, generation FROM inbound_work WHERE entity_key = $1",
         )

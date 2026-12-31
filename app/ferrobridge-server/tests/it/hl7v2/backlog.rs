@@ -106,12 +106,13 @@ impl Respond for Index {
     }
 }
 
-/// What the maps make of a message about `number`, given to `person`, whose empty parts it leaves out.
+/// What the maps make of a message about `number`, given to `person`, whose empty parts it leaves out, and
+/// who `died`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn registered(number: &str, (given, born): (&str, &str)) -> Value {
+fn registered(number: &str, (given, born): (&str, &str), died: bool) -> Value {
     let mut patient = serde_json::json!({
         "resourceType": "Patient",
         "identifier": [{"system": LOCAL, "value": number}],
@@ -123,6 +124,9 @@ fn registered(number: &str, (given, born): (&str, &str)) -> Value {
     if let Some((year, day)) = born.split_at_checked(4) {
         let (month, day) = day.split_at(2);
         patient["birthDate"] = serde_json::json!(format!("{year}-{month}-{day}"));
+    }
+    if died {
+        patient["deceasedBoolean"] = serde_json::json!(true);
     }
     let bundle = serde_json::json!({"resourceType": "Bundle", "entry": [{"resource": patient}]});
     serde_json::from_value(bundle).expect("a legal Bundle")
@@ -150,8 +154,39 @@ pub(super) struct Backlog {
     pub(super) person: (&'static str, &'static str),
     /// The minute after 08:00 at which the sender records the next message.
     pub(super) minute: u8,
+    /// Whether the next message says that its patient died.
+    pub(super) died: bool,
     /// What the intake says of the next message.
     became: Accepted,
+}
+
+/// The workers of one replica over `inbox`, of the senders in `sources`, whose identity source offers
+/// a patient search when `offers` says so.
+fn replica(
+    inbox: &InboxStore,
+    sources: &Arc<Sources>,
+    upstreams: &Upstreams,
+    offers: bool,
+) -> Pool {
+    let handler = upstreams
+        .handler_over(Arc::new(Holding), offers)
+        .with_inbox(Some(inbox.clone()));
+    let at_once = Settings {
+        policy: Policy {
+            backoff: Backoff {
+                initial: Duration::ZERO,
+                max: Duration::ZERO,
+            },
+            max_attempts: TRIES,
+        },
+        ..settings(1)
+    };
+    Pool::new(
+        inbox.clone(),
+        Arc::clone(sources),
+        Arc::new(handler),
+        at_once,
+    )
 }
 
 /// A registration a worker of another replica holds.
@@ -188,26 +223,8 @@ impl Backlog {
         let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
         let index = Index::default();
         let upstreams = Upstreams::indexed(index.clone()).await;
-        let handler = upstreams
-            .handler_over(Arc::new(Holding), offers)
-            .with_inbox(Some(inbox.clone()));
-        let at_once = Settings {
-            policy: Policy {
-                backoff: Backoff {
-                    initial: Duration::ZERO,
-                    max: Duration::ZERO,
-                },
-                max_attempts: TRIES,
-            },
-            ..settings(1)
-        };
         Ok(Some(Self {
-            workers: Pool::new(
-                inbox.clone(),
-                Arc::<Sources>::clone(&held),
-                Arc::new(handler),
-                at_once,
-            ),
+            workers: replica(&inbox, &held, &upstreams, offers),
             _state: Box::new((postgres, store, secrets)),
             upstreams,
             sources: held,
@@ -217,6 +234,7 @@ impl Backlog {
             sent: 0,
             person: FIRST,
             minute: 59,
+            died: false,
             became: Accepted::Stored,
         }))
     }
@@ -233,7 +251,12 @@ impl Backlog {
             "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260925090000+0200||ADT^{trigger}|MSG|P|2.5.1"
         );
         let (given, born) = self.person;
-        let pid = format!("PID|1||{number}^^^NORTHHOSP^MR||Doe^{given}^^^^^L||{born}|F");
+        let died = if self.died {
+            format!("{}Y", "|".repeat(22))
+        } else {
+            String::new()
+        };
+        let pid = format!("PID|1||{number}^^^NORTHHOSP^MR||Doe^{given}^^^^^L||{born}|F{died}");
         let mrg = prior.map(|prior| format!("MRG|{prior}^^^NORTHHOSP^MR"));
         let evn = format!("EVN||2026092508{:02}00+0200", self.minute);
         let mut segments = vec![header.as_str(), evn.as_str(), pid.as_str()];
@@ -244,7 +267,7 @@ impl Backlog {
             Trigger::Upsert
         };
         let domains = Domains::new(vec![String::from(LOCAL)], "the source's patient_domains");
-        let bundle = registered(number, self.person);
+        let bundle = registered(number, self.person, self.died);
         let told = events(
             &message(&segments),
             &bundle,
@@ -327,6 +350,11 @@ impl Backlog {
     async fn let_go(&self, held: &Held, returned: Returned) -> Result<(), Box<dyn Error>> {
         self.inbox.give_back(&held.0, held.1, returned).await?;
         Ok(())
+    }
+
+    /// Starts the workers of another replica over the same store, or of this one after a restart.
+    pub(super) fn replica(&self) -> Pool {
+        replica(&self.inbox, &self.sources, &self.upstreams, true)
     }
 
     /// Works until nothing is due.

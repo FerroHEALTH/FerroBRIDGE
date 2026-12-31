@@ -841,6 +841,7 @@ mod facility;
 mod feeder_audit;
 mod held_codes;
 pub(crate) mod index_decides;
+mod index_waits;
 mod intake;
 mod known;
 mod laboratory;

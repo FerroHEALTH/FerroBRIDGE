@@ -261,6 +261,7 @@ impl<'a> Told<'a> {
                 Change::Remove
             },
             attempts: 0,
+            kept_for: None,
             holder: uuid::Uuid::from_u128(7),
             lease: crate::inbound::store::LEASE,
         };

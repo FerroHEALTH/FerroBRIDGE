@@ -32,13 +32,13 @@ use crate::inbound::apply::FEED_PATH;
 use crate::support::mount_holder;
 
 /// The reason code of what the index keeps.
-const WAITS: &str = "waits-for-the-patient-index";
+pub(super) const WAITS: &str = "waits-for-the-patient-index";
 
 /// The reason code of a message that is held meanwhile.
 const HELD: &str = "number-decided-in-the-patient-index";
 
-/// Has the index on `server` state from now on that it never writes one person over another.
-pub(crate) async fn mount_statement(server: &MockServer) {
+/// The answer of an index that states that it never writes one person over another.
+pub(super) fn statement() -> Mock {
     let statement = json!({
         "resourceType": "CapabilityStatement", "status": "active", "date": "2026-12-31",
         "kind": "instance", "fhirVersion": "4.0.1", "format": ["application/fhir+json"],
@@ -54,23 +54,27 @@ pub(crate) async fn mount_statement(server: &MockServer) {
             ResponseTemplate::new(200).set_body_raw(statement.to_string(), "application/fhir+json"),
         )
         .with_priority(1)
-        .mount(server)
-        .await;
+}
+
+/// Has the index on `server` state that from now on.
+pub(crate) async fn mount_statement(server: &MockServer) {
+    statement().mount(server).await;
 }
 
 /// What the index answers each registration with: `None` takes it, a code refuses it, and an empty
-/// one is an outage. It keeps the names and birth dates it was sent.
+/// one is an outage. It keeps the names and birth dates it was sent, and that
+/// somebody died.
 #[derive(Clone, Default)]
-struct Steward(Arc<Mutex<(Option<&'static str>, Vec<Value>)>>);
+pub(super) struct Steward(Arc<Mutex<(Option<&'static str>, Vec<Value>)>>);
 
 impl Steward {
     /// Has the index answer so from now on.
-    fn says(&self, answer: Option<&'static str>) {
+    pub(super) fn says(&self, answer: Option<&'static str>) {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).0 = answer;
     }
 
     /// What it was sent, each with its given names and birth date.
-    fn sent(&self) -> Vec<Value> {
+    pub(super) fn sent(&self) -> Vec<Value> {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -79,8 +83,13 @@ impl Steward {
     }
 
     /// Answers the registrations of `backlog` from now on, whose index states that it decides.
-    async fn decides(&self, backlog: &Backlog) {
+    pub(super) async fn decides(&self, backlog: &Backlog) {
         mount_statement(&backlog.upstreams.cdr).await;
+        self.answers(backlog).await;
+    }
+
+    /// Answers the registrations of `backlog` from now on, whatever its index states.
+    pub(super) async fn answers(&self, backlog: &Backlog) {
         Mock::given(matchers::method("PUT"))
             .and(matchers::path(FEED_PATH))
             .respond_with(self.clone())
@@ -94,9 +103,14 @@ impl Respond for Steward {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         let sent: Value = serde_json::from_slice(&request.body).expect("an update is JSON");
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        state
-            .1
-            .push(json!([sent["name"][0]["given"][0], sent["birthDate"]]));
+        let mut said = vec![
+            sent["name"][0]["given"][0].clone(),
+            sent["birthDate"].clone(),
+        ];
+        if sent["deceasedBoolean"] == json!(true) {
+            said.push(json!("died"));
+        }
+        state.1.push(Value::Array(said));
         match state.0 {
             None => ResponseTemplate::new(200),
             Some("") => ResponseTemplate::new(503),
@@ -114,7 +128,9 @@ impl Respond for Steward {
 }
 
 /// Another person under the number `one`, whom the index `answer`s so, after one round of work.
-async fn asked(answer: Option<&'static str>) -> Result<Option<(Backlog, Steward)>, Box<dyn Error>> {
+pub(super) async fn asked(
+    answer: Option<&'static str>,
+) -> Result<Option<(Backlog, Steward)>, Box<dyn Error>> {
     let Some(mut backlog) = Backlog::open().await? else {
         return Ok(None);
     };
@@ -129,15 +145,21 @@ async fn asked(answer: Option<&'static str>) -> Result<Option<(Backlog, Steward)
 }
 
 /// Brings the time to send again, as the clock of the store would.
-async fn later(backlog: &Backlog) -> Result<(), Box<dyn Error>> {
+pub(super) async fn is_due(backlog: &Backlog) -> Result<(), Box<dyn Error>> {
     sqlx::query("UPDATE inbound_work SET looks_again_at = now() WHERE looks_again_at IS NOT NULL")
         .execute(backlog.inbox.pool())
         .await?;
+    Ok(())
+}
+
+/// Works once what waits is due.
+async fn later(backlog: &Backlog) -> Result<(), Box<dyn Error>> {
+    is_due(backlog).await?;
     backlog.work().await
 }
 
 /// The one open entry of the failures queue, as the operator API answers it.
-async fn entry(backlog: &Backlog) -> Result<Value, Box<dyn Error>> {
+pub(super) async fn entry(backlog: &Backlog) -> Result<Value, Box<dyn Error>> {
     let queue = Queue::new(backlog.inbox.pool().clone());
     let filter = Filter {
         limit: 50,
@@ -152,7 +174,7 @@ async fn entry(backlog: &Backlog) -> Result<Value, Box<dyn Error>> {
 }
 
 /// What the bridge sends for [`BRAM`], whole.
-fn whole() -> Value {
+pub(super) fn whole() -> Value {
     json!(["Bram", "1985-06-15"])
 }
 
