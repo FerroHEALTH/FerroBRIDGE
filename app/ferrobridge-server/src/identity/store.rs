@@ -53,6 +53,9 @@ use secrecy::ExposeSecret as _;
 pub enum Asked {
     /// An operator of the bridge.
     Here,
+    /// Nobody: the patient index refused a registration and keeps nothing of it, and a correction or
+    /// another number ends that.
+    Nobody,
     /// A data steward of the patient index, who may have answered since.
     InTheIndex,
 }

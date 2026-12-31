@@ -160,9 +160,11 @@ impl Face {
         let died = intake::trigger(message).is_some() && death::said(message) == Said::Died;
         let whose = whose((settings, store), patient, (found.compared, died)).await;
         let whose = whose.map_err(Settled::Refused)?;
-        if whose == Whose::DecidedThere {
+        if matches!(whose, Whose::DecidedThere | Whose::RefusedThere) {
+            // A correction differs in one thing, and ends what the index refused and keeps nowhere.
+            let is_correction = whose == Whose::RefusedThere;
             if let Some(sent) = &sent
-                && (died || found.compared == Compared::Another)
+                && (died || is_correction || found.compared == Compared::Another)
             {
                 self.ask_there(message, bundle, (sent.routed, sent.key))
                     .await?;

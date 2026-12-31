@@ -113,6 +113,9 @@ pub(crate) enum Whose {
     AnothersUnanswered,
     /// It is decided at the identity source, and nothing is stored before.
     DecidedThere,
+    /// The identity source refused a registration under the number and asks nobody. Nothing is
+    /// stored before a correction, which has to reach it.
+    RefusedThere,
 }
 
 /// Returns whose what is sent about `patient` is, a FHIR `Patient` who `compared` so with the one
@@ -138,8 +141,10 @@ pub(crate) async fn whose(
         _ => Ok(None),
     };
     let asked = asked.map_err(|error| store_refusal(&error))?;
-    if asked == Some(Asked::InTheIndex) {
-        return Ok(Whose::DecidedThere);
+    match asked {
+        Some(Asked::InTheIndex) => return Ok(Whose::DecidedThere),
+        Some(Asked::Nobody) => return Ok(Whose::RefusedThere),
+        Some(Asked::Here) | None => {}
     }
     let is_another = compared == Compared::Another;
     if !is_another && asked.is_none() && !hands_on_a_death {
@@ -316,7 +321,7 @@ impl Ingest<'_> {
             match whose.await? {
                 Whose::OfTheHolder => {}
                 Whose::Anothers | Whose::AnothersUnanswered => return Err(another_person()),
-                Whose::DecidedThere => return Err(decided_there()),
+                Whose::DecidedThere | Whose::RefusedThere => return Err(decided_there()),
             }
         }
         Ok(())

@@ -860,8 +860,12 @@ faster than the bridge applies them, as when an interface engine sends what it k
   - Another patient under a number of an `authoritative` domain reads `refused-as-another-patient`: FerroPIX keeps nothing and asks
     nobody. The entry says what the source has to send.
   - A message that states a death is not stored either when only the given name or only the birth date differs.
+  - A correction that is sent while a death waits for a data steward waits behind it. When the death cannot wait, have the data steward
+    answer at once.
   - A death that FerroPIX does not keep, under a number of an `authoritative` domain, reads `death-before-its-correction`: send the
     correction first, then the death in a new message.
+  - The correction for these last two can be an A01, A08 or A31. An A01 or A08 is answered `AE`, since one thing still differs, and
+    FerroPIX is sent the registration in it. Send it again after that, and it is stored whole.
   - A merge of a patient who is another person stays a question for an operator here, since FerroPIX does not ask about it.
 - A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
 - An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".

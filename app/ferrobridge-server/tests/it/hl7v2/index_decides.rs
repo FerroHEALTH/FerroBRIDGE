@@ -26,7 +26,7 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate, matchers};
 use super::another_person::code;
 use super::backlog::Backlog;
 use super::correction_record::disputed::Desk;
-use super::doubt::{BRAM, HOLDER, waits};
+use super::doubt::{BRAM, CORRECTED, HOLDER, waits};
 use super::{CONTROL_ID, Running, face_settings, oru_r01, segments};
 use crate::inbound::apply::FEED_PATH;
 use crate::support::mount_holder;
@@ -285,6 +285,25 @@ async fn a_refusal_is_told_by_its_code() -> Result<(), Box<dyn Error>> {
             backlog.parked().await?,
             "{code}"
         );
+    }
+    Ok(())
+}
+
+/// What the index refused and keeps nowhere ends with an update that corrects one thing.
+#[tokio::test]
+async fn a_correction_ends_what_the_index_keeps_nowhere() -> Result<(), Box<dyn Error>> {
+    for code in ["death-refused", "another-patient"] {
+        let Some((mut backlog, steward)) = asked(Some(code)).await? else {
+            return Ok(());
+        };
+        steward.says(None);
+        backlog.person = CORRECTED;
+        backlog.send("A08", "one", None).await?;
+        backlog.work().await?;
+        let corrected = json!(["Bram", "1992-03-04"]);
+        assert_eq!(Some(&corrected), steward.sent().last(), "{code}");
+        assert_eq!(0, backlog.parked().await?.len(), "{code}");
+        assert_eq!(0, backlog.open_entries().await?, "{code}");
     }
     Ok(())
 }

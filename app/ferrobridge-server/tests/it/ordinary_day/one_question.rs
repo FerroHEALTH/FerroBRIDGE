@@ -29,6 +29,9 @@ const FIRST: (&str, &str, &str) = ("Mira", "19500102", "Mira Proefpersoon 1950-0
 /// Who comes after them.
 const SECOND: (&str, &str, &str) = ("Ilse", "19751130", "Ilse Proefpersoon 1975-11-30 female");
 
+/// [`SECOND`] with the birth date of [`FIRST`]: one difference with either.
+const BETWEEN: (&str, &str, &str) = ("Ilse", "19500102", "Ilse Proefpersoon 1950-01-02 female");
+
 /// The reason code of a registration that an operator of the bridge is asked about.
 const HERE: &str = "number-of-another-person";
 
@@ -40,8 +43,13 @@ fn pid(number: &str, (given, born, _): (&str, &str, &str), died: &str) -> String
 
 /// The message `id` that registers or updates the patient of `pid`.
 fn registration(trigger: &str, id: &str, pid: &str) -> String {
+    let structure = if trigger == "A08" {
+        "ADT_A01"
+    } else {
+        "ADT_A05"
+    };
     format!(
-        "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130120000||ADT^{trigger}^ADT_A05|{id}|P|2.5.1\rEVN||20261130120000\r{pid}\rPV1|1|N\r"
+        "MSH|^~\\&|ADT|EXAMPLE|EHR|EXAMPLE|20261130120000||ADT^{trigger}^{structure}|{id}|P|2.5.1\rEVN||20261130120000\r{pid}\rPV1|1|N\r"
     )
 }
 
@@ -75,9 +83,13 @@ async fn listed(hospital: &Hospital, number: &str, code: &str) -> Result<Value, 
     }
 }
 
-/// Registers [`FIRST`] under `number`, and then sends [`SECOND`] under it with `died` in PID-30, which
+/// Registers [`FIRST`] under `number`, and then sends `next` under it with `died` in PID-30, which
 /// is refused when they died.
-async fn both(hospital: &Hospital, number: &str, died: &str) -> Result<(), Box<dyn Error>> {
+async fn both(
+    hospital: &Hospital,
+    number: &str,
+    (next, died): ((&str, &str, &str), &str),
+) -> Result<(), Box<dyn Error>> {
     let first = pid(number, FIRST, "");
     let registered = registration("A28", &format!("ONE-{number}"), &first);
     taken(hospital, &registered).await?;
@@ -86,7 +98,7 @@ async fn both(hospital: &Hospital, number: &str, died: &str) -> Result<(), Box<d
         hospital.person(&first, FIRST.2).await?,
         "the index has the first"
     );
-    let second = pid(number, SECOND, died);
+    let second = pid(number, next, died);
     let next = registration("A31", &format!("TWO-{number}"), &second);
     let ack = hospital.exchange(next.as_bytes()).await?;
     let code = if died.is_empty() { "AA" } else { "AE" };
@@ -169,20 +181,20 @@ async fn one_of_the_two_products_asks_whose_a_number_is() -> Result<(), Box<dyn 
     }
     Box::pin(hospital::open(async |hospital: &mut Hospital| {
         if !index_decides(hospital).await {
-            both(hospital, "4700951", "").await?;
+            both(hospital, "4700951", (SECOND, "")).await?;
             let entry = asked(hospital, "4700951", HERE).await?;
             let same = json!({"ids": [entry["id"]], "reason": "the hospital was asked"});
             hospital.settled("failures/same-patient", &same).await?;
             return is_the_second(hospital, "4700951").await;
         }
         let waits = "waits-for-the-patient-index";
-        both(hospital, "4700951", "").await?;
+        both(hospital, "4700951", (SECOND, "")).await?;
         let entry = asked(hospital, "4700951", waits).await?;
         said(hospital, "one-patient", &entry).await?;
         is_the_second(hospital, "4700951").await?;
 
         let death = "death-waits-for-the-patient-index";
-        both(hospital, "4700952", "Y").await?;
+        both(hospital, "4700952", (SECOND, "Y")).await?;
         let entry = asked(hospital, "4700952", death).await?;
         said(hospital, "another-patient", &entry).await?;
         let own = "needs-a-number-of-their-own";
@@ -191,8 +203,26 @@ async fn one_of_the_two_products_asks_whose_a_number_is() -> Result<(), Box<dyn 
     .await
 }
 
-/// A number of a domain that the index holds to be authoritative: it refuses another patient, asks
-/// nobody and keeps nothing, and the entry says what to do.
+/// Asserts that the A08 `id` of [`BETWEEN`] is refused while `number` has a refused registration, that the
+/// index corrects its patient by it all the same, which closes the entry, and that it is taken then.
+async fn corrects(hospital: &Hospital, number: &str, id: &str) -> Result<(), Box<dyn Error>> {
+    let next = pid(number, BETWEEN, "");
+    let correction = registration("A08", id, &next);
+    let ack = hospital.exchange(correction.as_bytes()).await?;
+    assert!(ack.contains("\rMSA|AE|"), "{ack}");
+    assert_eq!(
+        BETWEEN.2,
+        hospital.person(&next, BETWEEN.2).await?,
+        "the index has the correction"
+    );
+    let gone = listed(hospital, number, "").await?;
+    assert_eq!(Value::Null, gone, "nobody is asked any more");
+    taken(hospital, &correction).await
+}
+
+/// A number of a domain that the index holds to be authoritative: it refuses another patient, and a
+/// death with one difference, asks nobody and keeps nothing. The entry says to send the correction
+/// first, and that works with an A08.
 #[tokio::test(flavor = "multi_thread")]
 async fn another_patient_under_an_authoritative_number_is_kept_nowhere()
 -> Result<(), Box<dyn Error>> {
@@ -202,12 +232,23 @@ async fn another_patient_under_an_authoritative_number_is_kept_nowhere()
     Box::pin(hospital::open_as(
         "authoritative",
         async |hospital: &mut Hospital| {
-            both(hospital, "4700961", "Y").await?;
+            both(hospital, "4700961", (SECOND, "Y")).await?;
             if !index_decides(hospital).await {
                 return is_the_first(hospital, "4700961").await;
             }
             let code = "refused-as-another-patient";
-            asked(hospital, "4700961", code).await.map(drop)
+            asked(hospital, "4700961", code).await?;
+            corrects(hospital, "4700961", "THREE-4700961").await?;
+            let rest = pid("4700961", SECOND, "");
+            taken(hospital, &registration("A08", "FOUR-4700961", &rest)).await?;
+            is_the_second(hospital, "4700961").await?;
+
+            both(hospital, "4700962", (BETWEEN, "Y")).await?;
+            let code = "death-before-its-correction";
+            asked(hospital, "4700962", code).await?;
+            corrects(hospital, "4700962", "THREE-4700962").await?;
+            let death = pid("4700962", BETWEEN, "Y");
+            taken(hospital, &registration("A31", "TWO-4700962", &death)).await
         },
     ))
     .await

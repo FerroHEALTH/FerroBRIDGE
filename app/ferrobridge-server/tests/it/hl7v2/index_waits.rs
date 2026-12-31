@@ -15,9 +15,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrobridge_server::failures::queue::{Filter, Queue};
+use ferrobridge_server::identity::store::Asked;
 use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
 use ferrobridge_testkit::containers;
 use http::StatusCode;
+use ihe_iti::pixm::identifier::SourceIdentifier;
 use serde_json::{Value, json};
 use wiremock::ResponseTemplate;
 
@@ -338,4 +340,40 @@ async fn the_registration_of_a_refused_visit_is_handed_on() -> Result<(), Box<dy
     let (events, _) = desk.handed().await?;
     assert_eq!(2, events, "the question was no delivery of it");
     desk.running.stop().await
+}
+
+/// The index refused a registration and asks nobody. An update that corrects one thing is refused
+/// here, and is what ends that, so the index is handed it. While a data steward is asked it is not.
+#[tokio::test]
+async fn a_correction_reaches_an_index_that_asks_nobody() -> Result<(), Box<dyn Error>> {
+    for (asked, is_handed) in [(Asked::Nobody, true), (Asked::InTheIndex, false)] {
+        let Some(desk) = Desk::open().await? else {
+            return Ok(());
+        };
+        desk.running.number_is_of(("Sam", "1951-07-23"), 1).await;
+        mount_statement(&desk.running.cdr).await;
+        let number = SourceIdentifier::new("urn:oid:2.999.1", "synthetic-subject-0001".into())?;
+        desk.running.state.ask_whose(&number, asked)?;
+        let result = String::from_utf8(oru_r01("MSG-RESULT"))?.replacen("|LAB|", "|ADT|", 1);
+        let refused = desk.running.send(result.as_bytes()).await?;
+        assert_eq!(Some("AE"), code(&refused), "{asked:?}: {refused}");
+        assert!(desk.handed().await.is_err(), "{asked:?}: a result");
+
+        let correction = UPDATE.message();
+        let refused = desk.running.send(correction.as_bytes()).await?;
+        assert_eq!(Some("AE"), code(&refused), "{asked:?}: {refused}");
+        if is_handed {
+            let (events, patient) = desk.handed().await?;
+            assert_eq!(1, events, "{patient}");
+            assert_eq!(json!("1980-01-01"), patient["birthDate"], "{patient}");
+        } else {
+            assert!(desk.handed().await.is_err(), "the data steward is asked");
+        }
+
+        desk.running.number_is_of(("Sam", "1980-01-01"), 2).await;
+        let taken = desk.running.send(correction.as_bytes()).await?;
+        assert_eq!(Some("AA"), code(&taken), "{asked:?}: {taken}");
+        desk.running.stop().await?;
+    }
+    Ok(())
 }

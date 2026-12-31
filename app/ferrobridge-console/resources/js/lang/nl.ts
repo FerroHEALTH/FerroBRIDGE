@@ -78,7 +78,7 @@ export const nl: ConsoleMessages = {
         'test-nowhere': 'Er is nog geen bestemming opgeslagen, dus er ging geen testbericht uit.',
         'test-failed': 'Een bestemming nam het testbericht niet aan. Het audit trail legt de test vast.',
         'same-patient-resend': 'Vastgelegd als één patiënt. Laat het bericht nu opnieuw versturen.',
-        'same-patient-index': 'Hier is niets vastgelegd. Beantwoord dit in de patiëntenindex, onder Dezelfde patiënt?.',
+        'same-patient-index': 'Hier is niets vastgelegd. Beantwoord dit in de patiëntenindex, onder Dezelfde patiënt?. Staat daar geen vraag: laat de bron deze persoon volledig registreren.',
     },
     countedNotices: {
         'failures-retried': (count: number) => ({
@@ -505,7 +505,7 @@ export const nl: ConsoleMessages = {
                 'waits-for-the-patient-index':
                     'Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: dan wordt het opgeslagen. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'death-waits-for-the-patient-index':
-                    'Het overlijden staat nog in geen dossier. Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Kan het niet wachten: verstuur eerst de correctie, daarna het overlijden in een nieuw bericht. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
+                    'Het overlijden staat nog in geen dossier. Laat dit meteen beantwoorden in FerroPIX, onder Dezelfde patiënt?, en niet hier. Een correctie die intussen wordt verstuurd, wacht hierachter. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'needs-a-number-of-their-own':
                     'Een data steward zei in FerroPIX dat dit een andere patiënt is dan die het nummer heeft. Geef deze persoon bij de bron een nummer, laat alles wat voor deze persoon kwam daaronder opnieuw versturen, ook de vastgehouden uitslagen, en sluit dit.',
                 'refused-as-another-patient':

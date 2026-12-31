@@ -163,6 +163,9 @@ before.
   FerroPIX, which asks the data steward.
 - "One patient" that was said in FerroBRIDGE before does not count any more once FerroPIX decides. The bridge refuses it for a held
   message, and you answer in FerroPIX.
+- FerroPIX has no question about a message that was held before the upgrade, nor about a held result. For each of them, have the source
+  send an A31 of the person, or their A01 or A08 again. FerroPIX then asks the data steward. After "one patient", have the held message
+  sent again.
 - A result that leaves out the given name or the birth date is stored for the patient who has the number, also while the question is
   open.
 

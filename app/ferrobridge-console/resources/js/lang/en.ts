@@ -74,7 +74,7 @@ export const en = {
         'test-nowhere': 'No destination is saved yet, so no test message went out.',
         'test-failed': 'A destination did not take the test message. The audit trail records the test.',
         'same-patient-resend': 'Recorded as one patient. Now have the message sent again.',
-        'same-patient-index': 'Nothing is recorded here. Answer it in the patient index, under Same patient?.',
+        'same-patient-index': 'Nothing is recorded here. Answer it in the patient index, under Same patient?. No question there: have the source register this person whole.',
     } as Record<string, string>,
     countedNotices: {
         'failures-retried': (count: number) => ({
@@ -497,7 +497,7 @@ export const en = {
                 'waits-for-the-patient-index':
                     'Answer it in FerroPIX, under Same patient?, not here. One patient: it is stored then. Two persons: give the second one a number of their own at the source, and dismiss this.',
                 'death-waits-for-the-patient-index':
-                    'The death is in no record yet. Answer it in FerroPIX, under Same patient?, not here. When it cannot wait: send the correction first, then the death in a new message. Two persons: give the second one a number of their own at the source, and dismiss this.',
+                    'The death is in no record yet. Have it answered at once in FerroPIX, under Same patient?, not here. A correction sent meanwhile waits behind it. Two persons: give the second one a number of their own at the source, and dismiss this.',
                 'needs-a-number-of-their-own':
                     'A data steward said in FerroPIX that this is another patient than the one who has the number. Give this person a number at the source, have what came for them sent again under it, their held results too, and dismiss this.',
                 'refused-as-another-patient':
