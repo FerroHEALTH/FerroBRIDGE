@@ -31,6 +31,7 @@ use sqlx::Row as _;
 use sqlx::postgres::PgPool;
 
 use crate::cdr::ids::EhrId;
+use crate::hl7v2::wait::Standing;
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
@@ -51,6 +52,7 @@ use crate::identity::store::NumbersOf;
 use crate::identity::store::Store;
 use crate::identity::store::StoreError;
 use crate::identity::store::identified_id;
+use crate::inbound::store::InboxStore;
 use crate::store::listen::Listened;
 use crate::store::seal::{KeyId, SealKeys};
 use rows::checked;
@@ -258,9 +260,20 @@ impl Store for StateStore {
 
     async fn asked_whose(&self, number: &SourceIdentifier) -> Result<Option<Asked>, StoreError> {
         let named = (number.system(), number.value().expose_secret());
-        let asked = crate::failures::same_patient::asked_whose(&self.pool, named).await;
-        asked.map_err(|source| StoreError::Database {
+        let database = |source| StoreError::Database {
             source: Box::new(source),
+        };
+        // First, since what the index keeps is on its way each time it is sent again.
+        let asked = crate::failures::same_patient::asked_whose(&self.pool, named).await;
+        let asked = asked.map_err(database)?;
+        if matches!(asked, Some(Asked::Nobody | Asked::InTheIndex)) {
+            return Ok(asked);
+        }
+        let standing = InboxStore::new(self.pool.clone()).standing(&[named]).await;
+        Ok(match standing.map_err(database)? {
+            Standing::None | Standing::Applied => asked,
+            Standing::Coming => Some(Asked::Coming),
+            Standing::Parked(_) => Some(Asked::Here),
         })
     }
 

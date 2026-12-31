@@ -21,6 +21,7 @@ use ferrobridge_testkit::containers::Cdr;
 use ferrobridge_testkit::containers::Postgres;
 use ferrobridge_testkit::ferrosmart;
 use ferrobridge_testkit::ferrosmart::FerroSmart;
+use ferrobridge_testkit::net::HeldPort;
 use ferrobridge_testkit::oidc::Provider;
 use tokio::net::TcpListener;
 use wiremock::MockServer;
@@ -125,20 +126,18 @@ impl Stack {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let origin = format!("http://{}", listener.local_addr()?);
         let facade = format!("{origin}/fhir");
-        let smart_port = std::net::TcpListener::bind("127.0.0.1:0")?
-            .local_addr()?
-            .port();
+        let smart_port = HeldPort::take().await?;
         let assertion = Assertion::new()?;
         let ui = Assertion::new()?;
-        let smart = ferrosmart::start(&smart_launch(
-            smart_port,
+        let launch = smart_launch(
+            &smart_port,
             &smart_database,
             &upstream,
             &facade,
             cdr.base_url(),
             (&assertion, &ui),
-        )?)
-        .await?;
+        )?;
+        let smart = ferrosmart::start(smart_port, &launch).await?;
         let password = crate::support::random_secret();
         let text = bridge_config(&BridgeConfig {
             origin: &origin,
@@ -304,7 +303,7 @@ impl Assertion {
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 fn smart_launch(
-    port: u16,
+    port: &HeldPort,
     database: &Postgres,
     upstream: &Provider,
     facade: &str,
@@ -356,7 +355,6 @@ fn smart_launch(
         "grant_types": ["client_credentials"]
     });
     Ok(ferrosmart::Launch {
-        port,
         database_url: database.url().to_owned(),
         config,
         files: vec![

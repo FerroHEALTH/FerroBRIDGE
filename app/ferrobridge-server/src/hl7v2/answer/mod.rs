@@ -26,19 +26,16 @@ use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
 use crate::failures::same_patient::DECIDED_IN_THE_INDEX;
 use crate::hl7v2::answer::authority::Unsettled;
-use crate::hl7v2::correction;
 use crate::hl7v2::correction::disputed::Disputed;
-use crate::hl7v2::document;
-use crate::hl7v2::file;
-use crate::hl7v2::holder::ANOTHER_PERSON;
+use crate::hl7v2::holder::{ANOTHER_PERSON, IN_DOUBT};
 use crate::hl7v2::intake::PID_30;
-use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
 use crate::hl7v2::status;
 use crate::hl7v2::times;
 use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
+use crate::hl7v2::{correction, document, file, known};
 
 pub mod authority;
 mod receiver;
@@ -398,6 +395,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
         Cause::AnotherPerson => Some(("number-of-another-person", ANOTHER_PERSON)),
         Cause::DecidedInTheIndex => Some((DECIDED_IN_THE_INDEX, DECIDED_THERE)),
+        Cause::NumberInDoubt => Some(("number-of-another-person", IN_DOUBT)),
         Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
         Cause::MergedWithoutRecord => {
             Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
@@ -638,6 +636,7 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
         Some(Cause::AnotherPerson) => Some(ANOTHER_PERSON),
         Some(Cause::DecidedInTheIndex) => Some(DECIDED_THERE),
+        Some(Cause::NumberInDoubt) => Some(IN_DOUBT),
         _ => None,
     };
     if let Some(text) = unknown {

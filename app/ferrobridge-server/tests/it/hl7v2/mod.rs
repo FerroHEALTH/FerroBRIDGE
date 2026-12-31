@@ -841,6 +841,7 @@ mod facility;
 mod feeder_audit;
 mod handed_on;
 mod held_codes;
+mod in_doubt;
 pub(crate) mod index_decides;
 mod index_waits;
 mod intake;

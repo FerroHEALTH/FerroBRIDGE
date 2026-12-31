@@ -48,10 +48,12 @@ use crate::identity::record::internal_key;
 use crate::identity::written::Table;
 use secrecy::ExposeSecret as _;
 
-/// Who is asked whose a number is.
+/// What is open about whose a number is, and who is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Asked {
-    /// An operator of the bridge.
+    /// A registration under it is on its way to the identity source.
+    Coming,
+    /// A registration under it was refused, and an operator of the bridge has to look at it.
     Here,
     /// Nobody: the patient index refused a registration and keeps nothing of it, and a correction or
     /// another number ends that.
@@ -384,8 +386,8 @@ pub trait Store: fmt::Debug + Send + Sync + Rows + Forgets {
         versioned_object_uid: &str,
     ) -> Result<Vec<SourceIdentifier>, StoreError>;
 
-    /// Returns who is asked whose `number` is, by a registration that is still open, `None` when
-    /// nobody is.
+    /// Returns what is open about whose `number` is, by a registration of any source that the
+    /// identity source did not take, `None` when nothing is.
     ///
     /// # Errors
     ///
@@ -514,7 +516,7 @@ pub(crate) fn identified_id(key: &str, value: &str) -> Result<FhirResourceId, St
 /// The tables, as one map each.
 #[derive(Debug, Default)]
 struct Tables {
-    /// Who is asked whose a patient number is, by its system and its value.
+    /// What is open about whose a patient number is, by its system and its value.
     asked: BTreeMap<(String, String), Asked>,
     /// Patient identifier to `ehr_id`.
     patients: BTreeMap<String, String>,
@@ -558,7 +560,7 @@ fn stated(number: &SourceIdentifier) -> (String, String) {
 }
 
 impl MemoryStore {
-    /// Has `asked` be asked whose `number` is, as an open registration would.
+    /// Has `asked` be open about whose `number` is, as a registration would.
     ///
     /// # Errors
     ///

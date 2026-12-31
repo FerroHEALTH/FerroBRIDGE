@@ -40,6 +40,9 @@ pub(crate) const DECIDED_THERE: &str = "whose this patient number is, is answere
 /// Why nothing is stored for a patient who is not the one that has the number.
 const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this again";
 
+/// Why nothing is stored for a patient whose number is in doubt.
+const IN_DOUBT: &str = "the patient index refused a registration under this patient number, and this differs from the patient it has under it in the given name, the birth date or the sex, or states neither a name nor a birth date to compare. Nothing is stored. Look at that registration in the failures queue first. Two persons: give the second one a number of their own, and send this again under it. One patient: have the registration taken, then send this again";
+
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Touch {
@@ -111,6 +114,9 @@ pub(crate) enum Whose {
     Anothers,
     /// Of another person, and the identity source gave no answer now whether it decides that.
     AnothersUnanswered,
+    /// Not surely of the one who has it, while a registration under the number is open. An operator
+    /// of the bridge can say that it is.
+    InDoubt,
     /// It is decided at the identity source, and nothing is stored before.
     DecidedThere,
     /// The identity source refused a registration under the number and asks nobody. Nothing is
@@ -118,44 +124,35 @@ pub(crate) enum Whose {
     RefusedThere,
 }
 
-/// Returns whose what is sent about `patient` is, a FHIR `Patient` who `compared` so with the one
-/// who has their number at the identity source of `settings`.
+/// Returns whose a message is that was `found` to differ so from the one who has its number at the
+/// identity source of `settings`, while `asked` is open about whose the number is.
 ///
-/// While `store` holds a registration of which it is asked there whose the number is, one
-/// difference is enough, and so it is for a message that `hands_on_a_death`, which the identity
-/// source refuses then. One without a difference costs no question.
-///
-/// # Errors
-///
-/// Returns the refusal of a store that does not answer.
+/// While it is asked there, one difference is enough, and so it is for a message that
+/// `hands_on_a_death`, which the identity source refuses then. One without a difference costs no
+/// question.
 pub(crate) async fn whose(
-    (settings, store): (&Settings, &dyn Store),
-    patient: &Value,
-    (compared, hands_on_a_death): (Compared, bool),
-) -> Result<Whose, Refused> {
-    if compared == Compared::Same {
-        return Ok(Whose::OfTheHolder);
-    }
-    let asked = match settings.subject.patient(patient) {
-        Ok(Subject::Identified(number)) => store.asked_whose(&number).await,
-        _ => Ok(None),
-    };
-    let asked = asked.map_err(|error| store_refusal(&error))?;
+    settings: &Settings,
+    asked: Option<Asked>,
+    (found, hands_on_a_death): (&Found, bool),
+) -> Whose {
     match asked {
-        Some(Asked::InTheIndex) => return Ok(Whose::DecidedThere),
-        Some(Asked::Nobody) => return Ok(Whose::RefusedThere),
-        Some(Asked::Here) | None => {}
+        _ if found.compared == Compared::Same => return Whose::OfTheHolder,
+        Some(Asked::InTheIndex) => return Whose::DecidedThere,
+        Some(Asked::Nobody) => return Whose::RefusedThere,
+        Some(Asked::Here | Asked::Coming) | None => {}
     }
-    let is_another = compared == Compared::Another;
-    if !is_another && asked.is_none() && !hands_on_a_death {
-        return Ok(Whose::OfTheHolder);
+    let keeps = if found.is_another || hands_on_a_death {
+        settings.subject.identity().keeps_holder().await
+    } else {
+        Keeps::NotStated
+    };
+    match (keeps, found.compared) {
+        (Keeps::Stated, _) => Whose::DecidedThere,
+        (Keeps::Unanswered, _) if found.is_another => Whose::AnothersUnanswered,
+        (_, Compared::InDoubt) => Whose::InDoubt,
+        (_, Compared::Another) => Whose::Anothers,
+        (_, Compared::Same | Compared::OtherName | Compared::OtherBirth) => Whose::OfTheHolder,
     }
-    Ok(match settings.subject.identity().keeps_holder().await {
-        Keeps::Stated => Whose::DecidedThere,
-        Keeps::Unanswered if is_another => Whose::AnothersUnanswered,
-        Keeps::NotStated if is_another => Whose::Anothers,
-        Keeps::Unanswered | Keeps::NotStated => Whose::OfTheHolder,
-    })
 }
 
 /// Returns the refusal of what is sent while it is decided at the identity source whose the number
@@ -177,6 +174,44 @@ pub(crate) fn not_known_who_decides() -> Refused {
             "the identity source did not say whether it decides itself whose the patient number is: nothing is stored; send this again",
         ),
     )
+}
+
+/// Returns the refusal of what is not surely about the one who has the number, while a
+/// registration under it is refused.
+pub(crate) fn in_doubt() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(IN_DOUBT),
+    )
+    .with_cause(Cause::NumberInDoubt)
+}
+
+/// Returns the refusal, for now, of what is not surely about the one who has the number, while a
+/// registration under it is on its way.
+fn before_its_registration() -> Refused {
+    Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        Issue::error(IssueType::Transient).diagnosing(
+            "a registration under this patient number is on its way to the patient index, and this differs from the patient it has under it now: nothing is stored; send this again",
+        ),
+    )
+}
+
+/// Returns what `store` holds open about whose the number of `patient` is, a FHIR `Patient`:
+/// nothing for one without a number.
+///
+/// # Errors
+///
+/// Returns the refusal of a store that does not answer.
+pub(crate) async fn asked_whose(
+    (settings, store): (&Settings, &dyn Store),
+    patient: &Value,
+) -> Result<Option<Asked>, Refused> {
+    let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
+        return Ok(None);
+    };
+    let asked = store.asked_whose(&number).await;
+    asked.map_err(|error| store_refusal(&error))
 }
 
 /// What the identity source said of a number before the patient of it was read whole.
@@ -252,19 +287,43 @@ pub(crate) async fn compared(
         );
         held
     };
-    let held = held.map_err(|error| {
-        if let DemographicsError::DomainUnknown(unknown) = &error {
-            return refused(unknown);
-        }
-        let (status, kind) = if error.transient() {
-            (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
-        } else {
-            (StatusCode::BAD_GATEWAY, IssueType::Exception)
-        };
-        let text = ferrohealth_server::run::chain(&error);
-        Refused::new(status, Issue::error(kind).diagnosing(text))
-    })?;
+    let held = held.map_err(|error| unsaid(&error))?;
     Ok(identity.judged((&number, &stated), held).await)
+}
+
+/// Returns the refusal of a write for which the identity source did not say who has the number.
+fn unsaid(error: &DemographicsError) -> Refused {
+    if let DemographicsError::DomainUnknown(unknown) = error {
+        return refused(unknown);
+    }
+    let (status, kind) = if error.transient() {
+        (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
+    } else {
+        (StatusCode::BAD_GATEWAY, IssueType::Exception)
+    };
+    let text = ferrohealth_server::run::chain(error);
+    Refused::new(status, Issue::error(kind).diagnosing(text))
+}
+
+/// Compares `patient` as [`compared`] does while a registration under their number is open, and
+/// always asks: one difference, or nothing to compare, is [`Compared::InDoubt`].
+///
+/// # Errors
+///
+/// Returns the refusals of [`compared`].
+pub(crate) async fn compared_while_open(
+    settings: &Settings,
+    patient: &Value,
+    on_behalf: &OnBehalfOf,
+) -> Result<Found, Refused> {
+    let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
+        return Ok(Compared::Same.into());
+    };
+    let identity = settings.subject.identity();
+    let held = identity.held(&number, on_behalf).await;
+    let held = held.map_err(|error| unsaid(&error))?;
+    let stated = Stated::of(patient);
+    Ok(identity.judged_while_open((&number, &stated), held).await)
 }
 
 /// Returns each `Patient` among `resources` and contained in one of them.
@@ -279,6 +338,20 @@ pub(crate) fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec
 }
 
 impl Ingest<'_> {
+    /// Returns this ingest storing nothing for a patient who is not surely the one who has the
+    /// number, but refusing with `unsure` when there is one. What stands already is found and
+    /// answered as before.
+    #[must_use]
+    pub(crate) fn storing_nothing_for(mut self, unsure: Option<Refused>) -> Self {
+        self.unsure = unsure;
+        self
+    }
+
+    /// Refuses to store anything more while the patient is not surely the one who has the number.
+    pub(super) fn refuse_the_unsure(&self) -> Result<(), Refused> {
+        self.unsure.clone().map_or(Ok(()), Err)
+    }
+
     /// Returns the person `subject` is, its pseudonym asked of the identity
     /// source, with the number it was asked with.
     pub(super) async fn person_of(&self, subject: Subject) -> Result<Named, Refused> {
@@ -308,19 +381,25 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns a `409` with [`Cause::AnotherPerson`] or [`Cause::DecidedInTheIndex`], and the
-    /// refusals of [`compared`] and [`whose`].
+    /// Returns a `409` with [`Cause::AnotherPerson`], [`Cause::DecidedInTheIndex`] or
+    /// [`Cause::NumberInDoubt`], a `503` while a registration that can settle it is on its way, and
+    /// the refusals of [`compared`] and [`asked_whose`].
     pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
         for patient in patients {
-            let found = compared(self.settings, (patient, None), &self.on_behalf).await?;
-            let whose = whose(
-                (self.settings, self.store),
-                patient,
-                (found.compared, false),
-            );
-            match whose.await? {
+            let asked = asked_whose((self.settings, self.store), patient).await?;
+            let found = if asked.is_some() {
+                compared_while_open(self.settings, patient, &self.on_behalf).await?
+            } else {
+                compared(self.settings, (patient, None), &self.on_behalf).await?
+            };
+            if asked == Some(Asked::Coming) && found.compared == Compared::InDoubt {
+                return Err(before_its_registration());
+            }
+            match whose(self.settings, asked, (&found, false)).await {
                 Whose::OfTheHolder => {}
-                Whose::Anothers | Whose::AnothersUnanswered => return Err(another_person()),
+                Whose::Anothers => return Err(another_person()),
+                Whose::AnothersUnanswered if asked.is_none() => return Err(another_person()),
+                Whose::AnothersUnanswered | Whose::InDoubt => return Err(in_doubt()),
                 Whose::DecidedThere | Whose::RefusedThere => return Err(decided_there()),
             }
         }

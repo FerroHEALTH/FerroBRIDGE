@@ -542,10 +542,10 @@ impl Apply {
             }
         }
         match compared {
-            Compared::Another if !self.is_said_the_same(key).await? => {
+            Compared::Another | Compared::InDoubt if !self.is_said_the_same(key).await? => {
                 Err(refused(NUMBER_OF_ANOTHER_PERSON))
             }
-            Compared::Another | Compared::Same => Ok(&[]),
+            Compared::Another | Compared::InDoubt | Compared::Same => Ok(&[]),
             Compared::OtherName => Ok(&[NoticeKind::GivenName]),
             Compared::OtherBirth => Ok(&[NoticeKind::BirthDate]),
         }

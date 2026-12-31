@@ -19,7 +19,7 @@ use std::time::Duration;
 use ferrobridge_server::boot::serve_settings;
 use ferrobridge_server::config::{Config, Process};
 use ferrobridge_server::retry::Backoff;
-use ferrobridge_testkit::{containers, ferropix, oidc::Provider};
+use ferrobridge_testkit::{containers, ferropix, net::HeldPort, oidc::Provider};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
@@ -70,8 +70,8 @@ pub(super) struct Hospital {
     token: String,
     /// The bridge's origin.
     bridge: String,
-    /// Where the bridge takes messages.
-    mllp: String,
+    /// The port beside which the bridge takes messages, held to the end of the day.
+    mllp: HeldPort,
     /// How the bridge reaches the CDR.
     pub(super) client: ferrobridge_server::cdr::config::CdrConfig,
     /// The patient index as the bridge reaches it.
@@ -98,8 +98,8 @@ pub(super) async fn open_as(
         containers::terminology(&[(NAMING, "/data/hospital")], &[containers::CARRIED_V2]).await?;
     let provider = Provider::start().await?;
     provider.publish_metadata().await;
-    let origin = ferropix::origin_on(free_port()?);
-    let port = origin.rsplit(':').next().ok_or("a port")?.parse()?;
+    let port = HeldPort::take().await?;
+    let origin = ferropix::origin_on(&port);
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let bridge = format!("http://{}", listener.local_addr()?);
     let audience = format!("{origin}/fhir");
@@ -122,7 +122,7 @@ pub(super) async fn open_as(
         ],
     )?;
     let pix = ferropix::start(port, &index).await?;
-    let mllp = format!("127.0.0.1:{}", free_port()?);
+    let mllp = HeldPort::take().await?;
     let text = replaced(
         &quickstart("ferrobridge-toml")?,
         &[
@@ -134,7 +134,7 @@ pub(super) async fn open_as(
             ("http://localhost:8070", &origin),
             ("http://localhost:8180/quickstart", &issuer),
             ("http://localhost:8080", &bridge),
-            ("127.0.0.1:2576", &mllp),
+            ("127.0.0.1:2576", &mllp.beside().to_string()),
             (
                 "url_file = \"/run/state/url\"",
                 &format!("url = {:?}", state.url()),
@@ -353,7 +353,7 @@ impl Hospital {
 
     /// Sends `message` in one MLLP frame and returns the answer.
     pub(super) async fn exchange(&self, message: &[u8]) -> Result<String, Box<dyn Error>> {
-        let mut stream = TcpStream::connect(&self.mllp).await?;
+        let mut stream = TcpStream::connect(self.mllp.beside()).await?;
         stream
             .write_all(&[&[0x0B], message, &[0x1C, 0x0D]].concat())
             .await?;
@@ -653,13 +653,6 @@ fn replaced(text: &str, changes: &[(&str, &str)]) -> Result<String, Box<dyn Erro
             }
             Ok(text.replace(from, to))
         })
-}
-
-/// Returns a port nothing listens on.
-fn free_port() -> std::io::Result<u16> {
-    Ok(std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port())
 }
 
 /// Returns a key of 32 times `letter`, made for the test.

@@ -13,6 +13,7 @@
 use std::error::Error;
 
 use axum::body::Body;
+use ferrobridge_server::identity::store::Asked;
 use ferrobridge_server::identity_source::holder::WhoHas;
 use http::{Request, StatusCode, header};
 use ihe_iti::pixm::identifier::SourceIdentifier;
@@ -251,6 +252,67 @@ async fn a_write_of_another_person_names_the_index_that_decides() -> Result<(), 
         assert!(answer.to_string().contains("Same patient?"), "{answer}");
         let contributions = format!("/ehr/{EHR_ID}/contribution");
         assert_eq!(0, harness.received("POST", &contributions).await, "{named}");
+    }
+    Ok(())
+}
+
+/// Posts `body` to `path` while the number is of `holder` and `asked` is open about it, and returns
+/// the answer and how much was committed.
+async fn posted_while_open(
+    asked: Asked,
+    (path, body): (&str, &Value),
+    holder: (&str, &str),
+) -> Result<(StatusCode, Value, usize), Box<dyn Error>> {
+    let harness = harness().await;
+    let number = SourceIdentifier::new(PATIENT_SYSTEM, "synthetic-number".into())?;
+    harness.store.ask_whose(&number, asked)?;
+    mount_ehr(&harness.cdr).await;
+    mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+    mount_holder(&harness.cdr, holder, 1).await;
+    let request = Request::post(path)
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(body.to_string()))?;
+    let (status, answer) = call(harness.app(), request).await?;
+    let committed = harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    Ok((status, answer, committed))
+}
+
+#[tokio::test]
+async fn one_difference_holds_a_write_while_a_registration_is_open() -> Result<(), Box<dyn Error>> {
+    for (asked, expected) in [
+        (Asked::Here, StatusCode::CONFLICT),
+        (Asked::Coming, StatusCode::SERVICE_UNAVAILABLE),
+    ] {
+        for holder in [(OTHER.0, NAMED.1), (NAMED.0, OTHER.1), ("", "")] {
+            for (named, path, body) in writes() {
+                let (status, answer, committed) =
+                    posted_while_open(asked, (path, &body), holder).await?;
+                let told = format!("{named}, {asked:?}, {holder:?}: {answer}");
+                assert_eq!(expected, status, "{told}");
+                assert_eq!(0, committed, "{told}");
+                for value in [OTHER.0, OTHER.1, NAMED.0, NAMED.1, "synthetic-number"] {
+                    assert!(
+                        !answer.to_string().contains(&format!("{value}\"")),
+                        "{told}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_for_who_has_the_number_is_stored_while_a_registration_is_open()
+-> Result<(), Box<dyn Error>> {
+    for asked in [Asked::Here, Asked::Coming] {
+        for (named, path, body) in writes() {
+            let (status, answer, _) = posted_while_open(asked, (path, &body), NAMED).await?;
+            assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
+            assert_ne!(StatusCode::SERVICE_UNAVAILABLE, status, "{named}: {answer}");
+        }
     }
     Ok(())
 }

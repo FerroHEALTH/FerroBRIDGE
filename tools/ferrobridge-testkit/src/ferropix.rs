@@ -6,10 +6,10 @@
 //!
 //! `FerroPIX` reads a plain `http` issuer and sends its PMIR feed to a plain
 //! `http` channel endpoint only on the loopback interface, so it runs on the
-//! host network, where a test's OpenID Provider and the bridge under test
-//! listen on `127.0.0.1` beside it. It refuses a superuser connection, so
-//! its database is owned by a login role of its own. No specification
-//! governs the harness: our own design.
+//! host network beside a test's OpenID Provider and the bridge under test, on
+//! the port the test holds for it ([`HeldPort`]). It refuses a superuser
+//! connection, so its database is owned by a login role of its own. No
+//! specification governs the harness: our own design.
 
 use aws_lc_rs::rand::{SecureRandom as _, SystemRandom};
 use base64::Engine as _;
@@ -21,6 +21,7 @@ use crate::containers::{
     FERROPIX, HarnessError, INITDB_ARGS, NON_DURABLE, POSTGRES, POSTGRES_PORT, await_readiness,
     log_of, postgres_health_check,
 };
+use crate::net::HeldPort;
 
 /// The directory the configuration and its files are copied to.
 const RUN: &str = "/run/ferropix";
@@ -67,12 +68,14 @@ pub struct FerroPix {
     server: ContainerAsync<GenericImage>,
     /// Its database, owned so that its lifetime is this value's.
     _database: ContainerAsync<GenericImage>,
+    /// Its port, held so that no other server takes it.
+    _port: HeldPort,
     /// The origin it answers on.
     origin: String,
 }
 
 impl FerroPix {
-    /// Returns the origin, `http://127.0.0.1:<port>`.
+    /// Returns the origin, `http://127.0.0.2:<port>`.
     #[must_use]
     pub fn origin(&self) -> &str {
         &self.origin
@@ -92,11 +95,11 @@ impl FerroPix {
 
 /// Returns the origin of `FerroPIX` on `port`.
 #[must_use]
-pub fn origin_on(port: u16) -> String {
-    format!("http://127.0.0.1:{port}")
+pub fn origin_on(port: &HeldPort) -> String {
+    format!("http://{}", port.beside())
 }
 
-/// Starts `FerroPIX` listening on `127.0.0.1:port` with the configuration
+/// Starts `FerroPIX` listening beside `port` with the configuration
 /// `config`, over a PostgreSQL started for it, and waits for its readiness
 /// endpoint.
 ///
@@ -110,7 +113,7 @@ pub fn origin_on(port: u16) -> String {
 /// [`PixError::Key`] when no data key can be generated, and
 /// [`PixError::NotReady`] with `FerroPIX`'s log when it does not answer its
 /// readiness probe in time.
-pub async fn start(port: u16, config: &str) -> Result<FerroPix, PixError> {
+pub async fn start(port: HeldPort, config: &str) -> Result<FerroPix, PixError> {
     let database = POSTGRES
         .image()
         .with_wait_for(WaitFor::healthcheck())
@@ -145,7 +148,7 @@ pub async fn start(port: u16, config: &str) -> Result<FerroPix, PixError> {
         .image()
         .with_network("host")
         .with_env_var("FERROPIX_CONFIG", format!("{RUN}/ferropix.toml"))
-        .with_env_var("FERROPIX__SERVER__LISTEN", format!("127.0.0.1:{port}"))
+        .with_env_var("FERROPIX__SERVER__LISTEN", port.beside().to_string())
         .with_env_var("FERROPIX__USAGE_REPORT__ENABLED", "false")
         .with_copy_to(
             format!("{RUN}/ferropix.toml"),
@@ -165,7 +168,7 @@ pub async fn start(port: u16, config: &str) -> Result<FerroPix, PixError> {
             image: FERROPIX.repository,
             source,
         })?;
-    let origin = origin_on(port);
+    let origin = origin_on(&port);
     if let Err(source) = await_readiness(&format!("{origin}/health/readiness")).await {
         return Err(PixError::NotReady {
             source: Box::new(source),
@@ -175,6 +178,7 @@ pub async fn start(port: u16, config: &str) -> Result<FerroPix, PixError> {
     Ok(FerroPix {
         server,
         _database: database,
+        _port: port,
         origin,
     })
 }

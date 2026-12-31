@@ -20,6 +20,7 @@ mod looked_at;
 mod one_question;
 mod passed_on;
 mod record;
+mod refused;
 mod removed;
 
 use std::error::Error;

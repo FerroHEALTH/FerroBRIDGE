@@ -313,7 +313,7 @@ again from the device.
 
 **A mistyped number can still put a result in the record of somebody else.** The bridge
 notices it only when the message has a given name and a birth date and both differ from
-the patient index. A device often sends neither. The check belongs at the device: scan the
+the patient index. While [a registration under the number is refused](#while-a-registration-is-refused) it is stricter. A device often sends neither. The check belongs at the device: scan the
 bar code of the wristband or the label.
 
 ## A number of another person
@@ -365,6 +365,43 @@ What is left, when the announcement is late or lost:
 **When the index names two active patients for one number, the bridge stores nothing for either,** unless both can be the
 patient of the message. That can be so around the day on which a number is handed on, and nothing then says whose record the number
 leads to. The message is answered `AE`. Have it sent again when the index names one of them. When it goes on, correct the last day of the first patient in the index.
+
+### While a registration is refused
+
+The patient index can refuse a registration, for example because it cannot tell whose of two patients the number is. The
+index may then name the wrong person for it. So while a registration under a number is refused, or is on its way and not
+taken yet, one difference is enough, whatever the reason and whichever source sent it:
+
+| The message and the patient index | What happens |
+|---|---|
+| The given name, the birth date or the sex is different | `AE` at PID-3. Nothing is stored, and the failures queue lists `number-of-another-person` |
+| Neither a given name nor a birth date can be compared, or the index does not offer ITI-78 | The same |
+| Everything that both state is the same | `AA`, stored |
+
+Here all given names of the one have to be among those of the other. An initial still counts as the name it begins, and a birth
+year alone as the same year. When the registration is on its way, the message first waits for it, `registration_wait` at most, so
+a corrected name with a result right behind it is not held.
+
+This also holds a result of the right patient that has a typing error in it. **Look at the refused registration first:** it
+stands in the failures queue under the same number. Once it is applied or dismissed, send the held messages again; they are
+compared as in the table above. For one patient, say so
+at the entry with `failures/same-patient` and have the message sent again.
+What you say of a message that names nobody holds for that message alone.
+
+A FHIR write is answered `409` then, and `503` while the registration is on its way.
+
+### What a registration brings beside the patient
+
+A registration (ADT A28, A31, A05) can bring allergies (AL1), or whatever else a mapping of yours takes. The bridge hands the
+registration on to the patient index first, and stores the rest only when the given name, the birth date and the sex are those the
+index then has under the number, wherever both state them. So a corrected birth date is stored with its allergies once the index
+took the correction, and nobody has to do anything. An admission or a change (A01, A04, A08) that differs is judged in the same way.
+
+| The patient index | What happens |
+|---|---|
+| Takes the registration within `registration_wait` | `AA`, stored |
+| Has not answered yet | `AR`, and the failures queue lists `patient-being-registered`. The sender sends it again |
+| Refuses it, and something differs | `AE` at PID-3. The failures queue lists `number-of-another-person` with how many entries of each kind the message holds. The registration has its own entry |
 
 What to do with an entry `number-of-another-person`:
 
@@ -850,13 +887,12 @@ faster than the bridge applies them, as when an interface engine sends what it k
   - One patient: FerroPIX takes the registration, and the entry closes.
   - Two persons: the entry becomes `needs-a-number-of-their-own`. Give the second person a number of their own at the source, have what
     came for them sent again under it, and dismiss the entry.
-  - Until the entry is closed, a message with another given name **or** another birth date than the patient who has the number is
-    not stored. It is answered `AE` and listed as `number-decided-in-the-patient-index`. A merge and a death of that number wait.
+  - Until the entry is closed, a message that differs in the given name, the birth date **or** the sex from the patient who has the
+    number is not stored, and neither is one without a given name and a birth date. It is answered `AE` and listed as
+    `number-decided-in-the-patient-index`. A merge and a death of that number wait.
   - A refused message that registers or updates another person whole (such as A01, A08, or an A31 that states a death) still has FerroPIX
     asked. What else it says is stored when the source sends it again after the answer. A result, or a message that leaves out a detail
     the patient index holds, asks nobody: have the source register the person whole first, as with an A31.
-  - **A result that leaves out the given name or the birth date is compared with nobody.** It is stored for the patient who has the
-    number, also while the question is open.
   - Another patient under a number of an `authoritative` domain reads `refused-as-another-patient`: FerroPIX keeps nothing and asks
     nobody. The entry says what the source has to send.
   - A message that states a death is not stored either when only the given name or only the birth date differs.

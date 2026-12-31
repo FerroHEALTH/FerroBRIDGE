@@ -173,6 +173,43 @@ async fn is_the_second(hospital: &Hospital, number: &str) -> Result<(), Box<dyn 
     taken(hospital, &report(&second, number)).await
 }
 
+/// Sends the A31 `id` of `next` with an allergy, which is refused while it is open whose `number` is,
+/// and returns it. Nothing of it is stored, and the index still has the first person.
+async fn allergy_held(
+    hospital: &Hospital,
+    (number, id): (&str, &str),
+    next: (&str, &str, &str),
+) -> Result<String, Box<dyn Error>> {
+    let allergy = "AL1|1|DA|7980^Penicillin^RXNORM|SV^Severe^HL70128|Rash|20190504\r";
+    let sent = registration("A31", id, &pid(number, next, "")) + allergy;
+    let before = hospital.everything().await?;
+    let ack = hospital.exchange(sent.as_bytes()).await?;
+    assert!(ack.contains("\rMSA|AE|"), "{ack}");
+    assert_eq!(before, hospital.everything().await?, "nothing is stored");
+    Ok(sent)
+}
+
+/// Asserts that the index comes to have `next` under `number` by the refused message `sent`, and that
+/// its allergy is stored when it is sent again.
+async fn allergy_stored(
+    hospital: &Hospital,
+    (number, sent): (&str, &str),
+    next: (&str, &str, &str),
+) -> Result<(), Box<dyn Error>> {
+    let found = hospital.person(&pid(number, next, ""), next.2).await?;
+    assert_eq!(next.2, found, "its registration was handed on");
+    let gone = listed(hospital, number, "").await?;
+    assert_eq!(Value::Null, gone, "nobody is asked any more");
+    let before = hospital.everything().await?;
+    taken(hospital, sent).await?;
+    assert_ne!(
+        before,
+        hospital.everything().await?,
+        "the allergy is stored"
+    );
+    Ok(())
+}
+
 /// The number of the hospital, whose patients the index is told of by the hospital alone.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_of_the_two_products_asks_whose_a_number_is() -> Result<(), Box<dyn Error>> {
@@ -198,7 +235,20 @@ async fn one_of_the_two_products_asks_whose_a_number_is() -> Result<(), Box<dyn 
         let entry = asked(hospital, "4700952", death).await?;
         said(hospital, "another-patient", &entry).await?;
         let own = "needs-a-number-of-their-own";
-        asked(hospital, "4700952", own).await.map(drop)
+        asked(hospital, "4700952", own).await?;
+
+        // A corrected birth date of the first person comes while the data steward is asked about the
+        // second one, with an allergy: it waits behind that.
+        both(hospital, "4700953", (SECOND, "")).await?;
+        let entry = asked(hospital, "4700953", waits).await?;
+        let corrected = ("Mira", "19500103", "Mira Proefpersoon 1950-01-03 female");
+        let sent = allergy_held(hospital, ("4700953", "THREE-4700953"), corrected).await?;
+        is_the_first(hospital, "4700953").await?;
+        said(hospital, "another-patient", &entry).await?;
+        let entry = asked(hospital, "4700953", own).await?;
+        let dismissed = json!({"ids": [entry["id"]], "reason": "they get a number of their own"});
+        hospital.settled("failures/dismiss", &dismissed).await?;
+        allergy_stored(hospital, ("4700953", &sent), corrected).await
     }))
     .await
 }
@@ -248,7 +298,13 @@ async fn another_patient_under_an_authoritative_number_is_kept_nowhere()
             asked(hospital, "4700962", code).await?;
             corrects(hospital, "4700962", "THREE-4700962").await?;
             let death = pid("4700962", BETWEEN, "Y");
-            taken(hospital, &registration("A31", "TWO-4700962", &death)).await
+            taken(hospital, &registration("A31", "TWO-4700962", &death)).await?;
+
+            both(hospital, "4700963", (SECOND, "")).await?;
+            asked(hospital, "4700963", "refused-as-another-patient").await?;
+            let of = ("4700963", "THREE-4700963");
+            let sent = allergy_held(hospital, of, BETWEEN).await?;
+            allergy_stored(hospital, ("4700963", &sent), BETWEEN).await
         },
     ))
     .await

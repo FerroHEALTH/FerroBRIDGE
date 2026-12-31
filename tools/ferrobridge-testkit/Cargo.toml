@@ -36,7 +36,7 @@ serde_json.workspace = true
 tempfile.workspace = true
 testcontainers.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time", "net", "process", "fs"] }
+tokio = { workspace = true, features = ["time", "net", "process", "fs", "rt", "io-util"] }
 tokio-rustls.workspace = true
 # The configuration file of the relay CDR (`facility_cdr`).
 toml.workspace = true

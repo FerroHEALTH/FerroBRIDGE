@@ -298,8 +298,8 @@ async fn who_is_asked_follows_the_answer_of_the_index() -> Result<(), Box<dyn Er
         ("said-another-patient", Some(Asked::InTheIndex)),
         ("death-refused", Some(Asked::Nobody)),
         ("another-patient", Some(Asked::Nobody)),
-        // TODO(#3839): nobody is asked about this one either, and one difference is to hold.
-        ("a-code-of-tomorrow", None),
+        // Refused for another reason, so an operator here has to look at it.
+        ("a-code-of-tomorrow", Some(Asked::Here)),
     ] {
         let Some((backlog, _)) = asked(Some(code)).await? else {
             return Ok(());
@@ -383,17 +383,56 @@ async fn what_came_later_waits_for_the_answer() -> Result<(), Box<dyn Error>> {
 /// index, or by the bridge while the index states that it decides.
 #[tokio::test]
 async fn one_difference_holds_a_result_while_the_index_is_asked() -> Result<(), Box<dyn Error>> {
-    // The message names Sam, 1980-01-01.
-    for (holder, asked, states, taken) in [
-        (("Sam", "1980-01-01"), Some(Asked::InTheIndex), true, true),
-        (("Sam", "1951-07-23"), Some(Asked::InTheIndex), true, false),
-        (("Bo", "1980-01-01"), Some(Asked::InTheIndex), true, false),
-        (("Bo", "1980-01-01"), Some(Asked::InTheIndex), false, false),
-        (("Bo", "1980-01-01"), Some(Asked::Here), true, false),
-        (("Bo", "1980-01-01"), Some(Asked::Here), false, true),
-        (("Bo", "1980-01-01"), None, true, true),
-        (("Bo", "1951-07-23"), None, true, false),
-        (("Bo", "1951-07-23"), None, false, false),
+    // The message names Sam, 1980-01-01. The last two: whether it is taken, and whether the answer
+    // is to be given in the index.
+    for (holder, asked, states, (taken, there)) in [
+        (
+            ("Sam", "1980-01-01"),
+            Some(Asked::InTheIndex),
+            true,
+            (true, false),
+        ),
+        (
+            ("Sam", "1951-07-23"),
+            Some(Asked::InTheIndex),
+            true,
+            (false, true),
+        ),
+        (
+            ("Bo", "1980-01-01"),
+            Some(Asked::InTheIndex),
+            true,
+            (false, true),
+        ),
+        (
+            ("Bo", "1980-01-01"),
+            Some(Asked::InTheIndex),
+            false,
+            (false, true),
+        ),
+        (("", ""), Some(Asked::InTheIndex), true, (false, true)),
+        (
+            ("Bo", "1980-01-01"),
+            Some(Asked::Nobody),
+            true,
+            (false, true),
+        ),
+        (
+            ("Bo", "1980-01-01"),
+            Some(Asked::Here),
+            true,
+            (false, false),
+        ),
+        (
+            ("Bo", "1980-01-01"),
+            Some(Asked::Here),
+            false,
+            (false, false),
+        ),
+        (("Bo", "1951-07-23"), Some(Asked::Here), true, (false, true)),
+        (("Bo", "1980-01-01"), None, true, (true, false)),
+        (("Bo", "1951-07-23"), None, true, (false, true)),
+        (("Bo", "1951-07-23"), None, false, (false, false)),
     ] {
         let running = Running::start(true, Duration::ZERO).await?;
         running.number_is_of(holder, 1).await;
@@ -412,7 +451,7 @@ async fn one_difference_holds_a_result_while_the_index_is_asked() -> Result<(), 
         let is_told_where = segments(&ack, "ERR")
             .iter()
             .any(|error| error.contains("Same patient?"));
-        assert_eq!(!taken && (states || asked.is_some()), is_told_where, "{of}");
+        assert_eq!(there, is_told_where, "{of}");
         running.stop().await?;
     }
     Ok(())
