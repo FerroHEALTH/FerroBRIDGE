@@ -158,6 +158,15 @@ test('a composition in the record of another person', async ({ page }) => {
     await capture(page, 'failure-misfiled-move');
 });
 
+test('a composition whose patient number is another patient now is never offered for a move', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3121');
+    await expect(page.getByText("Its patient number is another patient's now.")).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Move to the right record' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await capture(page, 'failure-number-passed-on');
+});
+
 test('a patient whom the source removed', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3115');
