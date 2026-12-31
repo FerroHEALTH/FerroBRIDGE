@@ -149,7 +149,7 @@ async fn a_patient_whose_number_is_over_keeps_their_record() -> Result<(), Box<d
 // holds both from the first moment that the new day begins anywhere (10:00 UTC on the last day) until
 // the old one has ended everywhere (12:00 UTC on the day after).
 fn around_the_last_day() -> Result<(String, String), Box<dyn Error>> {
-    let now = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+    let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
     let today = now.date();
     let last = if now.hour() < 11 {
         today.yesterday()?
