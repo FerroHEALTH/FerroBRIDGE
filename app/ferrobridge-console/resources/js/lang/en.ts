@@ -443,6 +443,11 @@ export const en = {
             line: 'The failures close without a run. The audit trail keeps who dismissed them and why.',
             confirm: 'Dismiss',
         },
+        closing: {
+            title: () => 'Close this entry?',
+            line: 'Nothing changes in the record. The audit trail keeps who closed it and why.',
+            confirm: 'Close',
+        },
         moving: {
             title: (count: number) => (count === 1 ? 'Move this composition?' : `Move ${count} compositions?`),
             line: 'The bridge asks the patient index again, commits the composition in the record of the person it belongs to, and then deletes it in this one. The CDR keeps the reason in both.',
@@ -466,7 +471,8 @@ export const en = {
         passedOn: {
             title: "This patient number is another patient's now",
             told: (failure: string) => `${failure} · The number was given to somebody else, or a merge was undone.`,
-            fix: "Look whose this is. When it is of the patient in whose record it stands, choose Leave it here. When it is somebody else's, correct both records by hand first, and choose Leave it here after that.",
+            fix: "Look whose this is. When it is of the patient in whose record it stands, close this entry. When it is somebody else's, correct both records by hand first, and close it then.",
+            close: 'Close this entry',
         },
         foundStep: 'Found',
         removed: {

@@ -23,7 +23,7 @@ import {
     type Definition,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
-import { ArrowRightLeftIcon, CircleAlertIcon, FileCode2Icon, RotateCcwIcon, UserCheckIcon } from 'lucide-react';
+import { ArrowRightLeftIcon, CheckIcon, CircleAlertIcon, FileCode2Icon, RotateCcwIcon, UserCheckIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -205,6 +205,11 @@ export default function FailuresShow({
                             <ArrowRightLeftIcon aria-hidden="true" />
                             {f.move}
                         </Button>
+                    ) : live && passedOn ? (
+                        <Button onClick={() => setOpen('dismiss')}>
+                            <CheckIcon aria-hidden="true" />
+                            {t.passedOn.close}
+                        </Button>
                     ) : live && another ? (
                         <Button onClick={() => setOpen('same-patient')}>
                             <UserCheckIcon aria-hidden="true" />
@@ -225,7 +230,7 @@ export default function FailuresShow({
                                   ? [{ id: 'retry', label: `${f.retry}…`, onSelect: () => setOpen('retry') }]
                                   : []),
                               { id: 'assign', label: `${f.assign}…`, onSelect: () => setOpen('assign') },
-                              ...(asks && !unasked
+                              ...((asks && !unasked) || passedOn
                                   ? []
                                   : [
                                         {
@@ -443,7 +448,7 @@ export default function FailuresShow({
                         onOpenChange={toggle('same-patient')}
                     />
                     <SettleDialog
-                        action="dismiss"
+                        action={passedOn ? 'close' : 'dismiss'}
                         ids={[failure.id]}
                         open={open === 'dismiss'}
                         onOpenChange={toggle('dismiss')}

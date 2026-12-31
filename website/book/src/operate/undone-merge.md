@@ -62,9 +62,9 @@ It does not know it for what a release before 0.0.52 stored, nor when the patien
 that time. Then the entry says `number-of-another-patient-now`. Compare the name and the birth date in the
 document or at its sender with the record:
 
-- It is the first patient's: choose *Leave it here*. Later changes to it are taken again under the number that
+- It is the first patient's: choose *Close this entry*. Later changes to it are taken again under the number that
   patient has now.
-- It is somebody else's, since a merge was undone: correct both records by hand in the CDR, then dismiss the entry.
+- It is somebody else's, since a merge was undone: correct both records by hand in the CDR, then choose *Close this entry*.
 
 ## What a move does
 

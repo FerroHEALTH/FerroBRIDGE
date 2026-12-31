@@ -169,11 +169,17 @@ test('a composition whose patient number is another patient now is never offered
         page.getByRole('heading', { level: 1, name: "This patient number is another patient's now" }),
     ).toBeVisible();
     await expect(
-        page.getByText('When it is of the patient in whose record it stands, choose Leave it here.'),
+        page.getByText('When it is of the patient in whose record it stands, close this entry.'),
     ).toBeVisible();
     await expect(page.getByRole('button', { name: 'Move to the right record' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
     await capture(page, 'failure-number-passed-on');
+    await page.getByRole('button', { name: 'Close this entry' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeDisabled();
+    await dialog.getByLabel('Reason').fill('Looked up: it is of this patient');
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeEnabled();
+    await capture(page, 'failure-number-passed-on-close');
 });
 
 test('a patient whom the source removed', async ({ page }) => {
