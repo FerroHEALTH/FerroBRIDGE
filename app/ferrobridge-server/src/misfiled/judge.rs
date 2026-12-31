@@ -111,12 +111,13 @@ fn of(
     let was_one = others
         .clone()
         .any(|other| joined.is_some_and(|joined| joined.contains(*other)));
+    let is_one_other = others.clone().count() == 1;
     match (others.next(), named.len()) {
         (None, 1) => Verdict::Right,
         (Some(_), _) if !stands => Verdict::Undecided,
         (Some(only), 1) if was_one => Verdict::Misfiled((*only).clone()),
-        (Some(only), 1) => Verdict::PassedOn(Some((*only).clone())),
-        (Some(_), _) if was_one => Verdict::Mixed,
+        (Some(_), 2..) if was_one => Verdict::Mixed,
+        (Some(only), _) if is_one_other => Verdict::PassedOn(Some((*only).clone())),
         (Some(_), _) => Verdict::PassedOn(None),
         (None, _) => Verdict::Undecided,
     }
@@ -261,7 +262,7 @@ mod tests {
         for joined in [BTreeMap::new(), was_one()] {
             let of = |came: &[&str]| judged(&joined, came, Some("a"), &now);
             assert_eq!(Verdict::PassedOn(Some(person("next"))), of(&["N"]));
-            assert_eq!(Verdict::PassedOn(None), of(&["N", "A"]));
+            assert_eq!(Verdict::PassedOn(Some(person("next"))), of(&["N", "A"]));
             assert_eq!(Verdict::Right, of(&["A"]));
         }
     }

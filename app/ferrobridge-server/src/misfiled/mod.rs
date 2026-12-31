@@ -14,6 +14,7 @@
 //! consumer what it does with a message.
 
 pub mod carry;
+mod halfway;
 pub mod judge;
 mod unnumbered;
 
@@ -49,7 +50,7 @@ pub const MISFILED: &str = "another-persons-record";
 pub const PASSED_ON: &str = "number-of-another-patient-now";
 
 /// What a person does about one with [`PASSED_ON`].
-const LOOK_WHOSE: &str = "the patient number this came in under is another patient's now, because the number was given to somebody else or because a merge was undone: look whose this is. The first patient's: leave it here. Somebody else's: correct both records by hand, then dismiss this entry";
+const LOOK_WHOSE: &str = "the patient number this came in under is another patient's now, because the number was given to somebody else or because a merge was undone: look whose this is. The first patient's: close this entry. Somebody else's: correct both records by hand, as the book says under After an undone merge, then close this entry";
 
 /// The reason code of a composition whose versions belong to two persons.
 pub const MIXED: &str = "mixed";
@@ -349,6 +350,8 @@ impl Misfiled {
         ehr: &str,
         verdicts: &BTreeMap<String, Verdict>,
     ) -> Result<(), CheckError> {
+        let prefix = format!("{ehr}/");
+        let known = kept_keys(self.queue.pool(), Lane::PatientRecord, &prefix).await?;
         let found: Vec<(String, &str, &'static str, &'static str)> = verdicts
             .iter()
             .filter_map(|(container, verdict)| {
@@ -363,13 +366,16 @@ impl Misfiled {
                         MIXED,
                         "this composition belongs to two patients since a merge was undone: correct both records by hand",
                     ),
-                    Verdict::PassedOn(person) => (
-                        person
-                            .as_ref()
-                            .map_or_else(|| String::from("mixed"), |person| self.digest(person)),
-                        PASSED_ON,
-                        LOOK_WHOSE,
-                    ),
+                    Verdict::PassedOn(person) => {
+                        let mixed = String::from(MIXED);
+                        let one = person.as_ref().map(|person| self.digest(person));
+                        // An earlier release listed one that came in under both numbers as mixed.
+                        let is_known = |one: &String| {
+                            known.contains_key(&finding_key(ehr, container, one))
+                                || !known.contains_key(&finding_key(ehr, container, MIXED))
+                        };
+                        (one.filter(is_known).unwrap_or(mixed), PASSED_ON, LOOK_WHOSE)
+                    }
                     Verdict::Right | Verdict::Undecided => return None,
                 };
                 Some((
@@ -380,8 +386,6 @@ impl Misfiled {
                 ))
             })
             .collect();
-        let prefix = format!("{ehr}/");
-        let known = kept_keys(self.queue.pool(), Lane::PatientRecord, &prefix).await?;
         let others = if found.iter().any(|(key, ..)| !known.contains_key(key)) {
             self.unnumbered(ehr).await?
         } else {
@@ -445,6 +449,24 @@ impl Misfiled {
         Ok(())
     }
 
+    /// Says in the log how many open entries offer a move that an earlier release stored nothing
+    /// for, before the check takes the offer away.
+    async fn warn_of_earlier(&self) {
+        match self.map.unproven_moves().await {
+            Ok(0) => {}
+            Ok(entries) => tracing::warn!(
+                lane = LANE,
+                entries,
+                "open entries of an earlier release offer to move a composition, and nothing says that its two patients were one: they are not moved any more, and a person corrects them by hand (upgrade notes, Numbers that were given to the next patient)"
+            ),
+            Err(error) => tracing::warn!(
+                lane = LANE,
+                reason = %crate::indicators::reason(&error),
+                "the open entries of an earlier release could not be counted"
+            ),
+        }
+    }
+
     /// Runs the check of the records a merge may have reached every hour on
     /// the replica that leads the lane, until `stop` reads `true`.
     ///
@@ -465,6 +487,7 @@ impl Misfiled {
         Ok(lease::spawn_led(lease, EVERY, LANE, stop, move |_term| {
             let misfiled = Arc::clone(&self);
             async move {
+                misfiled.warn_of_earlier().await;
                 match misfiled.check(Scope::Reached(&[])).await {
                     Ok(checked) if checked.misfiled + checked.mixed + checked.passed_on > 0 => {
                         tracing::warn!(

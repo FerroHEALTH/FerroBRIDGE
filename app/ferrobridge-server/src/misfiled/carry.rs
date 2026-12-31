@@ -65,6 +65,11 @@ pub enum CarryError {
         "the composition and its copy were both changed in the CDR before the move was finished: compare them and delete the one in the wrong record by hand"
     )]
     Diverged,
+    /// The move stopped half way, and the composition is not known to be the other person's now.
+    #[error(
+        "the patient index does not say any more that this composition belongs to the other person: its copy was deleted in their record, and it stays where it was"
+    )]
+    TakenBack,
     /// Somebody has a draft of the composition open.
     #[error(
         "a draft of this composition is open: it can be moved when the draft is finished, or the last finished version is stored again as complete"
@@ -106,7 +111,7 @@ impl From<sqlx::Error> for CarryError {
 }
 
 /// What committing one CONTRIBUTION did.
-enum Sent {
+pub(super) enum Sent {
     /// The CDR holds it under this uid.
     Held(ContributionUid),
     /// The CDR refused it and holds nothing of it.
@@ -118,13 +123,13 @@ enum Sent {
 const MOVED_FROM: &str = "Moved after an undone merge from ";
 
 /// How the audit of the deletion begins, before the version of the copy.
-const MOVED_TO: &str = "Moved after an undone merge to ";
+pub(super) const MOVED_TO: &str = "Moved after an undone merge to ";
 
 /// The step that commits the copy.
 const COPY: &str = "store the composition in the record of the person it belongs to";
 
 /// The step that deletes the original.
-const DELETE: &str = "delete the composition in the record it does not belong to";
+pub(super) const DELETE: &str = "delete the composition in the record it does not belong to";
 
 /// The step that reads.
 const READ: &str = "give the composition";
@@ -138,7 +143,7 @@ fn unanswered(doing: &'static str) -> impl FnOnce(CdrError) -> CarryError {
 }
 
 /// Returns `value` as the map holds it, read as an identifier of `kind`.
-fn read<T, E>(
+pub(super) fn read<T, E>(
     kind: &'static str,
     value: &str,
     read: impl FnOnce(&str) -> Result<T, E>,
@@ -191,6 +196,13 @@ impl Misfiled {
                 Err(CarryError::Gone)
             }
             Err(CarryError::NotMovable) => Err(CarryError::NotMovable),
+            Err(CarryError::TakenBack) => {
+                let mut connection = self.queue.pool().acquire().await?;
+                let told = CarryError::TakenBack.to_string();
+                let entry = (Lane::PatientRecord, record_key);
+                crate::failures::noted(&mut connection, entry, &told).await?;
+                Err(CarryError::TakenBack)
+            }
             Err(error) => {
                 let told = ferrohealth_server::run::chain(&error);
                 let mut connection = self.queue.pool().acquire().await?;
@@ -213,10 +225,12 @@ impl Misfiled {
             HierObjectId::new(text)
         })?;
         let underway = match self.map.underway(container).await? {
-            Some(underway) if underway.moved.is_some() => underway,
+            Some(underway) if underway.moved.is_some() => {
+                self.judged_anew((&from, &origin), underway, reason).await?
+            }
             Some(planned) => {
                 if let Some(underway) = self.sent_before(&planned).await? {
-                    underway
+                    self.judged_anew((&from, &origin), underway, reason).await?
                 } else {
                     self.map.unplan_move(container).await?;
                     self.copy(&from, &origin, reason).await?
@@ -489,7 +503,7 @@ impl Misfiled {
     ///
     /// Returns [`CarryError::Draft`] for a draft: a copy would be committed as
     /// finished, and the finished version below it would stay behind.
-    async fn latest(
+    pub(super) async fn latest(
         &self,
         ehr: &EhrId,
         container: &HierObjectId,
@@ -550,7 +564,7 @@ impl Misfiled {
     ///
     /// Returns [`CarryError::Cdr`] when nobody can say whether the CDR holds
     /// it.
-    async fn send(
+    pub(super) async fn send(
         &self,
         ehr: &EhrId,
         contribution: Option<String>,
