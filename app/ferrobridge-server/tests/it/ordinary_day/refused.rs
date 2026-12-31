@@ -34,7 +34,7 @@ const THIRD: &str = "Derdeling^Bram||19900302|M";
 
 /// Returns the message `kind` numbered `nth` of `patient` under `number`, with `period` as CX-7 and
 /// CX-8 and `rest` behind the PID.
-fn message(
+pub(super) fn message(
     kind: &str,
     nth: u32,
     (number, period, patient): (&str, &str, &str),
@@ -51,12 +51,12 @@ fn message(
 }
 
 /// Returns the registration numbered `nth` of `who`.
-fn registration(nth: u32, who: (&str, &str, &str)) -> String {
+pub(super) fn registration(nth: u32, who: (&str, &str, &str)) -> String {
     message("ADT^A28^ADT_A05", nth, who, "PV1|1|N\r")
 }
 
 /// Returns a result numbered `nth` of `patient` under `number`.
-fn result(nth: u32, (number, patient): (&str, &str)) -> String {
+pub(super) fn result(nth: u32, (number, patient): (&str, &str)) -> String {
     let rest = format!(
         "OBR|1|RF-A{nth}|RF-L{nth}|GLU^Glucose^L|||20261201094500|||||||||1001^Dokter^Dana^^^dr.^^^&2.999.8&ISO||||||20261201105500|||F\rOBX|1|NM|14749-6^Glucose^LN||{nth}|mmol/L|4-80||||F\r"
     );
@@ -64,7 +64,7 @@ fn result(nth: u32, (number, patient): (&str, &str)) -> String {
 }
 
 /// Sends `message` and returns the answer.
-async fn answer(hospital: &Hospital, message: &str) -> Result<String, Box<dyn Error>> {
+pub(super) async fn answer(hospital: &Hospital, message: &str) -> Result<String, Box<dyn Error>> {
     // The header names ISO 8859-1.
     let bytes: Vec<u8> = message
         .chars()
@@ -111,14 +111,6 @@ async fn handed_on(hospital: &Hospital) -> Result<(), Box<dyn Error>> {
         assert!(taken.contains("\rMSA|AA|"), "{taken}");
         let found = hospital.person(&asked, expected).await?;
         assert_eq!(expected, found, "{nth}: {}", hospital.queue().await?);
-        if expected.is_empty() {
-            // TODO(#3873): nobody has the number between the two periods, which parks the
-            // registration, and the next one waits behind it until a person dismisses it.
-            let parked = refusal(hospital, NUMBER).await?;
-            assert_eq!("pseudonym-refused", parked["reason"], "{parked}");
-            let body = json!({"ids": [parked["id"]], "reason": "the first period is over"});
-            hospital.settled("failures/dismiss", &body).await?;
-        }
     }
     Ok(())
 }
