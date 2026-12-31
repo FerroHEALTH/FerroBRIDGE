@@ -406,13 +406,12 @@ async fn the_same_report_from_another_ward_stays_as_it_is_and_the_sender_is_told
     serving.stop().await
 }
 
-/// Returns the composer's first identifier and the originating system of
-/// every composition the CDR holds.
+/// Returns the composer and the feeder audit of every composition the CDR holds.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn device_acts(base_url: &str, token: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+async fn acts(base_url: &str, token: &str) -> Result<Vec<serde_json::Value>, Box<dyn Error>> {
     let answer: serde_json::Value = reqwest::Client::new()
         .post(format!("{base_url}/query/aql"))
         .bearer_auth(token)
@@ -424,9 +423,19 @@ async fn device_acts(base_url: &str, token: &str) -> Result<Vec<(String, String)
         .error_for_status()?
         .json()
         .await?;
-    answer["rows"]
-        .as_array()
-        .ok_or("the result set carries rows")?
+    let rows = answer["rows"].as_array();
+    Ok(rows.ok_or("the result set carries rows")?.clone())
+}
+
+/// Returns the composer's first identifier and the originating system of
+/// every composition the CDR holds.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn device_acts(base_url: &str, token: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    acts(base_url, token)
+        .await?
         .iter()
         .map(|row| {
             let identifier = row
@@ -626,8 +635,7 @@ async fn the_same_message_stores_the_allergies_the_cdr_refused_once_the_cause_is
     ]
     .join("\r");
     let message = format!("{message}\r");
-    let of_the_system = (String::from("LAB"), String::from("LAB"));
-    for (issuing, answer, acts) in [
+    for (issuing, answer, of_the_system) in [
         (None, "MSA|AE|MSG-ALLERGY-N2", 0),
         (
             Some(("NORTHLAB", ("clinician", DEVICES))),
@@ -644,12 +652,20 @@ async fn the_same_message_stores_the_allergies_the_cdr_refused_once_the_cause_is
         for place in ["AL1^1^3", "AL1^2^3"] {
             let is_missing = ack.contains(&format!("ERR||{place}|207"))
                 && ack.contains("this allergy is not stored");
-            assert_eq!(acts == 0, is_missing, "{place}: {ack}");
+            assert_eq!(of_the_system == 0, is_missing, "{place}: {ack}");
         }
-        let mut stored = device_acts(cdr.base_url(), &access).await?;
-        assert_eq!(acts + 1, stored.len(), "the visit beside them: {stored:?}");
-        stored.retain(|one| *one == of_the_system);
-        assert_eq!(acts, stored.len(), "{ack}");
+        let mut stored = acts(cdr.base_url(), &access).await?;
+        assert_eq!(
+            of_the_system + 1,
+            stored.len(),
+            "the visit beside them: {stored:?}"
+        );
+        // The composer of the visit carries no identifier.
+        stored.retain(|row| {
+            let identifier = row.pointer("/0/identifiers/0/id");
+            identifier.and_then(|one| one.as_str()) == Some("LAB")
+        });
+        assert_eq!(of_the_system, stored.len(), "{ack}");
         serving.stop().await?;
     }
     Ok(())

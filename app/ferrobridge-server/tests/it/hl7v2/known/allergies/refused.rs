@@ -144,14 +144,19 @@ async fn a_refused_visit_refuses_the_message_at_once() -> Result<(), Box<dyn Err
     running.stop().await
 }
 
-/// Has the CDR of `running` refuse the version that holds `code`, and name it, until the
-/// guard is dropped.
-async fn refused_for_now(running: &Running, code: &str) -> wiremock::MockGuard {
+/// Has the CDR of `running` refuse the version that holds `code`, and name it, until what is
+/// returned is dropped.
+// NOTE: wiremock 0.6.5, `MountedMockSet`: the guard of a scoped mock keeps its index, which
+// sorting by priority moves, so it would end another mock.
+async fn refused_for_now(running: &Running, code: &str) -> Arc<()> {
+    let refusing = Arc::new(());
+    let refuses = Arc::downgrade(&refusing);
     let code = format!("\"{code}\"");
     let named = code.clone();
     Mock::given(matchers::method("POST"))
         .and(matchers::path(format!("/ehr/{EHR_ID}/contribution")))
         .and(matchers::body_string_contains(code))
+        .and(move |_: &Request| refuses.strong_count() > 0)
         .respond_with(move |request: &Request| {
             let sent: Value = serde_json::from_slice(&request.body).unwrap_or_default();
             let versions = sent["versions"].as_array().into_iter().flatten();
@@ -161,8 +166,9 @@ async fn refused_for_now(running: &Running, code: &str) -> wiremock::MockGuard {
             ResponseTemplate::new(422).set_body_json(body)
         })
         .with_priority(1)
-        .mount_as_scoped(&running.cdr)
-        .await
+        .mount(&running.cdr)
+        .await;
+    refusing
 }
 
 /// The sender's engine keeps the message, so its operator sends the same one again.

@@ -7,6 +7,12 @@
 use super::answer::LEFT_OUT_BEFORE;
 use crate::failures::words::{IN_WORDS, IN_WORDS_BESIDE};
 
+/// What is told of an allergy that the first delivery of its message was stored without.
+const ALLERGY_LEFT_OUT: (&str, &str) = (
+    LEFT_OUT_BEFORE.0,
+    "this allergy is not stored: the first delivery of this message was stored without it and was not acknowledged. Send the same message again: it stores what is missing, and nothing twice",
+);
+
 /// What a person or a sender is told of an allergy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Word {
@@ -180,10 +186,7 @@ impl Word {
                 "allergy-in-other-record",
                 "this changes or deletes an allergy that stands in the other record of a merged patient than the rest of the message goes into: that allergy is unchanged, and the rest of the message is stored, so correct it by hand",
             ),
-            Self::LeftOutBefore => (
-                LEFT_OUT_BEFORE.0,
-                "this allergy is not stored: the first delivery of this message was stored without it and was not acknowledged. Send the same message again: it stores what is missing, and nothing twice",
-            ),
+            Self::LeftOutBefore => ALLERGY_LEFT_OUT,
             Self::NotChanged => (
                 "allergy-not-changed",
                 "this changes or deletes an allergy that stands, and the change was refused, since somebody else wrote it meanwhile or a message cannot replace what it holds: that allergy is unchanged, and the rest of the message is stored, so look which of the two holds and correct the record by hand",

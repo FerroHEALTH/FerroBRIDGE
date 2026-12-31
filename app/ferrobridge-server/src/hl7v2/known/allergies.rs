@@ -299,8 +299,8 @@ pub(super) fn said(
     let set_id = segment.field(1).map(Field::written);
     let set_id = set_id.and_then(|written| written.parse().ok());
     Some(Said {
-        act,
         set_id,
+        act,
         allergy,
         fields,
     })

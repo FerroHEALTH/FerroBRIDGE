@@ -213,7 +213,7 @@ pub(super) async fn noted(
     if !answered.open.is_empty() {
         listed(queue, header, &answered.open).await;
     }
-    if answered.code == Code::Accept {
+    if answered.is_taken {
         taken(queue, store, message, header).await;
     } else if answered.open.is_empty() && !answered.is_listed {
         let refusal = (answered.code, answered.reason);

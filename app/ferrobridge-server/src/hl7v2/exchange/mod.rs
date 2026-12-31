@@ -168,6 +168,9 @@ pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
 pub(super) struct Answered {
     /// The acknowledgment code.
     pub(super) code: Code,
+    /// Whether the message is stored: each one answered `AA`, and one answered `AE` for an
+    /// allergy alone that is in no record.
+    pub(super) is_taken: bool,
     /// The acknowledgment's bytes.
     pub(super) reply: Vec<u8>,
     /// The reason code and the reason a refusal enters the failures queue
@@ -198,6 +201,7 @@ impl Answered {
     ) -> Self {
         Self {
             code,
+            is_taken: matches!(code, Code::Accept),
             reply,
             reason,
             standing: None,
@@ -330,7 +334,7 @@ impl Face {
             stamped,
             routed.mllp().log_outcomes,
         )?;
-        if answered.code == Code::Accept {
+        if answered.is_taken {
             let named = &routed.mllp().tests_without_unit;
             let tests = unitless::seen(inbound.parsed().message(), &tally, named);
             self.saw(routed, &tests).await;
@@ -382,18 +386,19 @@ impl Face {
         }
         let standing = refused_for(settled, tally);
         let standing = standing.map(|(order, version)| (order, version.to_owned()));
+        let is_taken = answer::acknowledgment(settled).0 == Code::Accept;
         let open = match settled {
             Settled::Known(refusal) => refusal.open.clone(),
-            _ if code == Code::Accept => tally.open.clone(),
+            _ if is_taken => tally.open.clone(),
             _ => Vec::new(),
         };
         let brought = &tally.listing.settled;
-        let is_taken = code == Code::Accept;
         let said = tally.said.as_ref();
         let of_another = said.filter(|said| is_taken && !said.is_of_this);
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
+                is_taken,
                 reply,
                 open,
                 is_listed: settled.disputed().is_some_and(Disputed::is_listed),
