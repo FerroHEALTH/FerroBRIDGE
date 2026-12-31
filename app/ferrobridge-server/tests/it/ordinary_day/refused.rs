@@ -101,21 +101,18 @@ async fn waiting(hospital: &Hospital) -> Result<usize, Box<dyn Error>> {
 
 /// Has the index give [`NUMBER`] to [`FIRST`] until 2025 and to [`HOLDER`] from 2026 on.
 async fn handed_on(hospital: &Hospital) -> Result<(), Box<dyn Error>> {
-    for (nth, period, patient) in [
-        (1, "^^20100101", FIRST),
-        (2, "^^20100101^20251231", FIRST),
-        (3, "^^20260101", HOLDER),
+    let asked = format!("PID|1||{NUMBER}^^^&2.999.1.1&ISO^PI||{HOLDER}");
+    // The index has each before the next is sent, as over the years.
+    for (nth, period, patient, expected) in [
+        (1, "^^20100101", FIRST, "Anna Eersteling 1940-01-01 female"),
+        (2, "^^20100101^20251231", FIRST, ""),
+        (3, "^^20260101", HOLDER, "Bram Tweedeling 1985-06-15 male"),
     ] {
         let taken = answer(hospital, &registration(nth, (NUMBER, period, patient))).await?;
         assert!(taken.contains("\rMSA|AA|"), "{taken}");
+        let found = hospital.person(&asked, expected).await?;
+        assert_eq!(expected, found, "{nth}: {}", hospital.queue().await?);
     }
-    let held = format!("PID|1||{NUMBER}^^^&2.999.1.1&ISO^PI||{HOLDER}");
-    let bram = "Bram Tweedeling 1985-06-15 male";
-    assert_eq!(
-        bram,
-        hospital.person(&held, bram).await?,
-        "who has the number"
-    );
     Ok(())
 }
 
