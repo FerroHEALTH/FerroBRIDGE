@@ -26,6 +26,216 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.51] - 2026-12-31
+
+**v0.0.51 closes three ways in which a registration, a result or an allergy went into the record of another person without a word. Seven are left: read them first, under "What is known and not solved".** Upgrade soon when you take patients, results or allergies over HL7 v2.
+
+**Look back at what is stored when one of these is true.** The upgrade changes no record. "Look at what is stored already" below says how.
+
+- You take allergies (AL1) in registration messages (ADT A28, A31, A05), with v0.0.45 to v0.0.50.
+- The patient index refused a registration, and results came under that number meanwhile.
+- The patient index gave a number to a second person while `[identity_source.cache]` was on.
+- The failures queue has entries `allergy-refused` or `allergy-without-template`.
+
+**Do this once after the upgrade:** retry each entry of the failures queue that is parked with the reason `pseudonym-refused`. One whose last day is over closes, and the next patient with that number is registered. That a retry does this for an entry of v0.0.50 is read in the code and not tried.
+
+**From 1 January,** where your patient index hands numbers on by period: also retry the parked registration of each next holder that was sent before their first day. Nothing sends it again by itself, and until then their results are answered `AE` and stored nowhere.
+
+**Do you upgrade FerroPIX to 0.0.79 as well? Then one person answers in both products.** See "With FerroPIX 0.0.79" below.
+
+#### What is repaired
+
+- **The allergies of a registration (ADT A28, A31, A05) went into the record of whoever had the number** (#3869), in v0.0.45 to v0.0.50, with `AA`, also when the message was about somebody else. The bridge now waits for what the patient index says of the registration, and stores the allergies only when the given name, the birth date and the sex are the ones the index has. Otherwise the answer is `AE`, and the failures queue says how many entries the message holds.
+- **A result of the next patient could go into the record of the one before while the patient index refused the registration** (#3839), when the two share the given name or the birth date. The bridge now holds each message under that number in which one of the two or the sex differs, or which states neither a given name nor a birth date. It is answered `AE`, and a person decides in the failures queue. A FHIR write is answered `409`, also when it names its patient by the number alone. This also holds a result of the right patient that is written another way, until that registration is settled.
+- **A message of the patient who has a number now could go to the record of the one who had it before** (#3835), when the patient index gave the number on and its announcement came late or never. The bridge now keeps beside each pseudonym whom the index named for the number, and asks again when the index names somebody else. After a merge that the index did not confirm, it forgets what it kept as well (#3838). What is left stands below.
+- **An allergy the CDR refuses was left out while the sender read `AA`** (#3857), and it kept the other allergies of its message out as well. The message is answered `AE` now, and names the allergy. The visit and the allergies the CDR takes are stored.
+- **The registration of the next holder of a number waited behind the last day of the one before** (#3873), where the patient index hands numbers on by period. A registration that states a last day (CX-8) which is over is now applied when the index names nobody by the number any more. A mistyped last day in the past parks nothing any more: the next message under that number is answered `AE`, `patient-unknown`, and says so.
+- **A message that had to be tried again after a second could wait up to 5 seconds longer** (#3862, #3878). A result right behind the registration of its patient could then be answered `AR` although nothing was wrong. It is taken when it is due now.
+
+#### Before the upgrade
+
+**Set your interface engine so that one `AE` does not stop the messages behind it.** v0.0.50 asked for the same. An `AE` can now mean that the visit is stored and one allergy is not, so tell those who read the error list ([what they do](https://ferrobridge.eu/docs/operate/hl7v2-face.html#an-allergy-the-cdr-does-not-take)).
+
+**You need FerroEHR 6.0.0-rc19 or later** and a patient index, as for v0.0.50. There is no template to load, and no new table in the state store.
+
+#### After an outage of the patient index
+
+**Retry all parked registrations in one go, and then have the messages that were answered `AE` sent again.** A registration that failed ten times, which takes about a quarter of an hour, does not look again by itself (#3875). Until it is applied, a message under its number is held when one thing differs. With an index that does not offer ITI-78 every message under it is held, of the right patient too.
+
+#### With FerroPIX 0.0.79
+
+FerroPIX 0.0.79 asks a data steward when a message under a number may be about another patient. FerroBRIDGE asks its own operator, and neither knows what was answered in the other. So let one person answer in both. Look in the source system first, and then at the entry in the failures queue of FerroBRIDGE:
+
+| The entry | What to do |
+|---|---|
+| A registration that FerroPIX refused: lane `inbound`, `parked` with the reason `feed-refused` | Answer in FerroPIX first. "One patient": retry the entry. "Another patient": give the second person a number of their own at the source, and dismiss the entry |
+| A registration that FerroBRIDGE held: lane `inbound`, `number-of-another-person` | FerroPIX has not been asked yet. Two persons: a number of their own, and dismiss the entry. One patient: say "same patient" here. FerroPIX then refuses the registration with `422` and asks the same. Say "one patient" there, and retry the entry |
+| A result or a visit that FerroBRIDGE held: lane `hl7v2`, `number-of-another-person` | Look first whether FerroPIX asks about the number, or a registration under it is open here, and settle that. **Do not say "same patient" here before:** the message then goes into the record of the first patient. When neither is open, the source alone decides |
+
+Then have the messages that were answered `AE` sent again. The second row was tried for both answers, with this release as it was before #3839 and with FerroPIX shortly before 0.0.79: until FerroPIX had its answer, the results of the second person were answered `AE` and stored nowhere. The other two rows are read in the code and not tried. FerroPIX's [upgrade page](https://ferropix.eu/docs/operate/upgrades.html) says it for each answer.
+
+#### Look at what is stored already
+
+1. **Registrations with allergies under a number of somebody else** (#3869). Take each entry of the lane `inbound` with `number-of-another-person` or the reason `feed-refused` in the failures queue, open or closed: each is a registration that did not reach the index or was refused there. Look at the source whether that message had allergies (AL1). If it had, they can stand in the record of the one who has the number: take them out there together with a clinician, and have them sent again under the right number. Where your patient index wrote the second person over the first, there is no entry: the [page of v0.0.50](https://github.com/FerroHEALTH/FerroBRIDGE/releases/tag/v0.0.50) says how to look for those.
+2. **Results under a number whose registration the patient index refused** (#3839). Take each entry `parked` with the reason `feed-refused`, open or closed. Look in the CDR at what came under that number since the entry began, and at the sender for answers `AA` with a warning at PID-5 or PID-7. Compare each with the source.
+3. **Numbers that were given to a second person while `[identity_source.cache]` was on** (#3835). Ask your registration department for them, with the moment. A message of the second person that came within `max_age` (5 minutes as shipped) of the change in the index can stand in the record of the first. The bridge kept no name of it and cannot list it. Compare in the CDR what the record got at that time, and correct it together with a clinician.
+4. **Allergies that were refused** (#3857). Look through the open entries `allergy-refused` and `allergy-without-template`: these allergies are in no record, or stand there out of date, and their senders read `AA`. Ask the sender first whether each allergy still holds, since an old message can bring back one that was withdrawn. Then have all the refused messages about it sent again, the oldest first.
+5. **Results that were answered `AR` with "the patient is being registered; send the message again"** (#3862). Nothing of them is stored. A sender that does not repeat by itself has them on its error list: send them again.
+
+A bridge without `[state]` has no failures queue. Then only the sender's own log of the answers has the warnings.
+
+#### Other answers
+
+| What you send | The answer |
+|---|---|
+| A registration with allergies, about another person than the index has under the number | `AE`, and none of the allergies is stored. It was `AA` |
+| A message under a number whose registration is refused, with one difference, or with neither a given name nor a birth date | `AE`. It was `AA`, with a warning at a difference in the name or the birth date |
+| A message with an allergy the CDR refuses for its content, or has no template for | `AE`, and the rest is stored. It was `AA` with a warning |
+| A change of an allergy that is refused | `AE`. The record still has the earlier entry, which is out of date |
+| The same message again, once the cause is put right | `AA`. What was missing is stored, and nothing twice |
+
+#### What is known and not solved
+
+**Ways left into another record**
+
+Seven are left. In each the sender reads `AA`, or that the write is stored. Where only one of the given name and the birth date differs, an `AA` has a warning at PID-5 or PID-7: have somebody read those warnings.
+
+- **A FHIR write that names its patient by a number alone, without a `Patient` resource, can go to the record of the one who had the number before** (#3865), when the patient index gave the number on and its announcement is late or lost. This lasts at most `max_age` of `[identity_source.cache]` after the bridge kept the pseudonym: 5 minutes as shipped. A read or a search by the number shows that record as long. A mistyped number is not seen either, since the write says nothing of the person. Only while a registration under the number is refused is such a write answered `409`. What you can do:
+  - Have the sender put the `Patient` with a given name and a birth date into the write. The bridge then compares it with who has the number.
+  - Set a shorter `max_age`. The time gets as much shorter, and each replica asks the index for each pseudonym again that much more often: at `1min` up to five times as often.
+  - Leave the table `[identity_source.cache]` out. The part with the number given on is gone then, and every write and every read by a number costs one question to the index (ITI-83).
+- **One message can still go to the record of the other patient when the index gives the number on between its two answers about that message** (#3835). The next message is asked about again. When you give a number on, look at what came under it at that moment.
+- **A next holder of a number who shares the given name or the birth date with the one before is taken for a correction of that patient,** when no registration under the number is refused or on its way. The index takes the registration, and results, and the allergies of an ADT, go into the record of the one before. `GET /operator/patients-to-look-at` lists each patient whose name or birth date changed: look at each of them. Never give a used number to another person where the index does not hand numbers on by period.
+- **A late result of the one before can go into the record of the next holder** (#3877), once they are registered, also after a last day that was stated and is over. It does so when it states no given name or no birth date, or when one of the two is the same. This is read in the code and not tried. Have what is still open for the first patient sent before the number goes on, and have the laboratory state both.
+- **A patient index that writes one person over another agrees with the message, and the bridge sees nothing wrong.** FerroPIX up to 0.0.78 does so in a `local` domain when your ADT feeds it directly (FerroHEALTH/FerroPIX#1428), and FerroPIX 0.0.79 keeps the message for a data steward. The same goes for any other patient index that is fed beside the bridge. Never give a used number to another person there.
+- **A message without a given name or without a birth date is compared with nobody,** when no registration under the number is refused. With a mistyped number it goes to whoever has that number. Many devices send neither. Have your senders state both, and scan the bar code of the wristband at the device. With an index that does not offer ITI-78, no message is compared.
+- **A merge that states only a name or only a birth date goes on when that agrees with one of two active patients** under the number it goes into (#3843). Have the sender state both in a merge.
+
+**Also new on this list**
+
+- **The record does not show that an allergy is missing from it** (#3860). A doctor who opens it sees the other allergies, or none. Until the entry in the failures queue is closed, tell the doctor.
+- **A repeated message can close the entry of another person's missing allergy** (#3874), when the number has gone to somebody whose record holds the same allergy from the same sender. Before you have a message with a refused allergy sent again, look whose number it is now.
+- **With nine or more refused allergies in one message, one that the CDR would take can stay out each time the message comes** (#3864). The answer names it. When an older and a newer message about one allergy were both refused, the older one alone closes the entry of both: send all of them, the oldest first.
+- **An allergy can stand twice** when the answer of the CDR to a repeated message was lost and another allergy of that message was put right in between (#3863).
+- **An allergy in the message that states the last day of a number is not stored** (#3877): the answer is `AE`, and the entry `patient-unknown` does not say that there was one. Send it under the number the patient has now.
+- **While it is asked whose a number is, later registrations and changes of the patient who has it wait too, a death among them** (#3870), when the question began with an A28, A31 or A05. The sender reads `AA`. The entry says how many wait, and not that a death is among them. Answer such a question the same day.
+
+The points of this second list are read in the code and not tried.
+
+**Still there from v0.0.50**
+
+**Medicines**
+
+- **The form, the strength and the ingredients of a medicine sent as a `Medication` resource are not stored as data in a discharge letter** (#3756). The answer names each of them. Do not count on the name for a strength: it holds one only when the sender's words do, or when nothing else names the medicine.
+- **One line that has ended refuses the whole prescription of several medicines** (#3771). The version stored before goes on showing that medicine until it is replaced.
+- **A `MedicationRequest` does not show that a medicine was stopped** (#1401), nor its planned stop (#3601). A `MedicationStatement` shows the stop.
+- A prescription with several dose steps is refused (#3287).
+
+**When you read a result**
+
+- **A note, a flag or a range that a client wrote beside an unchanged result goes without a word** at the second new comment that the laboratory sends as final (#3773). The version before still has it.
+- **A report does not show that the laboratory and somebody else disagree** about a value (#3768). The sender is told, and the failures queue lists it. When a client once changed a report, the laboratory can no longer withdraw a result of it by itself: the answer is `AE` (#3770).
+- **The condition of a specimen in words, such as "haemolysed", is not beside the value** (#3734) when it comes over FHIR without a code. The sender is told.
+- **Cultures** (#3228, #3717). Always show an antibiotic with its organism and its comment. An antibiogram in a later message does not join the organism that is stored (#3702), and can stand beside another one than the one it is of (#3566).
+- **A culture written as the example of HL7 Europe is refused** (#3490, #3695): it nests its panels, and names two of them in words alone. The answer now says that such a panel needs a code.
+- **Results of several times in one FHIR report are refused** (#3696). Over HL7 v2 each time gets a report of its own.
+- **A code with a system of the laboratory itself can be read as the HL7 code with the same letters** (#3663), in a specimen type or a flag: `H^Heparine^99LAB`.
+- **"Above 67" and "below 580" in a reference range** of a European laboratory report are stored as a range that holds 67 and 580, and nobody is told (#3621).
+- **A result that the laboratory limits to some readers (OBX-13) is stored for all** (#3700). The sender is told.
+- **A report that is taken back as a whole leaves no word** for somebody who opens the record (#3464).
+- **A correction of a result that the bridge does not know,** such as one stored before v0.0.44, can stand beside its original (#3073). Look for the earlier one and correct it by hand.
+
+**Whose number it is**
+
+- **When the index names two active patients for one number,** nothing is stored for either unless both can be the patient of the message (#3819). The answer is `AE`. Send it again when the index names one.
+- **A replica that stands still for a whole `lease`,** such as a virtual machine that is paused, can send the patient index one old message when it goes on (#3842).
+- **Two merges of webhook sources that name each other's patient wait for each other** until both are listed (#3834).
+
+**Letters, visits and patients**
+
+- **After an operator said that two are one patient, the next message under the number is held again** until the patient index is corrected (#3811).
+- **A letter that arrives after its cancel is stored and visible** until the cancel is sent again (#3803). The entry of the cancel stays open in the failures queue.
+- **The access log records the deletion of a cancelled letter as something that came in,** as it does for a withdrawn visit (#3815). Who reads the log does not see that the letter went out.
+- **A result for a patient who is not registered yet is refused,** and the sender has to send it again (#3075).
+- A message that leaves out the name, the birth date or the sex that the patient index has is not handed on to it, and is listed as `patient-not-updated` (#3145).
+- An observation beside a vaccination, such as a reaction to an earlier dose, is kept as text, so a query does not find it by its meaning (#3168).
+- A diagnosis (`DG1`) is not stored, and the sender is told (#3406). The time of the admission of an emergency visit is not data in the record (#3595).
+- A time that cannot be read is left out without a word in the fields no check covers, such as `OBR-22` (#3483).
+- When the bridge answered `AR` because it could not keep its import record, the message is taken when it comes again, and the audit trail then does not say who brought it (#3409).
+- **A patient who was erased in the CDR stays in the OMOP database** of a site that runs `etl run` alone (#3586). Only the incremental load takes the rows away, when the change feed names the erasure. This is read in the code and not tried. After an erasure, remove the rows of that person yourself.
+
+**FHIR**
+
+- **The outbound feed sends the class of a visit that v0.0.43 or earlier stored as unknown,** and does not name the place that holds it. A read over FHIR names it (#3807).
+- **`$tofhir` with the set `annex-x` refuses every composition of the health record** (`ferrobridge_ehds_record`) with `400` and `multiple-matches`, as v0.0.49 did (#3782). Read those over the FHIR facade.
+- **With `annex-x`, a vaccination in a patient summary, and a medicine recorded there as an action, do not come out** (#3781). `$tofhir` counts them in a warning. A search for `Immunization` does not say that they are missing.
+- **The id of an entry can name another entry** when an entry before it is taken out of the composition (#3463). Do not keep the id of an entry for longer than the version you read.
+- **One laboratory result has two ids** (#3397), one in a search and one beside its report. Do not count both.
+- **An update can lose a normal range or a term mapping without a word** (#3597). An alert recorded as refuted that is sent back is stored as resolved (#3579).
+- A consent given over FHIR cannot be withdrawn over FHIR yet (#3763).
+
+**Received documents**
+
+- **A discharge letter gives the record its diagnoses, procedures, prescriptions and stay as data, and no more** (#3636). Its medicines in use, allergies and results stand in the original content alone, and the answer names each.
+- **A device, a specimen or an organisation that is named by the words of a reference alone has no name in the record** (#3761), such as an implant. The answer says that the name is not stored.
+- **"No known medication" or "No known problems" in words is stored as a medicine or a problem** (#3405). The sender is told.
+- A received patient summary is refused (#3294), and so is an imaging report about two studies (#3635). Send one imaging report for each study.
+
+What earlier releases named and this page does not repeat is on [the tracker](https://github.com/FerroHEALTH/FerroBRIDGE/issues).
+
+#### Tested with
+
+FerroEHR 6.0.0-rc21, FerroPIX 0.0.78, FerroTERM 0.8.6 and FerroSMART 0.27.1, in the family demo that has to pass before a release is published. [What works today](https://ferrobridge.eu/docs/evaluate/what-works-today.html) says how each lane was tested.
+
+### Changed
+
+- **The HL7 v2 quickstart (`compose.quickstart.yaml`) runs FerroEHR 6.0.0-rc21** in place of 6.0.0-rc20, **and FerroPIX 0.0.78** in place of 0.0.77. When you keep its volumes, back them up first: the first start migrates both databases, and the way back is that backup (#3852).
+- **An HL7 v2 message is answered `AE`, no longer `AA`, when the CDR refuses an allergy in it or its change, or has no template for it.** The
+  visit and the other allergies are stored all the same, and the first `ERR` names the allergy that is not, by its place and set
+  id. Ask the sender whether it still holds, put the cause right and send the same message again: it stores what is missing, and nothing twice. It stores that in the record of the first delivery, or in the one that was merged into, and is answered `AE` when the patient number names another record now. Set your interface
+  engine so that one `AE` does not stop the messages behind it (#3857).
+
+### Fixed
+
+- With `[identity_source.cache]`, a message of the patient who has a number now no longer goes to the record of the one
+  before when the patient index itself gave the number on and its announcement (ITI-93) is late or lost. The bridge keeps
+  beside each pseudonym whom the index named for the number, and asks for the pseudonym again (ITI-83) when the index
+  names somebody else. For a message whose patient has no given name or no birth date, it asks for a kept pseudonym once
+  more before it stores anything. A patient counts as confirmed after two messages with the same answers, so the second
+  message about a number is asked about as well. A merge that the index did not confirm empties the cache too, since the
+  index can have applied it. One message can still go to the record of the other patient when the number is given on
+  between the two answers about it (#3835).
+- **Known fault:** with `[identity_source.cache]`, a FHIR write that names its patient by a number alone, without a
+  `Patient` resource, can still go to the record of the one who had the number before, when the announcement of the patient
+  index (ITI-93) is late or lost. A read by the number can show that record. This lasts at most `max_age`, 5 minutes by
+  default. A shorter `max_age` makes it shorter, and each replica then asks the index for each pseudonym again (ITI-83)
+  that much more often. Without the table nothing is kept, and every write and every read by a number costs that question
+  (#3865) (#3835).
+- While the patient index refuses a registration, or has not taken it yet, a message under that number is stored only when the given name, the birth date and the sex are the same as in the index wherever both state them. One difference is answered `AE`, and so is a message with neither a given name nor a birth date; the failures queue lists it as `number-of-another-person`. Before, a result of the next patient who shares one of the two could go into the record of the one before, with `AA` and a warning. A FHIR write is answered `409`, or `503` while the registration is on its way, also when it names its patient by the number alone. After an outage of the patient index, retry all parked registrations first, and then have the messages that were answered `AE` sent again (#3839).
+- The bridge and its console can read the secret files of the quickstart on
+  Linux. The commands made them as `0600`, which the containers (uid 65532)
+  could not open once a lane was on. They are now `0644` in a `./secrets`
+  directory only you can open (`0700`). For files you already have, run
+  `chmod 700 secrets && chmod 644 secrets/*` (#3849).
+- An allergy the CDR refuses no longer keeps the other allergies of its HL7 v2 message out of the record. The bridge commits the
+  message again without the refused one, ten times at most (#3857).
+- **A message of the inbound intake that is tried again after a second is taken after that second.** It waited for the next look of an idle worker, up to `[inbound] idle` (5 seconds) later, so a result right behind the registration of its patient could be answered `AR` where nothing was wrong (#3862).
+- The allergies of an `ADT^A28`, `A31` or `A05` were stored in the record of whoever had the patient number, without comparing the two persons, and answered `AA`. The bridge now hands the registration on to the patient index, waits for its answer, and stores the rest only when the given name, the birth date and the sex are those the index has under the number. Otherwise the message is answered `AE`, and the failures queue says how many entries of each kind it holds (#3869).
+- A message with a second patient (PID) under the same number is compared for each of them (#3869).
+- A message that comes again and brings more than its earlier delivery stored is compared for that rest: nothing goes into the record of whoever has the number by then (#3869).
+- A registration that states the last day of its patient number (CX-8) is applied when that day is over and the patient index names nobody by the number any more. Before, it was parked as `pseudonym-refused`, and the registration of the next patient with that number waited behind it until somebody dismissed the entry. A number without a last day, or with one still to come, is parked as before (#3873).
+- **An idle worker of the inbound intake takes an item that falls due while it looks for the next one.** The item could wait for the next look, up to `[inbound] idle` (5 seconds) later, so a result right behind the registration of its patient could still be answered `AR` where nothing was wrong (#3878).
+
+### Security
+
+Shipped with functional changes because: both repairs are in 0.0.50 already. The two notices were published after it, and a released section of this changelog does not change.
+
+- **A small FLAT composition sent to `$tofhir` could stop the server** (GHSA-p7qw-65m4-2vf3, medium, 0.0.3 to 0.0.49).
+  Repaired in 0.0.50, which refuses a FLAT composition of more than 250,000 nodes, or with a key of more than 128 segments (#3846).
+- **The log, the failures queue and the reports of an OMOP load could hold a patient's pseudonym or values of a record**
+  (GHSA-w9v3-f79g-j7rf, medium, 0.0.4 to 0.0.49). Repaired in 0.0.50, whose errors name the place of a fault and no value. The
+  notice says which words to search for in the logs you kept (#3846).
+
 ## [0.0.50] - 2026-12-30
 
 **v0.0.50 stops two ways in which a record went wrong without a word:**
@@ -11635,7 +11845,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.50...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.51...HEAD
+[0.0.51]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.50...v0.0.51
 [0.0.50]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.49...v0.0.50
 [0.0.49]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.48...v0.0.49
 [0.0.48]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.47...v0.0.48

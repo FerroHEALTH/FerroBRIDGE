@@ -113,6 +113,8 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [From 0.0.50](#from-0050-0051): entries to retry once after the upgrade and from 1 January, and who answers in FerroPIX
+  0.0.79 and here.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
   here.
 - [Numbers of another person](#numbers-of-another-person-0050): 0.0.50 asks the patient index who has a number, and
@@ -172,6 +174,35 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### From 0.0.50 (0.0.51)
+
+It has no new template, and the state store gets no new table. How an `AE` for an allergy is handled stands
+[above](#release-specific-notes).
+
+**Once after the upgrade,** retry each entry of the failures queue that is parked with the reason `pseudonym-refused`. One whose
+last day (CX-8) is over closes, and the next patient with that number is registered. For an entry that 0.0.50 parked, this is
+read in the code and not tried.
+
+**From 1 January,** where the patient index hands numbers on by period (in FerroPIX a domain of the kind `authoritative`), also
+retry the parked registration of each next holder that was sent before their first day. Nothing sends it again by itself.
+
+**With FerroPIX 0.0.79 or later, one person answers in both products.** FerroPIX asks a data steward when a message under a
+number may be about another patient, FerroBRIDGE asks its own operator, and neither knows what was answered in the other. Look
+in the source system first, and then at the entry in the failures queue:
+
+- **A registration that FerroPIX refused** (lane `inbound`, `parked` with the reason `feed-refused`): answer in FerroPIX first.
+  For "one patient", retry the entry. For "another patient", give the second person a number of their own at the source, and
+  dismiss the entry.
+- **A registration that FerroBRIDGE held** (lane `inbound`, `number-of-another-person`): FerroPIX has not been asked yet. For two
+  persons, give the second a number of their own, and dismiss the entry. For one patient, say "same patient" here. FerroPIX then
+  refuses the registration with `422` and asks the same. Say "one patient" there, and retry the entry.
+- **A result or a visit that FerroBRIDGE held** (lane `hl7v2`, `number-of-another-person`): look first whether FerroPIX asks about
+  the number, or a registration under it is open here, and settle that. Do not say "same patient" here before: the message then
+  goes into the record of the first patient. When neither is open, the source alone decides.
+
+Then have the messages that were answered `AE` sent again. The second case was tried for both answers, the other two are read in
+the code and not tried.
 
 ### Stop every older replica (0.0.50)
 
