@@ -148,7 +148,7 @@ async fn an_index_that_does_not_say_who_has_the_number_vouches_for_nobody()
 }
 
 #[tokio::test]
-async fn a_number_of_which_nothing_is_open_costs_no_further_question() -> Result<(), Box<dyn Error>>
+async fn a_message_that_does_not_name_its_patient_costs_one_question() -> Result<(), Box<dyn Error>>
 {
     let running = Running::start(true, Duration::ZERO).await?;
     mount_holders(&running.cdr, &[(HOLDER, true)], 1).await;
@@ -156,7 +156,7 @@ async fn a_number_of_which_nothing_is_open_costs_no_further_question() -> Result
     assert_eq!(Some("AA"), code(&ack), "{ack}");
     let asked = running.cdr.received_requests().await.unwrap_or_default();
     let asked = asked.iter().filter(|one| one.url.path() == PDQ_PATH);
-    assert_eq!(0, asked.count(), "nobody is compared");
+    assert_eq!(1, asked.count(), "who has the number now, asked once");
     running.stop().await
 }
 
