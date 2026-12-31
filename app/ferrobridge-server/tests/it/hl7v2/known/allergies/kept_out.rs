@@ -741,6 +741,16 @@ async fn an_allergy_changed_after_it_was_judged_is_not_replaced() -> Result<(), 
         stored.contains("91935009") && !stored.contains("7980"),
         "{stored}"
     );
+
+    // What somebody wrote by hand stands, and the queue keeps the question.
+    let before = super::super::stored(&running).await?;
+    let (code, errors) = send(&running, &admission("M-2", &[&hives, PEANUT])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("changed or removed in the record")),
+        "{errors:?}"
+    );
+    assert_eq!(before, super::super::stored(&running).await?);
     running.stop().await
 }
 

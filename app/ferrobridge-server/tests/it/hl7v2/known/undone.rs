@@ -27,7 +27,7 @@ use crate::support::{PIX_PATH, pseudonym_answer};
 pub(super) const OWN_EHR: &str = "bbbbbbbb-0000-4000-8000-000000000002";
 
 /// The pseudonym of the patient after the merge was undone.
-const OWN_PSEUDONYM: &str = "synthetic-pseudonym-2";
+pub(super) const OWN_PSEUDONYM: &str = "synthetic-pseudonym-2";
 
 /// Has the identity source and the CDR know `patient` as a person with a record of
 /// their own once the returned switch is on.
