@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 //! A `POST Patient` of a patient whom the CDR holds already and this server never stored
-//! (#3899): FerroEHR stores a `PERSON` with the numbers of a patient when the patient index
+//! (#3899): `FerroEHR` stores a `PERSON` with the numbers of a patient when the patient index
 //! announces them, before anybody registers them over FHIR. No specification governs this:
 //! our own design. The set is the shipped `annex-x` and every person is invented.
 
@@ -54,7 +54,7 @@ fn searching() -> Result<PartySearch, Box<dyn Error>> {
     )])))
 }
 
-/// The person FerroEHR makes when the patient index announces a patient with `number` and
+/// The person `FerroEHR` makes when the patient index announces a patient with `number` and
 /// `pseudonym`: the reference to the health record, the numbers, and the one identity
 /// `PARTY.identities` asks for (RM 1.1.0 Demographic IM), with no name in it.
 fn fed(pseudonym: &str, number: &str) -> Value {
