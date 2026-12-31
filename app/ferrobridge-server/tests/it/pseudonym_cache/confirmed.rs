@@ -273,7 +273,10 @@ async fn whatever_passes_about_a_number_forgets_who_has_it() -> Result<(), Box<d
     one.learns("n-2").await?;
     two.learns("n-2").await?;
     let settled = after(&bed.replicas, ONE_NUMBER);
-    let fed = one.identity.feed(&number("n-2")?, &patient("n-2", OTHER)?).await;
+    let fed = one
+        .identity
+        .feed(&number("n-2")?, &patient("n-2", OTHER)?)
+        .await;
     assert!(fed.is_err(), "the stub takes no feed");
     assert_eq!(1, bed.asked(FEED_PATH).await, "the index got it");
     forgotten(&bed.replicas, &settled, "n-2").await?;
