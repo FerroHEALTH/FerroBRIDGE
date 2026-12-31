@@ -297,6 +297,21 @@ const PASSED_ON: Fixture = (
     None,
 );
 
+/// A message about a composition whose patient number is of another patient now.
+const UNSTORED: Fixture = (
+    3122,
+    failures::Lane::Hl7v2,
+    "ADT-20261218-0107",
+    Some("ADT^A03"),
+    "number-of-another-patient-now",
+    "what this changes is in the record already, and the patient number it came in under is another patient's now. Nothing of this is stored, since the bridge cannot know for which of the two it is",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::NeedsDecision,
+    None,
+);
+
 /// A patient whom the source removed.
 const REMOVED: Fixture = (
     3115,
@@ -770,6 +785,7 @@ pub(super) async fn mount(bridge: &MockServer) {
     for (fixture, composition) in [
         (MISFILED, Some("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
         (PASSED_ON, Some("9a1c4e72-5b80-4d3f-a6e9-2c7d8f0b1e45")),
+        (UNSTORED, None),
         (REMOVED, None),
         (ANOTHER, None),
     ] {

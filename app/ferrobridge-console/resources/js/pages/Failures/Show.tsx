@@ -113,7 +113,10 @@ export default function FailuresShow({
     const decided = failure.lane === 'patient-record';
     const movable = failure.reason_code === 'another-persons-record';
     // Its number is another patient's now, and nothing says that the two were one: a person looks whose it is.
-    const passedOn = failure.reason_code === 'number-of-another-patient-now';
+    const passedOn = decided && failure.reason_code === 'number-of-another-patient-now';
+    // A message about such a composition: nothing of it is stored, and nobody keeps a copy of it.
+    const unstored = !decided && failure.reason_code === 'number-of-another-patient-now';
+    const onNumber = passedOn ? t.passedOn : unstored ? t.unstored : null;
     // An answer alone closes an entry on allergies in words.
     const asks = isOnWords(failure);
     // A source removed the patient: nothing was refused, and a person looks whether that is right.
@@ -123,7 +126,7 @@ export default function FailuresShow({
     // The patient index is asked whose the number is, or decides it, so nobody says it here.
     const index = t.index.fix[failure.reason_code] ?? null;
     // Its sender sends a held message again, so there is nothing to retry.
-    const resent = failure.reason_code === 'number-decided-in-the-patient-index';
+    const resent = unstored || failure.reason_code === 'number-decided-in-the-patient-index';
     // The entry is about a merge, which a retry applies: its page says which two numbers, and what it waits for.
     const merge = failure.merge ?? null;
     const held = merge ? (t.merge.held[failure.reason_code] ?? t.merge.held.parked) : null;
@@ -131,8 +134,8 @@ export default function FailuresShow({
     const unasked = asks && (failure.asks ?? []).length === 0;
     const title = asks
         ? t.allergy.title
-        : passedOn
-          ? t.passedOn.title
+        : onNumber
+          ? onNumber.title
           : index
             ? (t.index.title[failure.reason_code] ?? failure.reason)
             : merge && failure.reason_code !== 'parked'
@@ -242,7 +245,7 @@ export default function FailuresShow({
                                   : [
                                         {
                                             id: 'dismiss',
-                                            label: `${decided ? f.leave : f.dismiss}…`,
+                                            label: `${unstored ? t.passedOn.close : decided ? f.leave : f.dismiss}…`,
                                             destructive: true,
                                             onSelect: () => setOpen('dismiss'),
                                         },
@@ -277,8 +280,8 @@ export default function FailuresShow({
                         ? unasked
                             ? t.allergy.nobody
                             : t.allergy.fix
-                        : live && passedOn
-                          ? t.passedOn.fix
+                        : live && onNumber
+                          ? onNumber.fix
                           : live && unreadable
                             ? unreadable
                             : live && removed && failure.state === 'needs-decision'
@@ -455,7 +458,7 @@ export default function FailuresShow({
                         onOpenChange={toggle('same-patient')}
                     />
                     <SettleDialog
-                        action={passedOn ? 'close' : 'dismiss'}
+                        action={passedOn ? 'close' : unstored ? 'settled' : 'dismiss'}
                         ids={[failure.id]}
                         open={open === 'dismiss'}
                         onOpenChange={toggle('dismiss')}
