@@ -1382,6 +1382,11 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   |---|---|
   | who is stored already, with an `If-None-Exist` that finds them | `200` with the one that exists |
   | who is stored already, otherwise, also when it is sent again because its answer was lost | `409` that names the `Patient`; nothing is stored |
+  | whom the CDR holds as a person with numbers and nothing else, as FerroEHR stores one when the patient index announces them | `201`: that person gets what was sent, and keeps their other numbers and the reference to the health record |
+  | whom the CDR holds as a person with a name, a date of birth or anything else, whoever stored them | `409` that names the `Patient`; nothing is stored |
+  | whose number several persons in the CDR have | `409` that names each of them; nothing is stored |
+  | whose number stands in the CDR with somebody who is another person to the patient index | `409` that names that `Patient`; nothing is stored |
+  | when the CDR does not answer whether it holds them, or refuses the question | the error of that question; nothing is stored |
   | while another one is still being stored after the wait | `503` with a `Retry-After`: send it again |
   | that the CDR gave no answer to | the error of that call, with the warning that the CDR may have stored the patient |
   | after such a one, when the CDR has the number of the patient | `409` or `200`, as above, at once |
@@ -1393,6 +1398,8 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   the `Patient` that is there, or the results of one person go into the record of the other. The `409`
   tells a sender who may create and not read that somebody with this number is known.
 
+  Before it stores a patient it has not stored itself, the bridge asks the CDR for a person with the
+  number. That is one query more for a new patient, and none for a patient the bridge knows.
   To find a patient by the number, the bridge needs a
   [`system_query`](../operate/configuration.md#facadeparty_search) beside the `query` of `Patient`. It
   never asks for the number without its system, which is that of a stranger in another hospital too. The
@@ -1411,8 +1418,9 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   The CDR, and any proxy before it, has to end a request within five minutes. One that stores a person
   later than that can leave two, and nobody is told. A patient who was deleted can be stored again. When
   the CDR answers `404` for a person the bridge stored, the create is a `403` for a caller the CDR is asked
-  for, since it may hide them, and stores them again otherwise. A person that somebody else than the
-  bridge stored is found by the header alone.
+  for, since it may hide them, and stores them again otherwise. **Without a `system_query` for `Patient`
+  the bridge cannot ask for a person that somebody else stored:** the create stores a second one and does
+  not say so, and the bridge warns of that at its start.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
   record, so a write with one is a `422` that names it and says what to do:
   - `replaced-by`: the patient was merged into another one. Do not send them again without the

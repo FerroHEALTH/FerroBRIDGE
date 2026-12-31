@@ -375,6 +375,7 @@ async fn build_facade(
         .context("checking the party contexts against [cdr] demographic")?;
     facade::programs::check_party_search(&programs, lane.party_search.as_ref())
         .context("checking [facade.party_search] against the party contexts")?;
+    warn_of_second_persons(&programs, lane.party_search.as_ref());
     let owned: Vec<&str> = [
         (lane.app_state, facade::app_state::BASIC),
         (lane.launch_task, facade::launch_task::TASK),
@@ -449,6 +450,23 @@ async fn build_facade(
             .with_fhirpath(settings.fhirpath),
         counts,
     ))
+}
+
+/// Warns when a create of a `Patient` cannot ask the CDR whether it holds them already, since
+/// `search` has no query for a number and its system.
+fn warn_of_second_persons(
+    programs: &facade::programs::Programs,
+    search: Option<&facade::search::party::PartySearch>,
+) {
+    let patient = facade::summary::PATIENT;
+    let is_asked = search
+        .and_then(|search| search.of_type(patient)?.identifier())
+        .is_some_and(facade::search::identifier::IdentifierSearch::resolves_systems);
+    if programs.party(patient).is_some() && !is_asked {
+        tracing::warn!(
+            "[facade.party_search.types.Patient] has no system_query, so a create of a patient whom the CDR holds already, as one it heard of from the patient index, stores a second person and does not say so"
+        );
+    }
 }
 
 /// Says at the start that nobody names the status of an order, when `app` has no

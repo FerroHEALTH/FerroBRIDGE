@@ -19,6 +19,7 @@ use http::StatusCode;
 use secrecy::ExposeSecret as _;
 
 use super::Found;
+use super::WITHHELD;
 use super::bad_request;
 use super::find;
 use super::request;
@@ -111,14 +112,20 @@ pub(crate) async fn if_none_exist(
 }
 
 /// What the CDR says of a number.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) enum Known {
+    /// It was not asked, since no query for a number and its system is configured.
+    Unasked,
     /// Nobody it holds has the number.
     Nobody,
     /// The party of this id has it.
     One(String),
-    /// Several have it, or one that cannot be given, or the CDR cannot be asked.
-    Unclear,
+    /// The parties of these ids have it.
+    Several(Vec<String>),
+    /// One may have it that cannot be given; an issue for each that says why.
+    Unclear(Vec<Issue>),
+    /// The CDR refuses the query, and will again.
+    Refused(Refusal),
 }
 
 /// Asks the CDR through `client` for the parties of the type `resource_type` that have the
@@ -144,7 +151,7 @@ pub(crate) async fn known_by_number(
         .and_then(|search| search.of_type(resource_type))
         .filter(|queries| (queries.identifier()).is_some_and(IdentifierSearch::resolves_systems))
     else {
-        return Ok(Known::Unclear);
+        return Ok(Known::Unasked);
     };
     let subject = facade
         .settings()
@@ -158,7 +165,7 @@ pub(crate) async fn known_by_number(
             )
         })?;
     let Subject::Identified(number) = subject else {
-        return Ok(Known::Unclear);
+        return Ok(Known::Unasked);
     };
     let token = format!(
         "{}|{}",
@@ -175,7 +182,7 @@ pub(crate) async fn known_by_number(
         Err(refused) if is_passing(refused.status()) => return Err(refused),
         Err(refused) => {
             tracing::warn!(status = %refused.status(), "the CDR refuses the search for the number of a patient, so a person has to look");
-            return Ok(Known::Unclear);
+            return Ok(Known::Refused(refused));
         }
     };
     let is_all = !found.more && !found.withheld && found.left_out.is_empty();
@@ -190,7 +197,17 @@ pub(crate) async fn known_by_number(
     Ok(match found.matches.as_slice() {
         [] if is_all => Known::Nobody,
         [only] if is_all && has_number(only) => Known::One(only.id.as_str().to_owned()),
-        _ => Known::Unclear,
+        several if several.len() > 1 && several.iter().all(has_number) => Known::Several(
+            several
+                .iter()
+                .map(|one| one.id.as_str().to_owned())
+                .collect(),
+        ),
+        _ => {
+            let shielded = Issue::error(IssueType::Suppressed).diagnosing(WITHHELD);
+            let withheld = found.withheld.then_some(shielded);
+            Known::Unclear(withheld.into_iter().chain(found.left_out).collect())
+        }
     })
 }
 

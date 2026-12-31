@@ -329,11 +329,11 @@ async fn a_create_nobody_can_look_for_stores_nobody_again() -> Result<(), Box<dy
         (Some(searching_by_system()), true),
     ] {
         let cdr = Cdr::start().await;
+        let store = Arc::new(MemoryStore::default());
+        let facade = unanswered(&cdr, (&store, search), true).await?;
         if refused {
             cdr.refusing(400, 9).await;
         }
-        let store = Arc::new(MemoryStore::default());
-        let facade = unanswered(&cdr, (&store, search), true).await?;
         store.grow_older(LATER)?;
         let (status, body) = create(&facade, false).await?;
         assert_eq!(StatusCode::CONFLICT, status, "{refused}: {body}");

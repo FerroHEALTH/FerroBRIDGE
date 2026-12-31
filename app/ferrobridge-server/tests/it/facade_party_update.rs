@@ -29,7 +29,7 @@ use crate::facade_party_meaning::facade;
 use crate::facade_party_meaning::facade_over;
 
 /// The version the CDR holds.
-const STANDS: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferrobridge.test::1";
+pub(crate) const STANDS: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferrobridge.test::1";
 
 /// The version an update makes.
 const WRITTEN: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferrobridge.test::2";
@@ -75,7 +75,7 @@ fn definition(archetype: &str) -> Option<&'static str> {
 /// (openEHR RM 1.1.0, Common IM, `LOCATABLE.name`). An update tells a node with a name
 /// of its own from a new one.
 #[expect(clippy::disallowed_types, reason = "the test's fixtures are JSON")]
-fn by_terms(mut person: serde_json::Value) -> serde_json::Value {
+pub(crate) fn by_terms(mut person: serde_json::Value) -> serde_json::Value {
     let archetype = person["archetype_node_id"].as_str().map(str::to_owned);
     if let Some(source) = archetype.as_deref().and_then(definition) {
         name_by(&mut person, source);
