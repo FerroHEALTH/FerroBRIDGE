@@ -730,14 +730,6 @@ impl<'a> Ingest<'a> {
         }
     }
 
-    /// Returns this ingest asking the identity source on behalf of
-    /// `on_behalf`; the default asks for the bridge itself.
-    #[must_use]
-    pub fn with_on_behalf(mut self, on_behalf: ihe_atna::user::OnBehalfOf) -> Self {
-        self.on_behalf = on_behalf;
-        self
-    }
-
     /// Returns this ingest making each change under a number of the person whose record it
     /// is in, so one of a composition that belongs to two persons waits for nobody
     /// ([`Ingest::changeable`]).

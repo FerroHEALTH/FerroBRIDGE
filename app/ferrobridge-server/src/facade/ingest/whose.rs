@@ -205,6 +205,14 @@ fn another_record() -> Refused {
 }
 
 impl Ingest<'_> {
+    /// Returns this ingest asking the identity source on behalf of
+    /// `on_behalf`; the default asks for the bridge itself.
+    #[must_use]
+    pub fn with_on_behalf(mut self, on_behalf: OnBehalfOf) -> Self {
+        self.on_behalf = on_behalf;
+        self
+    }
+
     /// Returns this ingest storing only what is missing of a message of which a part is stored
     /// in each of `ehrs`.
     #[must_use]
