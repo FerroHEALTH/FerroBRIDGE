@@ -147,9 +147,8 @@ async fn a_write_for_the_patient_who_has_the_number_is_not_refused_for_that()
         for (named, path, body) in writes() {
             let (status, answer, _, asked) = posted((path, &body), holder).await?;
             assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
-            // The entry names its patient by a number of its own, so the index is asked of both.
-            let numbers = if named == "an entry" { 2 } else { 1 };
-            assert_eq!(numbers, asked, "{named}");
+            // The Condition states a number of its own beside the patient: one question for each.
+            assert_eq!(2, asked, "{named}");
         }
     }
     Ok(())
