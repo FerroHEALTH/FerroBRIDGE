@@ -107,9 +107,18 @@ pub(crate) async fn create(
     resource_type: &str,
     body: &[u8],
 ) -> Result<axum::response::Response, Refusal> {
+    crate::trace361::traced(Box::pin(create_traced(cx, resource_type, body))).await
+}
+
+async fn create_traced(
+    cx: Context<'_>,
+    resource_type: &str,
+    body: &[u8],
+) -> Result<axum::response::Response, Refusal> {
     let inbound =
         crate::facade::handlers::inbound(cx.facade, resource_type, (cx.headers, cx.uri), body)?
             .created();
+    crate::trace361::mark("parsed");
     let Prepared {
         program,
         client,
@@ -125,12 +134,14 @@ pub(crate) async fn create(
     .await?;
     let program = &program;
     let ingest = ingest_for(cx.facade, cx.access, client, composer, &resolved);
+    crate::trace361::mark("prepared");
     let claim = ingest.claim_resource(&inbound)?;
     if let Some(answer) =
         conditional::if_none_exist(cx.facade, ingest.client(), resource_type, cx.headers).await?
     {
         return Ok(answer);
     }
+    crate::trace361::mark("claimed");
     let written = ingest
         .ingest_resource(
             &claim,
@@ -144,6 +155,7 @@ pub(crate) async fn create(
         ingest::Delivery::Committed => StatusCode::CREATED,
         ingest::Delivery::Reconciled | ingest::Delivery::Replayed => StatusCode::OK,
     };
+    crate::trace361::mark("written");
     answer(cx.facade, program, written, cx.headers, status).await
 }
 
@@ -533,6 +545,7 @@ async fn prepared(
     headers: &HeaderMap,
 ) -> Result<Prepared, Refusal> {
     let client = facade.client_for(headers, access).await?;
+    crate::trace361::mark("client");
     let composer = crate::facade::composer::of(access, &client)?;
     compartment::admit_inbound(
         (facade, access),
@@ -541,7 +554,9 @@ async fn prepared(
         inbound,
     )
     .await?;
+    crate::trace361::mark("admitted");
     let program = select_program(facade, inbound, headers)?;
+    crate::trace361::mark("program");
     let resolved = references::resolve(facade, &client, inbound.document()).await;
     Ok(Prepared {
         program,

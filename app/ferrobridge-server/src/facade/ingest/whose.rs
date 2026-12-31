@@ -339,8 +339,8 @@ async fn who_has(
     on_behalf: &OnBehalfOf,
 ) -> Result<Held, DemographicsError> {
     let (held, ()) = tokio::join!(
-        identity.held(number, on_behalf),
-        identity.look_ahead(number, on_behalf),
+        async { let r = identity.held(number, on_behalf).await; crate::trace361::mark("q_held"); r },
+        async { identity.look_ahead(number, on_behalf).await; crate::trace361::mark("q_ahead") },
     );
     held
 }
@@ -560,7 +560,7 @@ impl Ingest<'_> {
             }
             let identity = link.identity();
             let (asked, held) = tokio::join!(
-                self.store.asked_whose(&number),
+                async { let r = self.store.asked_whose(&number).await; crate::trace361::mark("q_open"); r },
                 who_has(identity, &number, &self.on_behalf),
             );
             match asked.map_err(|error| store_refusal(&error))? {

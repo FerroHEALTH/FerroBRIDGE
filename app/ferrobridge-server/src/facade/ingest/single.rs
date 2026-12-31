@@ -335,7 +335,7 @@ impl Ingest<'_> {
         let is_linking = matches!(linking, Linking::Commit);
         let resources = [inbound.document()];
         let (is_theirs, mapped) = tokio::join!(
-            Box::pin(self.about_the_holder(&resources)),
+            Box::pin(async { let r = self.about_the_holder(&resources).await; crate::trace361::mark("asked"); r }),
             Box::pin(async {
                 // The mapping holds its thread, and the connection that sends the question waits for
                 // that thread: it goes first.
@@ -344,21 +344,26 @@ impl Ingest<'_> {
                 let first = self
                     .first_run(program, inbound, provenance, of_its_own, &engine_refusal)
                     .await?;
+                crate::trace361::mark("mapped");
                 let checked = first.last().map(|built| Checked::of(program, built));
+                crate::trace361::mark("checked");
                 Ok::<_, Refused>((first, checked.transpose()?))
             }),
         );
+        crate::trace361::mark("joined");
         is_theirs?;
         let Named {
             person: subject,
             number,
         } = self.person_of(subject).await?;
+        crate::trace361::mark("person");
         if let Some(written) = self
             .reconcile_resource(inbound, program, provenance, number.as_ref())
             .await?
         {
             return Ok(written);
         }
+        crate::trace361::mark("reconciled");
         let ehr_id = ehr::resolve(&self.client, self.store, &subject, self.settings.ehr_policy)
             .await
             .map_err(|error| ehr_refusal(&error))?
@@ -374,6 +379,7 @@ impl Ingest<'_> {
                 &engine_refusal,
             )
             .await?;
+        crate::trace361::mark("built");
         let came = (inbound, number.as_ref());
         let checked = match checked {
             Some(checked) => checked,
@@ -399,12 +405,14 @@ impl Ingest<'_> {
         offered: &[SubjectIdentifier],
     ) -> Result<Written, Refused> {
         Box::pin(self.write_subject(ehr_id, offered)).await?;
+        crate::trace361::mark("subject");
         let context = self.commit_context(commit::Change::Creation, &composition)?;
         let answered = self
             .client
             .create_composition(ehr_id, &rm, &context, Prefer::Representation)
             .await
             .map_err(|error| cdr_refusal(&error))?;
+        crate::trace361::mark("cdr");
         let (version, stored) = match answered.outcome {
             CompositionCreateOutcome::Created { body, headers } => {
                 let version = crate::cdr::version_from_etag(
@@ -447,6 +455,7 @@ impl Ingest<'_> {
                 ));
             }
         };
+        crate::trace361::mark("stored");
         self.record(program, came, ehr_id, &version, &stored).await
     }
 

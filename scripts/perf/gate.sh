@@ -1285,6 +1285,39 @@ run() {
     echo "perf-gate: more than $ITI83_CEILING ITI-83 queries: the head arm's pseudonym cache did not serve" >&2
     [[ "$code" -ne 0 ]] || code=1
   fi
+  # MEASUREMENT ONLY (never merged)
+  echo "trace361: marks of the head arms, p50 in microseconds since the start"
+  cat "$WORK/head/server.log" "$WORK/head-2/server.log" | grep -a '"trace361"' | jq -r '.marks' > "$WORK/marks.txt" || true
+  echo "trace361: $(wc -l < "$WORK/marks.txt") creates"
+  tr ';' '\n' < "$WORK/marks.txt" | grep = | sort -t= -k1,1 -k2,2n | awk -F= '
+    function out() { if (n) printf "trace361: %-12s n=%d p50=%d p95=%d\n", last, n, v[int((n+1)/2)], v[int(n*0.95)] }
+    $1 != last { out(); n = 0; last = $1 } { v[++n] = $2 } END { out() }' | sort -t= -k3,3n
+  local one two i t arm2 code2 bundle
+  declare -A made
+  for arm2 in base head; do
+    made[$arm2]="$(curl --silent --header 'content-type: application/fhir+json' --header "authorization: Bearer $load_token" \
+      --data-binary "$body" "$(facade "$arm2")/fhir/Condition" | jq -r .id)"
+  done
+  bundle="$(jq -c '{resourceType:"Bundle",type:"transaction",entry:[{fullUrl:"urn:uuid:5b1c2f0e-6a53-4d0b-8a53-0d7a4c1b1a01",resource:.,request:{method:"POST",url:"Condition"}}]}' <<< "$body")"
+  for i in $(seq 1 330); do
+    for arm2 in base head; do
+      two="$(jq -c --arg id "${made[$arm2]}" --arg d "$(printf '2024-01-%02dT08:%02d:00Z' $((i % 28 + 1)) $((i % 60)))" '.id = $id | .recordedDate = $d' <<< "$body")"
+      code2="$(curl --silent --output "$WORK/put.json" --write-out '%{http_code} %{time_total}' --request PUT --header 'content-type: application/fhir+json' \
+        --header "authorization: Bearer $load_token" --data-binary "$two" "$(facade "$arm2")/fhir/Condition/${made[$arm2]}")"
+      echo "update $arm2 $code2" >> "$WORK/extra.txt"
+      [[ "$i" -gt 1 ]] || { echo "trace361: PUT $arm2 $code2"; head -c 300 "$WORK/put.json"; echo; }
+      code2="$(curl --silent --output "$WORK/tx.json" --write-out '%{http_code} %{time_total}' --header 'content-type: application/fhir+json' \
+        --header "authorization: Bearer $load_token" --data-binary "$bundle" "$(facade "$arm2")/fhir")"
+      echo "transaction $arm2 $code2" >> "$WORK/extra.txt"
+      [[ "$i" -gt 1 ]] || { echo "trace361: transaction $arm2 $code2"; head -c 300 "$WORK/tx.json"; echo; }
+      code2="$(curl --silent --output /dev/null --write-out '%{http_code} %{time_total}' --header 'content-type: application/fhir+json' \
+        --header "authorization: Bearer $load_token" --data-binary "$body" "$(facade "$arm2")/fhir/Condition")"
+      echo "create $arm2 $code2" >> "$WORK/extra.txt"
+    done
+  done
+  awk '{ print $1 "-" $2 "-" $3, $4 * 1000 }' "$WORK/extra.txt" | sort -k1,1 -k2,2n | awk '
+    function out() { if (n) printf "trace361: %-26s n=%d p50=%.2f ms p95=%.2f ms\n", last, n, v[int((n+1)/2)], v[int(n*0.95) + (n < 2)] }
+    $1 != last { out(); n = 0; last = $1 } { v[++n] = $2 } END { out() }'
   busy_loop || { [[ "$code" -ne 0 ]] || code=1; }
   if [[ "$code" -ne 0 ]]; then
     for arm in "${INSTANCES[@]}"; do

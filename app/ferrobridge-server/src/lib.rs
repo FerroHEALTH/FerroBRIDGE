@@ -19,6 +19,7 @@ pub mod banner;
 pub mod boot;
 pub mod build_info;
 pub mod cdr;
+pub(crate) mod trace361;
 pub mod change_feed;
 pub mod check;
 pub mod cli;
