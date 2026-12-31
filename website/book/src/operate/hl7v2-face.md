@@ -1457,7 +1457,8 @@ although the rest of it is stored:
   corrected, in a new message.
 - **The entry closes** by itself once that allergy is stored, from this message or a later one. It closes
   only for the record of the same patient, also when that was merged since: the same allergy of somebody else who has the number now closes
-  nothing. An entry that an earlier release listed names no record, so dismiss it by hand once the allergy is in the record. A
+  nothing. An entry that a release before 0.0.52 listed names no record, so no message closes it: dismiss it by hand once the allergy is
+  in the record ([after the upgrade](upgrades.md#allergies-that-are-missing-in-a-record-0052)). A
   later list without the allergy does not close it, since nothing says that it was a mistake: ask
   the sender, and close the entry by hand.
 

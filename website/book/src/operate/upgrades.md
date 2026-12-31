@@ -113,6 +113,8 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Allergies that are missing in a record](#allergies-that-are-missing-in-a-record-0052): entries of the failures queue that
+  0.0.52 does not close by itself.
 - [From 0.0.50](#from-0050-0051): entries to retry once after the upgrade and from 1 January, and who answers in FerroPIX
   0.0.79 and here.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
@@ -192,6 +194,21 @@ before.
 - FerroPIX has no question about a message that was held before the upgrade, nor about a held result. For each of them, have the source
   send an A31 of the person, or their A01 or A08 again. FerroPIX then asks the data steward. After "one patient", have the held message
   sent again. After "another patient", have it sent again under a number of their own.
+
+### Allergies that are missing in a record (0.0.52)
+
+From 0.0.52 on, an entry of the failures queue about an allergy that is not stored names the record of its patient, so the
+allergy of somebody else who has the patient number now does not close it. An entry that an earlier release listed names no
+record. **No message closes it any more, also when the allergy is stored**, so whoever works through the failures queue has to:
+
+1. Before the upgrade, where you can: put the cause right and have the message sent again, so that the entry closes by itself.
+2. After it, look at each entry that is still open from before with the reason `allergy-refused`, `allergy-without-template`,
+   `allergy-awaits-decision`, `allergy-awaits-earlier-message` or, for an allergy, `left-out-at-first-delivery`.
+3. Look in the record of the patient the message was about, who can have another number by now. Dismiss the entry when the
+   allergy is there. When it is not, do [what the entry asks](hl7v2-face.md), and dismiss it once the allergy is stored.
+
+When the message is sent again and its allergy is refused again, the queue has a second entry about it. That one closes by
+itself.
 
 ### From 0.0.50 (0.0.51)
 

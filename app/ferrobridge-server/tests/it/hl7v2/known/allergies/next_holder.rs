@@ -40,7 +40,7 @@ async fn listed_by_an_earlier_release(pool: &sqlx::PgPool) -> Result<(), Box<dyn
 
 /// The first message about the next one with the number stores the same allergy in their record. The
 /// entry of the first patient closes once it is stored in the record of that patient, who has another
-/// number by then, and an entry that names no record is left to a person.
+/// number and a new visit by then, and an entry that names no record is left to a person.
 #[tokio::test]
 async fn a_first_message_about_the_next_one_with_the_number_closes_no_entry()
 -> Result<(), Box<dyn Error>> {
@@ -73,7 +73,8 @@ async fn a_first_message_about_the_next_one_with_the_number_closes_no_entry()
 
         let later = first_message()
             .replace(PATIENT, "synthetic-subject-0003")
-            .replace("M-1", "M-2");
+            .replace("M-1", "M-2")
+            .replace("VISIT-1", "VISIT-3");
         let (code, errors) = send(&running, &later).await?;
         assert_eq!("AA", code, "{errors:?}");
         let sent = last(&running).await?.to_string();
