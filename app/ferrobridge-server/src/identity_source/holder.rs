@@ -24,6 +24,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use super::cache::{PseudonymCache, Since};
 use super::demographics::DemographicsError;
 use super::{IdentitySource, PseudonymError, day};
+use crate::identity::person::Person;
 
 /// The messages and events whose patient differs from the patient index, by what differs: it
 /// names no patient, no number and no sender.
