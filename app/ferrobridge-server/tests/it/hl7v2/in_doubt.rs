@@ -141,7 +141,7 @@ async fn an_operator_who_says_one_patient_stores_nothing_under_a_number_of_two()
     for (control, patient) in [(CONTROL_ID, NAMED), ("MSG-ANOTHER", another)] {
         is_of_two(&running.send(&about(control, patient)?).await?);
     }
-    assert!(open(&queue, "number-of-another-person").await?.is_empty());
+    assert_eq!(0, open(&queue, "number-of-another-person").await?.len());
     let listed = open(&queue, "number-of-two-patients").await?;
     assert_eq!(2, listed.len(), "both wait");
 
@@ -264,7 +264,7 @@ async fn a_second_patient_under_the_same_number_is_compared_too() -> Result<(), 
 }
 
 #[tokio::test]
-async fn a_second_patient_is_compared_again_once_the_registration_was_waited_for()
+async fn a_second_patient_in_doubt_is_held_while_a_registration_is_on_its_way()
 -> Result<(), Box<dyn Error>> {
     let running = Running::start(true, Duration::ZERO).await?;
     running.is_open(Asked::Coming)?;
