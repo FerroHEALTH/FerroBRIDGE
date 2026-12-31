@@ -886,6 +886,9 @@ faster than the bridge applies them, as when an interface engine sends what it k
   in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
   another person, changes nothing. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
   say whose number it is.
+- When a merge that ends the number waits behind the refused message, the number can be somebody else's after it, such as a twin's. So a
+  later message with another given name or another birth date than the refused one is no correction then, and the entry stays open for
+  an operator. It is one when its EVN-2 is earlier than that of the merge: give it the time the refused message had.
 - **FerroPIX v0.0.79 and later decides whose a number is, and one person answers there, once.** The bridge reads in the
   `CapabilityStatement` of the patient index that it never writes one person over another, at the moment it finds another person
   under a number. It then sends the whole registration once and asks nobody here. FerroPIX keeps it, and the entry reads
@@ -921,8 +924,9 @@ faster than the bridge applies them, as when an interface engine sends what it k
   [webhook source](../integrate/inbound.md#resolve-and-apply) is retried with the others, and its entry shows no numbers.
 - A discard drops the refused message alone. When a merge waits behind it, the entry stays open with the reason
   `merge-behind-discarded`: retry it to have the merge applied, or discard it too. Updates without a merge among them go on by themselves,
-  with one exception. When you discard a message that asked whose the number is, a message that was already waiting and leaves out the given name
-  or the birth date is not applied: the entry opens again and asks the same about that message, until one that states both is applied. A retry
+  with one exception. When you discard a message that asked whose the number is, a message that leaves out the given name
+  or the birth date is not applied, whether it waited already or comes later: the entry opens again and asks the same about that message,
+  until one that states both is applied. A retry
   of a merge behind such a message asks this first.
 - After `[inbound] parked_body_retention` (7 days unless set) the bridge clears the records that wait there. When a merge was among them, the
   history of the entry says so: do the merge in the patient index by hand, or let the sender send it again.

@@ -114,23 +114,22 @@ impl InboxStore {
         Ok(held.rows_affected() > 0)
     }
 
-    /// Whether a person has to say whose the number of the item `key` is before `event` is applied,
-    /// which does not say so itself: an operator is asked and did not answer yet, or dismissed the
-    /// question after the bridge received the event, and no update was applied since.
+    /// Whether a person has to say whose the number of the item `key` is before an event is applied
+    /// that does not say so itself: an operator is asked and did not answer yet, or, where it
+    /// `is_update`, dismissed the question and no update was applied since.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the query fails.
     pub(super) async fn is_asked_about(
         &self,
         key: &WorkKey,
-        event: Option<Uuid>,
+        is_update: bool,
     ) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT FROM failure WHERE lane = $1 AND record_key = $2 \
                AND reason_code = ANY($3) AND state NOT IN ('resolved', 'dismissed')) \
-             OR EXISTS (SELECT FROM inbound_work w JOIN inbound_event e ON e.id = $7 \
-               WHERE w.source_id = $4 AND w.tenant = $5 AND w.entity_key = $6 \
-                 AND w.is_in_doubt AND e.received_at < w.question_dismissed_at)",
+             OR $7 AND EXISTS (SELECT FROM inbound_work \
+               WHERE source_id = $4 AND tenant = $5 AND entity_key = $6 AND is_in_doubt)",
         )
         .bind(crate::failures::lane_name(Lane::Inbound))
         .bind(crate::failures::inbound_key(key))
@@ -138,7 +137,7 @@ impl InboxStore {
         .bind(key.source_id)
         .bind(&key.tenant)
         .bind(&key.entity)
-        .bind(event)
+        .bind(is_update)
         .fetch_one(self.pool())
         .await
     }

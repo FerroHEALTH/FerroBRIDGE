@@ -192,25 +192,60 @@ async fn a_merge_into_a_refused_registration_goes_on_with_the_correction()
     Ok(())
 }
 
-/// A merge into a number in question, and one of that number into a third: the correction frees
-/// both, in the order they were sent.
+/// Another person under a number, a merge that ends the number, and then a message of somebody who
+/// can be their twin or have another birth date: it can be of who has the number since, so it
+/// corrects nothing, and one entry asks about the number.
+#[tokio::test]
+async fn one_who_differs_behind_a_merge_is_asked_about() -> Result<(), Box<dyn Error>> {
+    for next in [("Anna", BRAM.1), CORRECTED] {
+        for is_asked_first in [false, true] {
+            let Some(mut backlog) = Backlog::open().await? else {
+                return Ok(());
+            };
+            mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+            backlog.send("A28", "two", None).await?;
+            backlog.person = BRAM;
+            backlog.send("A28", "one", None).await?;
+            backlog.person = FIRST;
+            backlog.send("A40", "two", Some("one")).await?;
+            if is_asked_first {
+                backlog.work().await?;
+            }
+            backlog.person = next;
+            backlog.send("A31", "one", None).await?;
+            backlog.work().await?;
+            let of = format!("{next:?}, {is_asked_first}");
+            assert_eq!(vec!["two"], backlog.index.sent(), "{of}");
+            let asks = waits("one", "number-of-another-person");
+            assert_eq!(vec![asks], backlog.parked().await?, "{of}");
+            assert_eq!(1, backlog.open_entries().await?, "{of}");
+        }
+    }
+    Ok(())
+}
+
+/// A merge into a number in question, and one of that number into a third: the correction, with the
+/// time the message had at first, frees both, in the order they were sent.
 #[tokio::test]
 async fn two_merges_about_a_number_in_question_keep_their_order() -> Result<(), Box<dyn Error>> {
     let Some(mut backlog) = Backlog::open().await? else {
         return Ok(());
     };
     mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+    backlog.minute = 10;
     for number in ["first", "third"] {
         backlog.send("A28", number, None).await?;
     }
     backlog.person = BRAM;
     backlog.send("A28", "second", None).await?;
+    backlog.minute = 11;
     backlog.person = CORRECTED;
     backlog.send("A40", "second", Some("first")).await?;
     backlog.person = FIRST;
     backlog.send("A40", "third", Some("second")).await?;
     backlog.work().await?;
     assert_eq!(2, backlog.index.sent().len(), "both wait");
+    backlog.minute = 10;
     backlog.person = CORRECTED;
     backlog.send("A28", "second", None).await?;
     backlog.work().await?;

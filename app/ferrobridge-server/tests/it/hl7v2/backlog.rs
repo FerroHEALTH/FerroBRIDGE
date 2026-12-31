@@ -637,7 +637,8 @@ async fn corrections_in_a_row_are_applied_one_by_one() -> Result<(), Box<dyn Err
 }
 
 /// A registration that the identity source refuses, one or two merges behind it, and its
-/// correction: the correction is applied first, then what waited, and nobody has to look.
+/// correction with the time it had at first: the correction is applied first, then what waited,
+/// and nobody has to look.
 #[tokio::test]
 async fn a_correction_takes_the_place_of_what_was_refused() -> Result<(), Box<dyn Error>> {
     for (trigger, merges) in [
@@ -648,16 +649,19 @@ async fn a_correction_takes_the_place_of_what_was_refused() -> Result<(), Box<dy
         let Some(mut backlog) = Backlog::open().await? else {
             return Ok(());
         };
+        backlog.minute = 10;
         for number in ["new", "third"] {
             backlog.send("A28", number, None).await?;
         }
         backlog.send_refused("old").await?;
+        backlog.minute = 11;
         for new in &merges {
             backlog.send("A40", new, Some("old")).await?;
         }
         backlog.work().await?;
         let refused = (String::from("old"), String::from("feed-refused"));
         assert_eq!(vec![refused], backlog.parked().await?, "{trigger}");
+        backlog.minute = 10;
         backlog.send(trigger, "old", None).await?;
         backlog.work().await?;
         let mut expected = vec![String::from("!old"), String::from("old")];

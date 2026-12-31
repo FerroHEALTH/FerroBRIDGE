@@ -44,6 +44,20 @@ impl Told<'_> {
         let mut later = later.take_while(|next| !is_merge(&next.patient)).peekable();
         later.peek().is_some() && later.all(is_again)
     }
+
+    /// Whether one of `before`, which came before this update, is a merge that ended the number, and
+    /// this does not say that it was recorded before that merge.
+    // NOTE: HL7 v2.5.1 §3.3.40 (A40) does not say who may have the number that ends afterwards:
+    // our own design; EVN-2 orders the two where both state it.
+    pub(super) fn is_since_a_merge<'b>(
+        &self,
+        mut before: impl Iterator<Item = &'b Told<'b>>,
+    ) -> bool {
+        before.any(|one| {
+            let times = self.one.stamp.zip(one.one.stamp);
+            is_merge(&one.patient) && times.is_none_or(|(this, merge)| this >= merge)
+        })
+    }
 }
 
 /// Whether `patient`, a FHIR `Patient`, states that they died.

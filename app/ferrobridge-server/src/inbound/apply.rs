@@ -285,6 +285,9 @@ impl Apply {
     /// not refused itself, and returns its place, `None` when there is none. `why` is the reason
     /// that one was refused for.
     ///
+    /// Once a merge ended the number it can be somebody else's, and twins share a birth date. So an
+    /// update since a merge corrects neither the given name nor the birth date.
+    ///
     /// # Errors
     /// Returns the failure of an update that may be taken at a repeat.
     async fn correction(
@@ -303,11 +306,13 @@ impl Apply {
         for (at, next) in later.iter().enumerate() {
             let behind = later.iter().skip(at.saturating_add(1));
             let stated = Stated::of(&next.patient);
+            let compared = stated.compared(&earlier);
             if is_merge(&next.patient)
                 || next.is_said_again(behind)
                 || is_dead && !says_death(&next.patient)
                 || !stated.says_no_less_than(&earlier)
-                || stated.compared(&earlier) == Compared::Another
+                || compared == Compared::Another
+                || compared != Compared::Same && next.is_since_a_merge(later.iter().take(at))
             {
                 continue;
             }
@@ -341,10 +346,9 @@ impl Apply {
             self.is_survivor(survivor, &named).await?;
         }
         let key = &item.key;
-        let update = event.or(item.event).filter(|_| survivor.is_none());
         let is_merge = survivor.is_some();
         let differs = self
-            .is_the_holder((item, update, is_merge), &local, &patient)
+            .is_the_holder((item, is_merge), &local, &patient)
             .await?;
         // Before the feed, since a second attempt finds the new one in the index. Two patients who
         // are joined can well be named otherwise.
@@ -503,7 +507,7 @@ impl Apply {
     /// Fails the `item` when `patient` is another person than the one who has the number
     /// `local`, before the index replaces the one by the other, but when an operator said that they
     /// are the same. Returns what differs of one who goes to the index. While an operator is asked
-    /// whose the number is, or once that was dismissed after the update `event` came, a patient
+    /// whose the number is, and once that was dismissed until an update is applied, an update
     /// without a name or a birth date answers nothing.
     ///
     /// An index that states that it never writes one person over another decides itself, whatever an
@@ -511,7 +515,7 @@ impl Apply {
     /// the two are one, and for no patient without a name or a birth date.
     async fn is_the_holder(
         &self,
-        (item, event, is_merge): (&Claimed, Option<Uuid>, bool),
+        (item, is_merge): (&Claimed, bool),
         local: &SourceIdentifier,
         patient: &fhir_types::r4::patient::Patient,
     ) -> Result<&'static [NoticeKind], Failed> {
@@ -522,7 +526,7 @@ impl Apply {
                 .identity
                 .holder_compared(local, &stated, &OnBehalfOf::System);
             held_by(compared.await)?.compared
-        } else if self.is_asked_about(key, event).await? {
+        } else if self.is_asked_about(key, !is_merge).await? {
             Compared::Another
         } else {
             Compared::Same
@@ -553,13 +557,13 @@ impl Apply {
         }
     }
 
-    /// Whether an operator is asked whose the number of the item `key` is, or dismissed that after `event`
-    /// came.
-    async fn is_asked_about(&self, key: &WorkKey, event: Option<Uuid>) -> Result<bool, Failed> {
+    /// Whether an operator is asked whose the number of the item `key` is, or, for an update,
+    /// dismissed that since one was applied.
+    async fn is_asked_about(&self, key: &WorkKey, is_update: bool) -> Result<bool, Failed> {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(false);
         };
-        let asked = inbox.is_asked_about(key, event).await;
+        let asked = inbox.is_asked_about(key, is_update).await;
         asked.map_err(|_unread| unavailable())
     }
 
