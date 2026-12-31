@@ -496,7 +496,8 @@ impl Face {
                     .await?;
                 if let Provenance::Message { key, .. } = &ready.provenance {
                     let brought = (of_ready.0, &ready.bundle, key);
-                    self.brings_to_the_holder(brought, routed, tally).await?;
+                    self.brings_to_the_holder(brought, (routed, Run::Delivery), tally)
+                        .await?;
                 }
                 tried = attempt().await;
             }

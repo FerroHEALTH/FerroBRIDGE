@@ -223,7 +223,7 @@ impl Face {
             && intake::trigger(message) == Some(intake::Trigger::Upsert)
             && death::said(message) != Said::Died
         {
-            tally.is_in_doubt = asked.take().is_some();
+            tally.asked_before = asked.take();
         }
         let of = (settings, patient);
         let mut compared = self.compared_as(of, asked, ahead).await;
@@ -305,7 +305,7 @@ impl Face {
             };
             let control = message.control_id().unwrap_or_default();
             let own = failed::numbered(sender_of(routed), control);
-            let alone = Some(own.as_str()).filter(|_| found.is_blind);
+            let alone = found.is_blind.then_some(own.as_str());
             let people = found.people.as_ref();
             let people = people.map(|people| repeat::written(&self.digest_of(people, alone)));
             let said = self.said_the_same(people.as_deref(), Some(&own)).await;
@@ -346,7 +346,7 @@ impl Face {
     pub(super) async fn brings_to_the_holder(
         &self,
         (message, bundle, key): (&Message, &Value, &MessageKey),
-        routed: &Routed,
+        (routed, run): (&Routed, Run),
         tally: &mut Tally,
     ) -> Result<(), Settled> {
         let differed = |tally: &Tally| {
@@ -355,8 +355,8 @@ impl Face {
         };
         let holds = holds(bundle);
         let is_new = is_registration(message) && holds.is_some();
-        let is_open = tally.is_in_doubt || differed(tally);
-        if intake::trigger(message).is_none() || !(is_new || is_open) {
+        let is_open = tally.asked_before.is_some() || differed(tally);
+        if run == Run::Trial || intake::trigger(message).is_none() || !(is_new || is_open) {
             return Ok(());
         }
         let Some(patient) = intake::patients(bundle).into_iter().next() else {
@@ -400,7 +400,7 @@ impl Face {
         let control = message.control_id().unwrap_or_default();
         let own = failed::numbered(sender_of(routed), control);
         let people = found.people.as_ref().map(|people| {
-            let alone = Some(own.as_str()).filter(|_| found.is_blind);
+            let alone = found.is_blind.then_some(own.as_str());
             repeat::written(&self.digest_of(people, alone))
         });
         tally.people = people;

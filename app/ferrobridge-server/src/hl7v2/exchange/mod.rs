@@ -578,24 +578,18 @@ impl Face {
         }
         let visit = visit.map_err(Settled::Visit)?;
         let brought = (message, &bundle, &key);
-        if run == Run::Delivery
-            && let Err(held) = self.brings_to_the_holder(brought, routed, tally).await
-        {
-            if visit.is_some() {
-                patient.death.tell(patient.key.as_deref(), tally);
-            }
-            return Err(held);
+        let judged = self.brings_to_the_holder(brought, (routed, run), tally);
+        let judged = judged.await;
+        if judged.is_err() && visit.is_some() {
+            patient.death.tell(patient.key.as_deref(), tally);
         }
+        judged?;
         if let Some(due) = &visit {
             due.tell(tally);
         } else {
             tally.visit_unkept = stored::unkept(message, sender_of(routed));
         }
-        tally.about.visit = match visit.as_ref().map(stored::Due::change) {
-            Some(stored::Change::Withdrawn) => untold::Visit::Answered,
-            Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
-            Some(stored::Change::Unchanged) | None => untold::Visit::Named,
-        };
+        tally.about.visit = visit_of(visit.as_ref());
         tally.about.is_death_told = visit.is_some() || is_death_told(patient.registration, tally);
         tally.about.disposition =
             disposition::of(message, self.terminology.as_ref().map(Terminology::client)).await;
@@ -833,6 +827,15 @@ pub(super) fn registered(refused: Refused, message: &Message, event: Registratio
         },
         Registration::NoIntake => Settled::NoIntake,
         Registration::Death | Registration::None => Settled::Refused(refused),
+    }
+}
+
+/// Returns what the answer tells of what a message does to its `visit`.
+fn visit_of(visit: Option<&stored::Due>) -> untold::Visit {
+    match visit.map(stored::Due::change) {
+        Some(stored::Change::Withdrawn) => untold::Visit::Answered,
+        Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
+        Some(stored::Change::Unchanged) | None => untold::Visit::Named,
     }
 }
 

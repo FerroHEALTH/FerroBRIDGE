@@ -34,9 +34,9 @@ fn message(
     rest: &str,
 ) -> String {
     let event = if kind.starts_with("ADT") {
-        "EVN||20261205120000\r"
+        format!("EVN||202612051200{nth:02}\r")
     } else {
-        ""
+        String::new()
     };
     format!(
         "MSH|^~\\&|LAB|EXAMPLE|EHR|EXAMPLE|202612051200{nth:02}||{kind}|RF-{nth}|P|2.5.1||||||8859/1\r{event}PID|1||{number}^^^&2.999.1.1&ISO^PI{period}||{patient}\r{rest}"
