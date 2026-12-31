@@ -319,11 +319,7 @@ pub(crate) async fn mount_holder(server: &MockServer, named: (&str, &str), prior
 
 /// Mounts on `server` an identity source that answers as that of [`mount_holder`] at the first
 /// priority, `late`.
-pub(crate) async fn mount_late_holder(
-    server: &MockServer,
-    named: (&str, &str),
-    late: std::time::Duration,
-) {
+pub(crate) async fn mount_late_holder(server: &MockServer, named: (&str, &str), late: Duration) {
     let patient = holder(0, named, true);
     mount_matches(server, &[patient], (1, late)).await;
 }
@@ -367,7 +363,7 @@ pub(crate) async fn mount_holders(
         .enumerate()
         .map(|(place, (named, active))| holder(place, *named, *active))
         .collect();
-    mount_matches(server, &patients, (priority, std::time::Duration::ZERO)).await;
+    mount_matches(server, &patients, (priority, Duration::ZERO)).await;
 }
 
 /// Mounts on `server` at `priority` the identity source's answer to who has `number` of the domain
@@ -390,7 +386,7 @@ pub(crate) async fn mount_holder_from(
         "name": [{"family": "Synthetic", "given": [given]}],
         "birthDate": birth
     });
-    mount_matches(server, &[patient], (priority, std::time::Duration::ZERO)).await;
+    mount_matches(server, &[patient], (priority, Duration::ZERO)).await;
 }
 
 /// Mounts on `server` at `priority` that the identity source names one patient for every number,
@@ -406,7 +402,7 @@ pub(crate) async fn mount_unnamed(server: &MockServer, id: &str, priority: u8) {
         "active": true,
         "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}]
     });
-    mount_matches(server, &[patient], (priority, std::time::Duration::ZERO)).await;
+    mount_matches(server, &[patient], (priority, Duration::ZERO)).await;
 }
 
 /// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
@@ -418,7 +414,7 @@ pub(crate) async fn mount_unnamed(server: &MockServer, id: &str, priority: u8) {
 async fn mount_matches(
     server: &MockServer,
     patients: &[serde_json::Value],
-    (priority, late): (u8, std::time::Duration),
+    (priority, late): (u8, Duration),
 ) {
     let entries: Vec<serde_json::Value> = patients
         .iter()
