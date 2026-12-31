@@ -677,11 +677,11 @@ async fn a_correction_takes_the_place_of_what_was_refused() -> Result<(), Box<dy
     Ok(())
 }
 
-/// What is sent after a refused registration and is refused too, or names somebody else, corrects
-/// nothing: the merge waits as it did.
+/// What is sent after a refused registration and is refused too, names somebody else, or has another
+/// birth date and no time before the merge, corrects nothing: the merge waits as it did.
 #[tokio::test]
 async fn what_is_no_correction_leaves_the_merge_waiting() -> Result<(), Box<dyn Error>> {
-    for person in [REFUSED, ("Bram", "19850615")] {
+    for person in [REFUSED, ("Bram", "19850615"), FIRST] {
         let Some(mut backlog) = Backlog::open().await? else {
             return Ok(());
         };
