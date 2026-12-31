@@ -118,13 +118,13 @@ impl InboxStore {
         claimed_at: jiff::Timestamp,
     ) -> Result<Option<Duration>, sqlx::Error> {
         let wait: Option<i64> = sqlx::query_scalar(
-            "SELECT greatest(ceil(extract(epoch FROM min(next_at) - now()) * 1000), 0)::bigint \
+            "SELECT ceil(extract(epoch FROM min(next_at) - now()) * 1000)::bigint \
              FROM inbound_work WHERE state = 'pending' \
              AND next_at > 'epoch'::timestamptz + $1 * interval '1 microsecond'",
         )
         .bind(claimed_at.as_microsecond())
         .fetch_one(self.pool())
         .await?;
-        Ok(wait.map(|wait| Duration::from_millis(wait.unsigned_abs())))
+        Ok(wait.map(|wait| Duration::from_millis(wait.max(0).unsigned_abs())))
     }
 }
