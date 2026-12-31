@@ -62,7 +62,7 @@ pub(in crate::hl7v2::known) struct Step {
     /// finished says something older, so its allergy closes no entry of another content.
     said: String,
     /// Why it may stand in the record twice, when it may.
-    pub(super) beside: Option<Beside>,
+    pub(in crate::hl7v2::known) beside: Option<Beside>,
     /// The words a person said to be none whose number its sender uses for this one now.
     pub(super) replaced: Option<Allergy>,
     /// What the queue knows its words by, the same for every patient of the sender, where
