@@ -160,6 +160,15 @@ impl Rows {
         }
     }
 
+    /// Remembers that the sender deleted the allergy of `step`, which the bridge never
+    /// stored, so that an older message no longer brings it.
+    fn remember_deleted(&mut self, step: &Step) {
+        if let Some(row) = self.ehrs.first_mut() {
+            row.held.allergies.push(step.next(None));
+            row.changed = true;
+        }
+    }
+
     /// Takes its number from each of the words that a person said to be none where another
     /// allergy has it now, so that a later change under it is one of that allergy.
     fn hand_over_numbers(&mut self) {
@@ -378,9 +387,12 @@ impl<'f> Settling<'f> {
                 self.allergies.removals.extend(removal);
             }
             Fate::Told(word) => {
-                let (code, reason) = word.told();
+                let (code, _) = word.told();
                 self.notes
                     .push((at.with_field(word.field()), step.note(word)));
+                if word == Word::UnknownDelete {
+                    self.allergies.remember_deleted(&step);
+                }
                 // A person deleted it as words that say that there is none, and it says no more now.
                 let is_answered = step.known.as_ref().is_some_and(|(known, _)| {
                     known.is_said_to_be_none() && known.content == step.allergy.content
@@ -391,7 +403,7 @@ impl<'f> Settling<'f> {
                 self.open.push(Open {
                     key: step.listed_by(word),
                     code,
-                    reason: Cow::Owned(format!("{}: {reason}", step.fields)),
+                    reason: Cow::Owned(format!("{}: {}", step.fields, word.said(step.changes()))),
                     composition: step.composition,
                 });
             }

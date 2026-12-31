@@ -20,7 +20,12 @@ use crate::identity::allergy::Allergy;
 use crate::identity::placed::Digest;
 
 /// The words that tell of an allergy kept out of the record for a reason that passes.
-const UNSTORED: [Word; 3] = [Word::NoTemplate, Word::Refused, Word::Awaits];
+const UNSTORED: [Word; 4] = [
+    Word::NoTemplate,
+    Word::Refused,
+    Word::RefusedAmongOthers,
+    Word::Awaits,
+];
 
 /// The words that tell of a change that was not made to one that stands, each until the
 /// record says what the message says.
@@ -129,10 +134,19 @@ impl Step {
         })
     }
 
+    /// Whether the message changes one that stands.
+    pub(super) const fn changes(&self) -> bool {
+        matches!(&self.known, Some((known, _)) if known.resource.is_some())
+    }
+
     /// Returns what its sender is told for `word`.
     pub(in crate::hl7v2::known) const fn note(&self, word: Word) -> Note {
         if word.is_missing() {
-            Note::Missing(word, self.set_id)
+            Note::Missing {
+                word,
+                set_id: self.set_id,
+                is_change: self.changes(),
+            }
         } else {
             Note::Allergy(word)
         }

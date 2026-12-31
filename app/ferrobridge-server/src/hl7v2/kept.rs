@@ -571,7 +571,7 @@ impl Face {
                     let bound = ingest.finish_bundle(&stated, unmapped, key, earlier);
                     outcome = Box::pin(bound).await;
                     if let Ok(ingested) = &outcome {
-                        known.tell(ingested);
+                        known.tell(ingested, &self.bound_entries(ready).await?);
                     }
                 }
                 Err(unknown) => outcome = Err(unknown),

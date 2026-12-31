@@ -92,7 +92,10 @@ impl Settling<'_> {
         };
         refusals.tried = next.filter(|_| is_searched);
         if refusals.tried.is_none() {
-            self.turn_away(Word::Refused, |_| true);
+            // One alone is at fault where the rest is stored without it.
+            let is_alone = self.allergies.pending.len() == 1;
+            self.turn_away(Word::Refused, |step| is_alone || is_named(step));
+            self.turn_away(Word::RefusedAmongOthers, |_| true);
         }
         true
     }

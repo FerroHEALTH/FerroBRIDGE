@@ -78,6 +78,32 @@ impl Face {
         Ok(())
     }
 
+    /// Returns the `fullUrl` of each entry of the message that is `ready` which is bound to
+    /// what a delivery of it committed.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles when the identity map cannot be read.
+    pub(in crate::hl7v2) async fn bound_entries(
+        &self,
+        ready: &Ready,
+    ) -> Result<BTreeSet<String>, Settled> {
+        let mut bound = BTreeSet::new();
+        let Provenance::Message { key, .. } = &ready.provenance else {
+            return Ok(bound);
+        };
+        let entries = ready.bundle.get("entry").and_then(Value::as_array);
+        for (position, entry) in entries.unwrap_or_default().iter().enumerate() {
+            let delivered = self.facade.store().delivered(&[key.entry(position)]).await;
+            let url = entry.get("fullUrl").and_then(Value::as_str);
+            if let Some(url) = url.filter(|_| delivered.as_ref().is_ok_and(|one| one.is_bound)) {
+                bound.insert(url.to_owned());
+            }
+            delivered.map_err(|error| unread(&error))?;
+        }
+        Ok(bound)
+    }
+
     /// Returns the commit of an earlier delivery of the message that is `ready`, which
     /// was `refused` now, `None` when there is none.
     ///
@@ -154,7 +180,9 @@ impl Settling<'_> {
 
     /// Tells what `ingested`, finished from an earlier delivery of the message, found
     /// that the sender or a person has to know.
-    pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested) {
+    ///
+    /// Nothing is told of what an earlier commit of the message holds, the entries `held`.
+    pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested, held: &BTreeSet<String>) {
         self.forget_changed();
         let leftover = ingested.leftover();
         let removed: BTreeSet<String> = (self.allergies.removals.iter())
@@ -174,7 +202,7 @@ impl Settling<'_> {
         self.turn_away_changes(Word::NotChanged, |_, container| {
             leftover.unmade.contains(container)
         });
-        self.tell_unstored(ingested);
+        self.tell_unstored(ingested, held);
         let written_since = (ingested.committed()).filter(|one| {
             // The visit has rows of its own, which say who wrote it last.
             one.resource_type != VISIT && ingested.is_written_since(one)
@@ -200,11 +228,11 @@ impl Settling<'_> {
     }
 
     /// Tells what of the message `ingested` did not find in the earlier delivery.
-    fn tell_unstored(&mut self, ingested: &Ingested) {
+    fn tell_unstored(&mut self, ingested: &Ingested, held: &BTreeSet<String>) {
         let uid = ingested
             .contribution()
             .map_or_default(ContributionUid::as_str);
-        for one in ingested.skipped() {
+        for one in (ingested.skipped()).filter(|one| !held.contains(&one.full_url)) {
             let (note, (code, reason)) = match one.reason {
                 SkipReason::LeftOutBefore => (Note::LeftOutBefore, LEFT_OUT_BEFORE),
                 SkipReason::DiffersBefore => (Note::DiffersBefore, DIFFERS_BEFORE),
@@ -233,10 +261,12 @@ impl Settling<'_> {
                 }
             });
             let (note, reason) = match missing {
-                Some(missing) if note == Note::LeftOutBefore => {
-                    (missing, Word::LeftOutBefore.told().1)
-                }
-                _ => (note, reason),
+                Some(
+                    missing @ Note::Missing {
+                        word, is_change, ..
+                    },
+                ) if note == Note::LeftOutBefore => (missing, word.said(is_change)),
+                _ => (note, Cow::Borrowed(reason)),
             };
             self.open.push(Open {
                 key: format!("{key}/{code}"),

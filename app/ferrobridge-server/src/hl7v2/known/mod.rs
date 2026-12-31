@@ -177,9 +177,15 @@ impl From<StoreError> for Unsettled {
 /// What a sender is told of something its message brings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Note {
-    /// An allergy is in no record for the reason of the word, with its set id: the message
-    /// is answered `AE`.
-    Missing(Word, Option<u16>),
+    /// The record is without an allergy, or without its change: the message is answered `AE`.
+    Missing {
+        /// Why.
+        word: Word,
+        /// Its set id, when it has one.
+        set_id: Option<u16>,
+        /// Whether an earlier version of it stands.
+        is_change: bool,
+    },
     /// The document has no number, so nothing says whether it came before.
     Unnumbered,
     /// The message names no time for the document.
