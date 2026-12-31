@@ -111,12 +111,20 @@ export default function FailuresShow({
     const removed = failure.reason_code === 'patient-removed-at-source';
     // The number names another person in the patient index, and a person says whether both are one.
     const another = failure.reason_code === 'number-of-another-person';
+    // The patient index is asked whose the number is, or decides it, so nobody says it here.
+    const index = t.index.fix[failure.reason_code] ?? null;
+    // Its sender sends a held message again, so there is nothing to retry.
+    const resent = failure.reason_code === 'number-decided-in-the-patient-index';
     // The entry is about a merge, which a retry applies: its page says which two numbers, and what it waits for.
     const merge = failure.merge ?? null;
     const held = merge ? (t.merge.held[failure.reason_code] ?? t.merge.held.parked) : null;
     // Nobody has the words any more, as far as the bridge finds: there is nothing to answer.
     const unasked = asks && (failure.asks ?? []).length === 0;
-    const title = asks ? t.allergy.title : merge && failure.reason_code !== 'parked' ? t.merge.title : failure.reason;
+    const title = asks
+        ? t.allergy.title
+        : index
+          ? t.index.title[failure.reason_code]
+          : merge && failure.reason_code !== 'parked' ? t.merge.title : failure.reason;
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -196,7 +204,7 @@ export default function FailuresShow({
                             <UserCheckIcon aria-hidden="true" />
                             {t.another.same}
                         </Button>
-                    ) : live && unreadable === null && !decided && !asks ? (
+                    ) : live && unreadable === null && !decided && !asks && !resent ? (
                         <Button onClick={() => setOpen('retry')}>
                             <RotateCcwIcon aria-hidden="true" />
                             {f.retry}
@@ -259,7 +267,9 @@ export default function FailuresShow({
                               ? failure.lane === 'inbound'
                                   ? t.another.registration
                                   : t.another.message
-                              : live && held
+                              : live && index
+                                ? index
+                                : live && held
                                 ? `${held} ${t.merge.fix}`
                                 : t.fix[failure.state]}
                 </AlertDescription>
@@ -269,6 +279,15 @@ export default function FailuresShow({
                     <CircleAlertIcon aria-hidden="true" />
                     <AlertTitle>{t.notSeen}</AlertTitle>
                     <AlertDescription>{t.notSeenLine}</AlertDescription>
+                </Alert>
+            ) : null}
+            {live && index && failure.sent_again_at ? (
+                <Alert>
+                    <CircleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{t.index.again}</AlertTitle>
+                    <AlertDescription>
+                        <time dateTime={failure.sent_again_at}>{format.moment(failure.sent_again_at)}</time>
+                    </AlertDescription>
                 </Alert>
             ) : null}
             {live && failure.behind ? (

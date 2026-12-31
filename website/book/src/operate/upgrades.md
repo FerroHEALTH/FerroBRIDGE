@@ -150,6 +150,22 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
 
+### FerroPIX decides whose a number is (0.0.51)
+
+**Upgrade FerroBRIDGE to v0.0.51 first, then FerroPIX to v0.0.79.** Stop every replica of FerroBRIDGE v0.0.50 before the first new one
+starts: it knows nothing of the question in FerroPIX, and asks its own operator.
+
+With FerroPIX v0.0.79 a data steward says there, under **Same patient?**, whether both persons under a number are one
+([what waits meanwhile](hl7v2-face.md)). With an older FerroPIX, or another patient index, an operator says so in the failures queue as
+before.
+
+- An entry `number-of-another-person` of a registration from before the FerroPIX upgrade: retry it. The bridge then sends it to
+  FerroPIX, which asks the data steward.
+- "One patient" that was said in FerroBRIDGE before does not count any more once FerroPIX decides. The bridge refuses it for a held
+  message, and you answer in FerroPIX.
+- A result that leaves out the given name or the birth date is stored for the patient who has the number, also while the question is
+  open.
+
 ### Stop every older replica (0.0.50)
 
 0.0.50 is not rolled out one replica at a time. It keeps with each letter from HL7 v2 the version of the composition it

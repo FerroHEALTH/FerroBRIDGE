@@ -385,6 +385,15 @@ pub async fn same_patient(
             .with(NOTICE, "same-patient-resend")
             .into_response());
     }
+    if outcomes
+        .iter()
+        .any(|one| one.outcome == OutcomeKind::AnsweredInTheIndex)
+    {
+        return Ok(Redirect::back()
+            .status(303)
+            .with(NOTICE, "same-patient-index")
+            .into_response());
+    }
     Ok(settled_notice(
         &settled,
         "failures-same-patient",

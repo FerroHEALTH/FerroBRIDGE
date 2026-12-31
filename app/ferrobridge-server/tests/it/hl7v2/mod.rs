@@ -840,7 +840,7 @@ mod dry_run;
 mod facility;
 mod feeder_audit;
 mod held_codes;
-mod index_decides;
+pub(crate) mod index_decides;
 mod intake;
 mod known;
 mod laboratory;

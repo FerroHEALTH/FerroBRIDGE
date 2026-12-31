@@ -830,6 +830,23 @@ faster than the bridge applies them, as when an interface engine sends what it k
   in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
   another person, changes nothing. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
   say whose number it is.
+- **FerroPIX v0.0.79 and later decides whose a number is, and one person answers there, once.** The bridge reads in the
+  `CapabilityStatement` of the patient index that it never writes one person over another, at the moment it finds another person
+  under a number. It then sends the whole registration once and asks nobody here. FerroPIX keeps it, and the entry reads
+  `waits-for-the-patient-index`, or `death-waits-for-the-patient-index` when the message says that the patient died. Answer it in
+  FerroPIX, under **Same patient?**. "One patient" is not offered for it here. The bridge sends the registration again when FerroPIX
+  announces a change of the patient (ITI-93), and by itself after 15 minutes, then ever later up to once a day, for 30 days. Its record
+  is kept as long, also past `parked_body_retention`. After that, a retry sends it.
+  - One patient: FerroPIX takes the registration, and the entry closes.
+  - Two persons: the entry becomes `needs-a-number-of-their-own`. Give the second person a number of their own at the source, have what
+    came for them sent again under it, and dismiss the entry.
+  - Until the entry is closed, a message with another given name **or** another birth date than the patient who has the number is
+    not stored. It is answered `AE` and listed as `number-decided-in-the-patient-index`. A merge and a death of that number wait.
+  - **A result that leaves out the given name or the birth date is compared with nobody.** It is stored for the patient who has the
+    number, also while the question is open.
+  - A death that FerroPIX does not keep, under a number of an `authoritative` domain, reads `death-before-its-correction`: send the
+    correction first, then the death in a new message.
+  - A merge of a patient who is another person stays a question for an operator here, since FerroPIX does not ask about it.
 - A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
 - An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".
   When you retry several entries at once, one with an HL7 v2 merge in it stays (`merge-stays`): decide about it by itself. A merge from a

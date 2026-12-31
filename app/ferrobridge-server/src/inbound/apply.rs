@@ -776,7 +776,7 @@ fn survivor_of(patient: &Value, tenant: &Tenant) -> Result<Option<SourceIdentifi
 /// Whether `patient`, a FHIR `Patient`, states that they died.
 fn says_death(patient: &Value) -> bool {
     patient.get("deceasedDateTime").is_some()
-        || patient.get("deceasedBoolean").and_then(Value::as_bool) == Some(true)
+        || matches!(patient.get("deceasedBoolean"), Some(Value::Bool(true)))
 }
 
 /// Returns how an update of `patient` fails the item when the identity source refused it with

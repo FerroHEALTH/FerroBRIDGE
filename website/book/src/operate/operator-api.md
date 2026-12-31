@@ -391,6 +391,9 @@ missing reason answers `400`
 
 ### `POST /operator/failures/same-patient`
 
+The outcome `answered-in-the-index` says that nothing was recorded: the patient index decides whose the number is, and a data steward
+answers it there.
+
 Says of each selected `number-of-another-person` failure that both are one patient, although the
 given name and the birth date differ. The body and the answer are those of a retry, and the
 history keeps who said it and why. A registration in the lane `inbound` runs again and

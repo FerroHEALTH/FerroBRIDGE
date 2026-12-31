@@ -376,3 +376,39 @@ async fn an_undone_merge_the_bridge_was_off_for_is_found_when_it_starts()
     case.entry(MISFILED).await?;
     Ok(())
 }
+
+/// An update of a patient in the index has the registration under their number, which the index
+/// keeps for a data steward, sent again at once, and no other.
+#[tokio::test]
+async fn an_update_in_the_index_wakes_the_registration_it_keeps() -> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::start().await? else {
+        return Ok(());
+    };
+    let secrets = tempfile::tempdir()?;
+    let sources = crate::inbound::store::sources(&case.store, secrets.path())?;
+    let write = crate::inbound::store::webhook("admission", &[DOMAIN], 1);
+    let source = crate::inbound::store::create(&sources, &write).await?;
+    for number in [A.0, "synthetic-other"] {
+        sqlx::query(
+            "INSERT INTO inbound_work (source_id, tenant, entity_key, generation, change, state, \
+               park_reason, index_asked_at, looks_again_at) \
+             VALUES ($1, $2, $3, 1, 'upsert', 'parked', 'waits-for-the-patient-index', \
+               now(), now() + interval '1 day')",
+        )
+        .bind(source.id)
+        .bind(DOMAIN)
+        .bind(number)
+        .execute(case.store.pool())
+        .await?;
+    }
+    let provider = provider().await?;
+    let receiver = receiver(&case, &provider).await?;
+    let bearer = token(&provider).await?;
+    taken(&receiver, &bearer, undone("message-woken")).await?;
+    let due: Vec<String> =
+        sqlx::query_scalar("SELECT entity_key FROM inbound_work WHERE looks_again_at <= now()")
+            .fetch_all(case.store.pool())
+            .await?;
+    assert_eq!(vec![String::from(A.0)], due);
+    Ok(())
+}

@@ -26,6 +26,7 @@ mod rows;
 use std::sync::Arc;
 
 use ihe_iti::pixm::identifier::SourceIdentifier;
+use secrecy::ExposeSecret as _;
 use sqlx::Row as _;
 use sqlx::postgres::PgPool;
 

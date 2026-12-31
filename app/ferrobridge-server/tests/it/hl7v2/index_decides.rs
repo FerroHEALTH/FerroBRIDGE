@@ -296,8 +296,8 @@ async fn one_difference_holds_a_result_while_the_index_is_asked() -> Result<(), 
         if states {
             mount_statement(&running.cdr).await;
         }
-        let (system, value) = super::PATIENT_NUMBER;
-        let number = SourceIdentifier::new(system, value.into())?;
+        // What the PID of the message names.
+        let number = SourceIdentifier::new("urn:oid:2.999.1", "synthetic-subject-0001".into())?;
         if let Some(asked) = asked {
             running.state.ask_whose(&number, asked)?;
         }

@@ -230,3 +230,25 @@ async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before(
     assert_eq!(1, harness.received("POST", &next).await, "{answer}");
     Ok(())
 }
+
+/// An index that states that it decides whose a number is has every write answered with the way
+/// there, and nothing is stored.
+#[tokio::test]
+async fn a_write_of_another_person_names_the_index_that_decides() -> Result<(), Box<dyn Error>> {
+    for (named, path, body) in writes() {
+        let harness = harness().await;
+        mount_ehr(&harness.cdr).await;
+        mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+        mount_holder(&harness.cdr, OTHER, 1).await;
+        crate::hl7v2::index_decides::mount_statement(&harness.cdr).await;
+        let request = Request::post(path)
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(body.to_string()))?;
+        let (status, answer) = call(harness.app(), request).await?;
+        assert_eq!(StatusCode::CONFLICT, status, "{named}: {answer}");
+        assert!(answer.to_string().contains("Same patient?"), "{answer}");
+        let contributions = format!("/ehr/{EHR_ID}/contribution");
+        assert_eq!(0, harness.received("POST", &contributions).await, "{named}");
+    }
+    Ok(())
+}

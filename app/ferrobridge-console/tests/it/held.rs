@@ -39,6 +39,7 @@ async fn one_patient_is_said_with_its_reason_and_a_message_is_asked_for_again() 
         (OutcomeKind::Done, "failures-same-patient"),
         (OutcomeKind::SenderResends, "same-patient-resend"),
         (OutcomeKind::NeedsDecision, "failures-same-patient-some"),
+        (OutcomeKind::AnsweredInTheIndex, "same-patient-index"),
     ] {
         let console = Console::start().await.expect("the console starts");
         let (session, _) = console.sign_in().await.expect("the operator signs in");

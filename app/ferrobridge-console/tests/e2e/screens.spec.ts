@@ -174,6 +174,17 @@ test('a refused registration with a merge behind it', async ({ page }) => {
     await capture(page, 'failure-merge-behind');
 });
 
+test('a registration that waits for the answer in the patient index', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3119');
+    await expect(
+        page.getByRole('heading', { level: 1, name: 'Waits for the answer in the patient index' }),
+    ).toBeVisible();
+    await expect(page.getByText('The bridge sends it again by itself')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'One patient' })).toHaveCount(0);
+    await capture(page, 'failure-waits-for-the-index');
+});
+
 test('a merge that waits for an operator', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3118');

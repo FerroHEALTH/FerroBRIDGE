@@ -14,7 +14,7 @@ use ihe_iti::pixm::source::error::SourceError as FeedError;
 use super::IdentitySource;
 
 /// The code of a death that is refused under a number of an `authoritative` domain.
-// TODO(#3847): read it as a `FeedRefusal` once the published crate names it.
+// TODO(#3855): read it as a `FeedRefusal` once the published crate names it.
 const DEATH_REFUSED: &str = "death-refused";
 
 /// What the patient index says of a registration of another person under a number.

@@ -74,6 +74,8 @@ export type Failure = FailureSummary & {
     waiting: number;
     merge?: Merge | null;
     behind?: Behind | null;
+    /** When the bridge sends it again by itself, while the patient index keeps it. */
+    sent_again_at?: string | null;
 };
 
 /** An operator a failure may be assigned to (`views::failures::Assignee`). */

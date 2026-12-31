@@ -327,6 +327,21 @@ const HOLDS_A_MERGE: Fixture = (
     None,
 );
 
+/// A registration that the patient index keeps for a data steward.
+const IN_THE_INDEX: Fixture = (
+    3119,
+    failures::Lane::Inbound,
+    "4711012",
+    None,
+    "waits-for-the-patient-index",
+    "not yet in the patient index, kept there for a data steward: this patient number is of a patient who differs from this one. Answer it in the patient index, under Same patient?, and not here",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:15:00Z",
+    2,
+    failures::State::Parked,
+    None,
+);
+
 /// A merge that waits for an operator.
 const HELD_MERGE: Fixture = (
     3118,
@@ -715,6 +730,13 @@ pub(super) async fn mount(bridge: &MockServer) {
     Mock::given(method("GET"))
         .and(path(format!("/operator/failures/{}", HOLDS_A_MERGE.0)))
         .respond_with(ResponseTemplate::new(200).set_body_json(holds))
+        .mount(bridge)
+        .await;
+    let mut kept = asked(&IN_THE_INDEX, None);
+    kept.sent_again_at = Some(String::from("2026-12-18T09:45:00Z"));
+    Mock::given(method("GET"))
+        .and(path(format!("/operator/failures/{}", IN_THE_INDEX.0)))
+        .respond_with(ResponseTemplate::new(200).set_body_json(kept))
         .mount(bridge)
         .await;
     let mut held = asked(&HELD_MERGE, None);

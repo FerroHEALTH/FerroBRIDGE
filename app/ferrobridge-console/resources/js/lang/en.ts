@@ -74,6 +74,7 @@ export const en = {
         'test-nowhere': 'No destination is saved yet, so no test message went out.',
         'test-failed': 'A destination did not take the test message. The audit trail records the test.',
         'same-patient-resend': 'Recorded as one patient. Now have the message sent again.',
+        'same-patient-index': 'Nothing is recorded here. Answer it in the patient index, under Same patient?.',
     } as Record<string, string>,
     countedNotices: {
         'failures-retried': (count: number) => ({
@@ -481,6 +482,28 @@ export const en = {
                 'Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index. One patient: correct the patient index first, and only when that is not possible now, say so here. Then have the message sent again.',
             registration:
                 'Look whose number it is. One patient: say so here, and the bridge registers this name and birth date. Two persons: give the second one a number of their own at the source, and dismiss this. Never write them over the first one in the patient index.',
+        },
+        index: {
+            again: 'The bridge sends it again by itself',
+            title: {
+                'waits-for-the-patient-index': 'Waits for the answer in the patient index',
+                'death-waits-for-the-patient-index': 'The patient died. This waits for the answer in the patient index',
+                'needs-a-number-of-their-own': 'This person needs a number of their own',
+                'death-before-its-correction': 'The patient died, and the patient index did not take it',
+                'number-decided-in-the-patient-index': 'Held until the patient index says whose number it is',
+            } as Record<string, string>,
+            fix: {
+                'waits-for-the-patient-index':
+                    'Answer it in FerroPIX, under Same patient?, not here. One patient: it is stored then. Two persons: give the second one a number of their own at the source, and dismiss this.',
+                'death-waits-for-the-patient-index':
+                    'The death is in no record yet. Answer it in FerroPIX, under Same patient?, not here. When it cannot wait: send the correction first, then the death in a new message. Two persons: give the second one a number of their own at the source, and dismiss this.',
+                'needs-a-number-of-their-own':
+                    'A data steward said in FerroPIX that this is another patient than the one who has the number. Give this person a number at the source, have what came for them sent again under it, their held results too, and dismiss this.',
+                'death-before-its-correction':
+                    'The death is in no record. The living patient who has this number differs. One patient: send the correction first, then the death in a new message. Two persons: give the second one a number of their own. Then dismiss this.',
+                'number-decided-in-the-patient-index':
+                    'Nothing of this message is stored. Answer it in FerroPIX, under Same patient?, not here. One patient: have it sent again once the patient index shows this name and birth date. Two persons: have it sent again under a number of their own.',
+            } as Record<string, string>,
         },
         tries: (count: number) => (count === 1 ? '1 try' : `${count} tries`),
         assignedTo: (name: string) => `Assigned to ${name}`,
