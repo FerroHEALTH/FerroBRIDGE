@@ -394,6 +394,7 @@ impl Ingest<'_> {
         }
         self.unseen(provenance, &partition.mapped, &known, &committed)
             .await?;
+        self.is_where_it_was(subject).await?;
         let standing = self.changed_in(subject, &partition.mapped).await?;
         let ehr_id = if let Some(standing) = standing {
             standing

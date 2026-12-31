@@ -53,7 +53,7 @@ fn unread(error: &StoreError) -> Settled {
 
 impl Face {
     /// Has `known` pass over all but the allergies that are missing, for the message that is
-    /// `ready` where a part of it was stored before.
+    /// `ready` where a part of it was stored before, and store them where that part is.
     ///
     /// # Errors
     ///
@@ -73,7 +73,19 @@ impl Face {
         // What was committed and is not bound yet is finished first, as one message.
         if delivered.is_bound && !delivered.is_unfinished {
             let entries = ready.bundle.get("entry").and_then(Value::as_array);
-            known.pass_all_but_allergies(entries.map_or(0, <[Value]>::len));
+            let count = entries.map_or(0, <[Value]>::len);
+            let mut ehrs = Vec::new();
+            for position in 0..count {
+                let consumed = self.facade.store().consumed(&key.entry(position)).await;
+                let Some(consumed) = consumed.map_err(|error| unread(&error))? else {
+                    continue;
+                };
+                let ehr = consumed.ehr().map_err(|error| unread(&error))?;
+                if !ehrs.contains(&ehr) {
+                    ehrs.push(ehr);
+                }
+            }
+            known.pass_all_but_allergies(count, ehrs);
         }
         Ok(())
     }

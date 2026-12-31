@@ -194,6 +194,8 @@ pub enum Cause {
     MergedWithoutRecord,
     /// The number names another person at the identity source than the message does.
     AnotherPerson,
+    /// The number names another record than the one an earlier delivery was stored in.
+    AnotherRecord,
     /// The Bundle changes something in each of the two records a merged patient
     /// has.
     TwoRecords,
@@ -670,6 +672,8 @@ pub struct Ingest<'a> {
     withdrawn_for: Option<&'static str>,
     /// The EHR the withdrawn compositions are in.
     withdrawn_from: Option<EhrId>,
+    /// The EHRs an earlier delivery of a part of it was stored in, none for a first one.
+    stored_in: Vec<EhrId>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -722,6 +726,7 @@ impl<'a> Ingest<'a> {
             withdrawn_at: Vec::new(),
             withdrawn_for: None,
             withdrawn_from: None,
+            stored_in: Vec::new(),
         }
     }
 

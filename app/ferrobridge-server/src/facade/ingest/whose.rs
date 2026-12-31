@@ -192,7 +192,42 @@ pub(crate) fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec
         .collect()
 }
 
+/// Returns the refusal of the rest of a message whose number names another record than the one
+/// an earlier delivery was stored in.
+fn another_record() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(
+            "a part of this was stored in another record than the one the patient number names now, so the rest is not stored",
+        ),
+    )
+    .with_cause(Cause::AnotherRecord)
+}
+
 impl Ingest<'_> {
+    /// Returns this ingest storing only what is missing of a message of which a part is stored
+    /// in each of `ehrs`.
+    #[must_use]
+    pub(crate) fn beside_what_is_in(mut self, ehrs: Vec<EhrId>) -> Self {
+        self.stored_in = ehrs;
+        self
+    }
+
+    /// Refuses to store what is missing of a message when `person` has not each EHR a part of
+    /// it is stored in. The EHRs of who was merged into `person` are theirs.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` with [`Cause::AnotherRecord`], and the refusals of `Ingest::ehrs_of`.
+    pub(super) async fn is_where_it_was(&self, person: &Person) -> Result<(), Refused> {
+        if self.stored_in.is_empty() {
+            return Ok(());
+        }
+        let own = self.ehrs_of(person).await?;
+        let is_theirs = self.stored_in.iter().all(|ehr| own.contains(ehr));
+        is_theirs.then_some(()).ok_or_else(another_record)
+    }
+
     /// Returns the person `subject` is, its pseudonym asked of the identity
     /// source, with the number it was asked with.
     pub(super) async fn person_of(&self, subject: Subject) -> Result<Named, Refused> {

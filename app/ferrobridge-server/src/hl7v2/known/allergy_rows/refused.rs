@@ -14,6 +14,7 @@ use http::StatusCode;
 
 use super::Rows;
 use super::step::Step;
+use crate::cdr::ids::EhrId;
 use crate::facade::ingest::{Cause, Provenance, Refused, Update};
 use crate::facade::status::is_no_answer;
 use crate::hl7v2::known::Settling;
@@ -30,8 +31,8 @@ pub(super) struct Refusals {
     count: usize,
     /// The entry of the allergy the message is tried without, where the CDR names none.
     tried: Option<usize>,
-    /// Whether the rest of the message was stored by an earlier delivery.
-    is_rest: bool,
+    /// The EHRs earlier deliveries stored the rest of the message in, none for a first one.
+    pub(super) rest_in: Vec<EhrId>,
 }
 
 impl Rows {
@@ -109,13 +110,13 @@ impl Settling<'_> {
     }
 
     /// Passes over each of the `entries` of the message but the allergies that are to be
-    /// stored, since an earlier delivery stored the rest.
-    pub(in crate::hl7v2) fn pass_all_but_allergies(&mut self, entries: usize) {
+    /// stored, since earlier deliveries stored the rest in `ehrs`.
+    pub(in crate::hl7v2) fn pass_all_but_allergies(&mut self, entries: usize, ehrs: Vec<EhrId>) {
         let pending = self.allergies.pending.iter().map(|step| step.position);
         let pending: BTreeSet<usize> = pending.collect();
         let others = (0..entries).filter(|position| !pending.contains(position));
         self.passed.extend(others);
-        self.allergies.refusals.is_rest = true;
+        self.allergies.refusals.rest_in = ehrs;
     }
 
     /// Returns `whole`, the origin the compositions of the message name, as the one of what
@@ -124,7 +125,10 @@ impl Settling<'_> {
         let tried = self.allergies.refusals.tried;
         let left = self.allergies.pending.iter().map(|step| step.position);
         let first = left.filter(|position| Some(*position) != tried).min();
-        match (whole, first.filter(|_| self.allergies.refusals.is_rest)) {
+        match (
+            whole,
+            first.filter(|_| !self.allergies.refusals.rest_in.is_empty()),
+        ) {
             (Provenance::Message { item, key }, Some(first)) => Provenance::Message {
                 item: item.clone(),
                 key: key.of_the_rest(first),

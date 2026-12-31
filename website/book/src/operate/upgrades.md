@@ -84,7 +84,9 @@ Look through the open `allergy-refused` and `allergy-without-template` entries o
 after the upgrade: these allergies are in no record, or stand there out of date, and their senders were
 told `AA`. The same message sent again now stores them too. So ask the sender first whether each still
 holds, since an old message can bring back an allergy that was withdrawn since, and send all the
-refused messages about it, the oldest first.
+refused messages about it, the oldest first. Where the patient number names another record now
+than it did then, nothing more is stored: the answer is `AE`, and the queue lists the message as
+`number-names-another-record`.
 
 0.0.45 was tagged and never published. What these notes say of it comes to you with 0.0.46.
 

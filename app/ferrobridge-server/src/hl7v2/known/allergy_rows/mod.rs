@@ -118,8 +118,10 @@ pub(super) struct Rows {
 }
 
 impl Rows {
-    /// Returns `ingest` deleting what the message deletes.
+    /// Returns `ingest` deleting what the message deletes, beside what earlier deliveries of it
+    /// stored.
     pub(super) fn apply_to<'i>(&self, ingest: Ingest<'i>) -> Ingest<'i> {
+        let ingest = ingest.beside_what_is_in(self.refusals.rest_in.clone());
         self.removals.iter().fold(ingest, |ingest, (_, one)| {
             ingest
                 .with_withdrawals(one.ehr_id.clone(), vec![one.container.clone()])

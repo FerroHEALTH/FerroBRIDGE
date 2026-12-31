@@ -400,6 +400,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
             Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
         }
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
+        Cause::AnotherRecord => Some(super::known::allergy_words::ANOTHER_RECORD),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
         Cause::OrganismUnclear => Some(("organism-unclear", correction::answer::ORGANISM_UNCLEAR)),
         Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
@@ -634,6 +635,7 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         Some(Cause::PatientUnknown) => Some(UNKNOWN),
         Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
         Some(Cause::AnotherPerson) => Some(ANOTHER_PERSON),
+        Some(Cause::AnotherRecord) => Some(super::known::allergy_words::ANOTHER_RECORD.1),
         _ => None,
     };
     if let Some(text) = unknown {

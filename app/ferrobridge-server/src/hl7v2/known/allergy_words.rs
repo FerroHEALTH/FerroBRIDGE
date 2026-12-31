@@ -30,6 +30,13 @@ const ALLERGY_LEFT_OUT: (&str, &str) = (
     "this allergy is not stored, and the rest of the message is: the first delivery was stored without it and was not acknowledged. Send the same message again: it stores what is missing, and nothing twice",
 );
 
+/// What the queue lists a message under, and what is told of it, that comes again for a missing
+/// allergy after its patient number went to another record.
+pub(in crate::hl7v2) const ANOTHER_RECORD: (&str, &str) = (
+    "number-names-another-record",
+    "a part of this message is stored, and its patient number names another record now, so what is missing is not stored. Look in the patient index whose number it is. When the index is wrong, correct it and send the same message again. When it is right, do not send it again: take it off the error list of the sender, enter what is missing by hand in the record that holds the first part, and close the entry",
+);
+
 /// What a person or a sender is told of an allergy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Word {
@@ -226,7 +233,7 @@ impl Word {
             Self::LeftOutBefore => ALLERGY_LEFT_OUT,
             Self::NotChanged => (
                 "allergy-not-changed",
-                "this changes or deletes an allergy that stands, and the change was refused, since somebody else wrote it meanwhile or a message cannot replace what it holds: that allergy is unchanged and may be out of date, and the rest of the message is stored. Send the same message again, and when this comes back, look which of the two holds and correct the record by hand",
+                "this changes or deletes an allergy that stands, and the change was refused, since somebody else wrote it meanwhile or a message cannot replace what it holds: that allergy is unchanged and may be out of date, and the rest of the message is stored. Send the same message again, and when this comes back, look which of the two holds and correct the record by hand. Once it is corrected by hand, do not send it again: take it off the error list of the sender, and close the entry",
             ),
         }
     }

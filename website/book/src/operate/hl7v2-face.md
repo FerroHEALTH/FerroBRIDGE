@@ -1243,7 +1243,7 @@ time, and `IAM` a change of one (§2.10.4, §3.4.7):
 | One that stands in a composition a person still has to decide about after an [undone merge](undone-merge.md) | Nothing is stored, changed or deleted, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-awaits-decision` |
 | A new one whose allergen, or number, an earlier message without an answer brought too, and nobody knows whether that message is stored | It is stored. The sender is told, and the failures queue lists it as `may-stand-twice` for a person to compare |
 | The same, and the CDR holds that earlier message | It is not stored, since the record may hold it already, and the rest is stored. The message is answered `AE`, and the failures queue lists it as `allergy-awaits-earlier-message` until the record says what this message says: have that message sent again first, then this one |
-| A change or an IAM-6 `D` that is refused, for example since somebody else wrote the allergy meanwhile | That allergy stays as it is and may be out of date, and the rest is stored. The message is answered `AE`, and the failures queue lists it as `allergy-not-changed` |
+| A change or an IAM-6 `D` that is refused, for example since somebody else wrote the allergy meanwhile | That allergy stays as it is and may be out of date, and the rest is stored. The message is answered `AE`, and the failures queue lists it as `allergy-not-changed`. When it comes back after the same message was sent again, correct the record by hand. After that, do not send the message again: take it off the error list of the sender, and close the entry |
 
 These are not stored, and the sender is told which segment and why:
 
@@ -1785,6 +1785,7 @@ ERR-8.
 | A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
 | An allergy the CDR refuses for its content (`400`, `422`) or has no template for, or one that is not changed or waits for an earlier message ([what to do](#an-allergy-the-cdr-does-not-take)) | `AE` | `207` at that AL1-3 or IAM-3, first of all. **The rest of the message is stored** |
 | The same message again, with an allergy that was not stored the first time and is now | `AA` | none, and nothing else is stored again |
+| The same message again, with an allergy that is missing, after its patient number went to another record | `AE` | `204` at PID-3, and nothing is committed. The queue lists the message as `number-names-another-record` |
 | The same message again, of which another part was not stored the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
@@ -2840,6 +2841,7 @@ record, so act on each of these:
 | `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand |
 | `correction-ambiguous` | The order number names several results of this test. When two devices (OBX-18) measured it, let the laboratory send the message with the device it is about. Otherwise correct the record by hand |
 | `correction-other-patient` | The result is in the record of another patient than the message names, and the patient index does not say that the two are one person. Ask the laboratory whose it is. Nothing is changed in either record |
+| `number-names-another-record` | The message came again for an allergy that was missing. Its first part is in the record the patient number named then, and the number names another one now. Look in the patient index whose number it is. When the index is wrong, correct it and send the same message again. When it is right, take the message off the error list of the sender, enter the allergy by hand in the record that holds the first part, and close the entry. A record the first one was merged into is no other one |
 | `patient-with-two-records` | The patient was merged and the message changes something in both records. Ask the laboratory to send each order in a message of its own |
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
 | `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
