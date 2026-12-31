@@ -683,10 +683,11 @@ async fn a_change_the_cdr_refuses_leaves_the_rest_stored() -> Result<(), Box<dyn
         .await;
     let hives = PENICILLIN.replace("Rash", "Hives");
     let (code, errors) = send(&running, &admission("M-2", &[&hives, PEANUT])).await?;
-    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!("AE", code, "{errors:?}");
     assert!(
-        (errors.iter())
-            .any(|one| one.contains("AL1^1^3") && one.contains("the change was refused")),
+        (errors.iter()).any(|one| one.contains("AL1^1^3")
+            && one.contains("the change was refused")
+            && one.contains("may be out of date")),
         "{errors:?}"
     );
     let stored = last(&running).await?.to_string();

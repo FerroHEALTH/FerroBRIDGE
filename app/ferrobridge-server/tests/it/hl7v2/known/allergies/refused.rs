@@ -25,13 +25,13 @@ use crate::facade::EHR_ID;
 const COMMITS: usize = 10;
 
 /// Returns the allergy `set_id` to the allergen `code`, with a reaction.
-fn allergy(set_id: usize, code: &str) -> String {
+pub(super) fn allergy(set_id: usize, code: &str) -> String {
     format!("AL1|{set_id}|DA|{code}^Substance {code}^RXNORM|SV|Rash")
 }
 
 /// Has the CDR of `running` refuse each contribution with one of `codes`, and name the
 /// first version that holds one where it `is_naming`.
-async fn refuse_each(running: &Running, codes: &[&str], is_naming: bool) {
+pub(super) async fn refuse_each(running: &Running, codes: &[&str], is_naming: bool) {
     let codes: Vec<String> = codes.iter().map(|code| format!("\"{code}\"")).collect();
     let version_of = move |request: &Request| {
         let sent: Value = serde_json::from_slice(&request.body).ok()?;
@@ -56,7 +56,7 @@ async fn refuse_each(running: &Running, codes: &[&str], is_naming: bool) {
 }
 
 /// Returns the errors of `told` that say of an allergy that it is not stored.
-fn missing(told: &[String]) -> Vec<&String> {
+pub(super) fn missing(told: &[String]) -> Vec<&String> {
     let mut missing = told.iter().collect::<Vec<_>>();
     missing.retain(|one| one.contains("^3|") && one.contains("this allergy is not stored"));
     missing
@@ -148,7 +148,7 @@ async fn a_refused_visit_refuses_the_message_at_once() -> Result<(), Box<dyn Err
 /// returned is dropped.
 // NOTE: wiremock 0.6.5, `MountedMockSet`: the guard of a scoped mock keeps its index, which
 // sorting by priority moves, so it would end another mock.
-async fn refused_for_now(running: &Running, code: &str) -> Arc<()> {
+pub(super) async fn refused_for_now(running: &Running, code: &str) -> Arc<()> {
     let refusing = Arc::new(());
     let refuses = Arc::downgrade(&refusing);
     let code = format!("\"{code}\"");
