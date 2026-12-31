@@ -22,7 +22,9 @@
 //!
 //! An entry also notes that the identity source confirmed who has the number
 //! (`super::holder`), as a digest of what was stated of them. It is part of the
-//! entry, so whatever drops the pseudonym drops it too.
+//! entry, so whatever drops the pseudonym drops it too. Beside it stands whom the identity
+//! source named as the holder, so a pseudonym of the one who had the number before is told
+//! from one of whoever has it now, also when no announcement came.
 
 use core::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -45,6 +47,9 @@ const SOURCE: &str = "pseudonym.source";
 
 /// The digest purpose of what is stated of a patient.
 const STATED: &str = "holder.stated";
+
+/// The digest purpose of whom the identity source names for a number.
+const HOLDER: &str = "holder.named";
 
 /// The payload prefix that forgets one source identifier.
 const FORGET: &str = "forget:";
@@ -78,21 +83,38 @@ pub struct Bounds {
 struct Kept {
     /// When it was put.
     put: Instant,
+    /// When the identity source was asked for it.
+    asked: Instant,
     /// The person it names.
     person: Person,
     /// The digest of what was stated of the patient whom the identity source confirmed as the
     /// one who has the number, the last one alone.
     confirmed: Option<Vec<u8>>,
+    /// The digest of whom the identity source named as the holder of the number when it was asked
+    /// no later than for the person, `None` while it was not.
+    holder: Option<Vec<u8>>,
 }
 
-impl From<Person> for Kept {
-    fn from(person: Person) -> Self {
+impl Kept {
+    /// Returns `person`, for whom the identity source was asked at `asked`.
+    fn new(person: Person, asked: Instant) -> Self {
         Self {
             put: Instant::now(),
+            asked,
             person,
             confirmed: None,
+            holder: None,
         }
     }
+}
+
+/// Where the cache stood when the identity source was asked something.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Since {
+    /// The changes counted until then.
+    pub(super) changes: u64,
+    /// When that was.
+    at: Instant,
 }
 
 /// The entries and the subscription's gate, which the `LISTEN` session's
@@ -329,25 +351,32 @@ impl PseudonymCache {
         None
     }
 
-    /// Returns the change count to hand [`Self::put`] once the identity
-    /// source has answered, read before it is asked.
+    /// Returns what to hand [`Self::put`], [`Self::confirm`] and [`Self::is_of`] once the
+    /// identity source has answered, read before it is asked.
+    pub(super) fn since(&self) -> Since {
+        Since {
+            changes: self.changes(),
+            at: Instant::now(),
+        }
+    }
+
+    /// Returns how many times something kept was forgotten.
     #[must_use]
     pub fn changes(&self) -> u64 {
         self.shared.changes.load(Ordering::Acquire)
     }
 
-    /// Caches `person` as the one `source` names, while the cache serves
-    /// and nothing changed since `changes` was read.
-    pub fn put(&self, changes: u64, source: &SourceIdentifier, person: &Person) {
+    /// Caches `person` as the one `source` names, asked for at `since`, while the cache
+    /// serves and nothing changed after that.
+    pub(super) fn put(&self, since: Since, source: &SourceIdentifier, person: &Person) {
         if self.serving() {
             let entries = if person.merged().is_empty() {
                 &self.shared.entries
             } else {
                 &self.shared.merged
             };
-            entries.put_if(self.key(source), Kept::from(person.clone()), || {
-                self.changes() == changes
-            });
+            let kept = Kept::new(person.clone(), since.at);
+            entries.put_if(self.key(source), kept, || self.changes() == since.changes);
         }
     }
 
@@ -359,23 +388,70 @@ impl PseudonymCache {
     }
 
     /// Notes that the patient of whom `stated` is said has the number `source`, when its
-    /// pseudonym is kept and nothing changed since `changes` was read. Of a person into whom
+    /// pseudonym is kept and nothing changed after `since`. Of a person into whom
     /// another was merged nothing is noted.
-    pub(super) fn confirm(&self, changes: u64, source: &SourceIdentifier, stated: &str) {
+    pub(super) fn confirm(&self, since: Since, source: &SourceIdentifier, stated: &str) {
         if !self.serving() {
             return;
         }
         let confirmed = self.digest_of(stated);
         self.shared.entries.amend(&self.key(source), |kept| {
-            if self.changes() == changes {
+            if self.changes() == since.changes {
                 kept.confirmed = confirmed;
             }
         });
     }
 
+    /// Whether the pseudonym kept of the number `source`, if one is, belongs to `holder`, whom the
+    /// identity source named for it when it was asked at `since`.
+    ///
+    /// It does when the same holder is noted beside it. When none is, it does if it was asked for
+    /// no earlier than the holder, who is noted then. An older one can be of the person before, and
+    /// this replica drops it.
+    pub(super) fn is_of(&self, since: Since, source: &SourceIdentifier, holder: &str) -> bool {
+        let Some(kept) = self.kept(source) else {
+            return true;
+        };
+        let named = self.digest_as(HOLDER, holder);
+        if kept.holder.is_some() {
+            return kept.holder == named;
+        }
+        if kept.asked < since.at {
+            self.drop_unnamed(source);
+            return true;
+        }
+        let key = self.key(source);
+        for entries in [&self.shared.entries, &self.shared.merged] {
+            entries.amend(&key, |kept| {
+                if kept.holder.is_none() && kept.asked >= since.at {
+                    kept.holder.clone_from(&named);
+                }
+            });
+        }
+        true
+    }
+
+    /// Drops the pseudonym of the number `source` on this replica when nobody is noted as its
+    /// holder, so that it is asked for again beside the question who has the number.
+    ///
+    /// It is no change of the number, so no answer that is under way is lost by it.
+    pub(super) fn drop_unnamed(&self, source: &SourceIdentifier) {
+        let key = self.key(source);
+        for entries in [&self.shared.entries, &self.shared.merged] {
+            if entries.get(&key).is_some_and(|kept| kept.holder.is_none()) {
+                entries.remove(&key);
+            }
+        }
+    }
+
     /// Returns the digest of what is `stated` of a patient.
     fn digest_of(&self, stated: &str) -> Option<Vec<u8>> {
-        Some(self.stated.as_ref()?.digest(STATED, stated))
+        self.digest_as(STATED, stated)
+    }
+
+    /// Returns the digest of `text` for `purpose`, under the key drawn at the start.
+    fn digest_as(&self, purpose: &str, text: &str) -> Option<Vec<u8>> {
+        Some(self.stated.as_ref()?.digest(purpose, text))
     }
 
     /// Forgets the identifiers each `(system, value)` names, and every person
@@ -483,8 +559,10 @@ mod tests {
         let two = cache.digest("urn:oid:2.999.1", "b");
         shared(&cache)
             .entries
-            .put(one.clone(), Kept::from(person.clone()));
-        shared(&cache).entries.put(two.clone(), Kept::from(person));
+            .put(one.clone(), Kept::new(person.clone(), Instant::now()));
+        shared(&cache)
+            .entries
+            .put(two.clone(), Kept::new(person, Instant::now()));
         let payload = format!(
             "forget:{}",
             base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, &one)
@@ -502,9 +580,10 @@ mod tests {
         let pseudonym =
             |id: &str| crate::identity::PersonId::new("urn:oid:2.999.9", id).expect("a pseudonym");
         let (alone, survivor) = (vec![1], vec![2]);
-        shared(&cache)
-            .entries
-            .put(alone.clone(), Kept::from(Person::from(pseudonym("p-1"))));
+        shared(&cache).entries.put(
+            alone.clone(),
+            Kept::new(Person::from(pseudonym("p-1")), Instant::now()),
+        );
         shared(&cache).merged.put(
             survivor.clone(),
             Kept::from(Person::new(pseudonym("p-2"), [pseudonym("p-3")])),
@@ -524,7 +603,7 @@ mod tests {
         let put = || {
             shared(&cache)
                 .entries
-                .put(one.clone(), Kept::from(person.clone()));
+                .put(one.clone(), Kept::new(person.clone(), Instant::now()));
         };
         shared(&cache).announced(ACTIVE);
         put();

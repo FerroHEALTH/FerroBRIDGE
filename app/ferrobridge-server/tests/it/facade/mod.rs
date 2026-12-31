@@ -316,6 +316,23 @@ async fn harness_over(fixtures: &str, facade_settings: Settings) -> Harness {
     harness_built(fixtures, facade_settings, None).await
 }
 
+/// Returns a harness whose facade keeps what the identity source says in `cache`.
+async fn harness_remembering(
+    cache: ferrobridge_server::identity_source::cache::PseudonymCache,
+) -> Harness {
+    let store = Arc::new(MemoryStore::default());
+    let translator = Translator::default();
+    let built = facade_over(
+        FIXTURES,
+        (settings(), Some(cache)),
+        None,
+        handle(&store),
+        translator,
+    );
+    let (cdr, facade) = built.await;
+    Harness { cdr, store, facade }
+}
+
 /// Returns a harness whose facade runs the mapping set under `fixtures` with
 /// `facade_settings`, answering search as the declarations under `fixtures`
 /// state when `search` carries its page sizes.
@@ -327,7 +344,7 @@ async fn harness_built(
     let store = Arc::new(MemoryStore::default());
     let (cdr, facade) = facade_over(
         fixtures,
-        facade_settings,
+        (facade_settings, None),
         search,
         handle(&store),
         Translator::default(),
@@ -347,7 +364,7 @@ async fn harness_translating(
     let store = Arc::new(MemoryStore::default());
     let (cdr, facade) = facade_over(
         fixtures,
-        settings(),
+        (settings(), None),
         Some(limits),
         handle(&store),
         translator,
@@ -357,16 +374,25 @@ async fn harness_translating(
 }
 
 /// Returns the stub CDR and a facade over it whose identity map is `store`,
-/// running the mapping set under `fixtures` as [`harness_built`] does.
+/// running the mapping set under `fixtures` as [`harness_built`] does, with the cache of its
+/// identity source when there is one.
 async fn facade_over(
     fixtures: &str,
-    facade_settings: Settings,
+    (facade_settings, cache): (
+        Settings,
+        Option<ferrobridge_server::identity_source::cache::PseudonymCache>,
+    ),
     search: Option<ferrobridge_server::facade::search::Limits>,
     store: Arc<dyn Store>,
     translator: Translator,
 ) -> (MockServer, Arc<Facade>) {
     let cdr = MockServer::start().await;
-    let facade_settings = support::served_identity(&cdr, facade_settings).await;
+    let mut facade_settings = support::served_identity(&cdr, facade_settings).await;
+    if let Some(cache) = cache {
+        let identity = facade_settings.subject.identity().clone().with_cache(cache);
+        facade_settings.subject =
+            ferrobridge_server::identity::subject::SubjectLink::new(Arc::new(identity));
+    }
     // No case holds a draft unless it says so, at a higher priority.
     stub::mount_drafts(&cdr, &[], 2).await;
     Mock::given(matchers::method("GET"))

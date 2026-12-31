@@ -595,7 +595,7 @@ impl IdentitySource {
         on_behalf: &OnBehalfOf,
     ) -> Result<Person, PseudonymError> {
         let domain = self.pseudonym_domain.as_str();
-        let changes = self.cache.as_ref().map(PseudonymCache::changes);
+        let since = self.cache.as_ref().map(PseudonymCache::since);
         let targets = std::slice::from_ref(&self.pseudonym_domain);
         let answer = self
             .pixm
@@ -616,8 +616,8 @@ impl IdentitySource {
             .chain(std::iter::once(Ok(pseudonym.clone())))
             .collect::<Result<Vec<PersonId>, PseudonymError>>()?;
         let person = Person::new(current, others);
-        if let (Some(cache), Some(changes)) = (&self.cache, changes) {
-            cache.put(changes, source, &person);
+        if let (Some(cache), Some(since)) = (&self.cache, since) {
+            cache.put(since, source, &person);
         }
         Ok(person)
     }
@@ -707,7 +707,7 @@ impl IdentitySource {
         targets: &[TargetSystem],
         on_behalf: &OnBehalfOf,
     ) -> Result<Option<Person>, PseudonymError> {
-        let changes = self.cache.as_ref().map(PseudonymCache::changes);
+        let since = self.cache.as_ref().map(PseudonymCache::since);
         let answer = self
             .pixm
             .cross_reference(source, targets, on_behalf, self.timeout)
@@ -742,8 +742,8 @@ impl IdentitySource {
             }
         };
         let person = Person::new(named(domain, pseudonym)?, held(&found, domain)?);
-        if let (Some(cache), Some(changes)) = (&self.cache, changes) {
-            cache.put(changes, source, &person);
+        if let (Some(cache), Some(since)) = (&self.cache, since) {
+            cache.put(since, source, &person);
         }
         Ok(Some(person))
     }

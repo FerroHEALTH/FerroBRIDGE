@@ -21,7 +21,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Meter};
 use secrecy::{ExposeSecret as _, SecretString};
 
-use super::cache::PseudonymCache;
+use super::cache::{PseudonymCache, Since};
 use super::demographics::DemographicsError;
 use super::{IdentitySource, PseudonymError};
 
@@ -274,10 +274,20 @@ fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
     stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
 }
 
+/// Returns everybody `held` names as one text, the same one whatever their order.
+fn everybody(held: &[Named]) -> String {
+    let mut all: Vec<String> = held
+        .iter()
+        .map(|one| format!("{}\u{1f}{}", one.is_active, one.stated.written()))
+        .collect();
+    all.sort_unstable();
+    all.join("\u{1e}")
+}
+
 /// Whom the identity source names for a number.
 pub struct Held {
-    /// The changes of the cache counted before it was asked.
-    changes: Option<u64>,
+    /// Where the cache stood before it was asked.
+    since: Option<Since>,
     /// Everybody it names, `None` when it does not offer the question.
     named: Option<Vec<Named>>,
 }
@@ -313,6 +323,9 @@ impl IdentitySource {
 
     /// Asks who has the `number`, on behalf of `on_behalf`, for [`IdentitySource::judged`].
     ///
+    /// A pseudonym that is kept without its holder is dropped first, so whoever needs it asks for
+    /// it beside this question.
+    ///
     /// # Errors
     /// Returns the errors of [`IdentitySource::holder_compared`].
     pub async fn held(
@@ -320,12 +333,15 @@ impl IdentitySource {
         number: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
     ) -> Result<Held, DemographicsError> {
-        let changes = self.cache.as_ref().map(PseudonymCache::changes);
+        if let Some(cache) = self.cache.as_ref().filter(|_| self.offers_patient_search) {
+            cache.drop_unnamed(number);
+        }
+        let since = self.cache.as_ref().map(PseudonymCache::since);
         let named = match self.having(number, on_behalf).await {
             Err(error) if !self.offers_patient_search && error.is_not_offered() => None,
             held => Some(held?.iter().map(|one| Named::of(one.patient())).collect()),
         };
-        Ok(Held { changes, named })
+        Ok(Held { since, named })
     }
 
     /// Whether what the identity source said when it was asked ahead can still be used: it names
@@ -335,7 +351,8 @@ impl IdentitySource {
     #[must_use]
     pub fn stands(&self, held: &Held) -> bool {
         let is_nobodys = held.named.as_ref().is_some_and(Vec::is_empty);
-        !is_nobodys && held.changes == self.cache.as_ref().map(PseudonymCache::changes)
+        let changes = held.since.map(|since| since.changes);
+        !is_nobodys && changes == self.cache.as_ref().map(PseudonymCache::changes)
     }
 
     /// Compares what is `stated` of the patient of the `number` with whom the identity source
@@ -348,17 +365,17 @@ impl IdentitySource {
         if !stated.tells() {
             return Compared::Same.into();
         }
-        let changes = held.changes;
+        let since = held.since;
         let Some(held) = held.named else {
             uncompared();
             return Compared::Same.into();
         };
-        let compared = self.nearest_holder(number, stated, &held).await;
-        if let (Some(cache), Some(changes)) = (&self.cache, changes)
+        let compared = self.nearest_holder((number, stated), &held, since).await;
+        if let (Some(cache), Some(since)) = (&self.cache, since)
             && compared == Compared::Same
             && matches!(held.as_slice(), [one] if one.stated.tells())
         {
-            cache.confirm(changes, number, &stated.written());
+            cache.confirm(since, number, &stated.written());
         }
         let people = (compared == Compared::Another).then(|| {
             let mut held: Vec<String> = held.iter().map(|one| one.stated.written()).collect();
@@ -385,24 +402,30 @@ impl IdentitySource {
         if named.given.is_empty() && named.birth.is_none() {
             return Ok(true);
         }
-        let Some(held) = self.held(number, on_behalf).await?.named else {
+        let Held { since, named: held } = self.held(number, on_behalf).await?;
+        let Some(held) = held else {
             uncompared();
             return Ok(true);
         };
-        let compared = self.nearest_holder(number, named, &held).await;
+        let compared = self.nearest_holder((number, named), &held, since).await;
         Ok(compared == Compared::Same || named.tells() && compared != Compared::Another)
     }
 
-    /// Compares `stated` with everybody `held` names for the `number`, counts a difference and
-    /// forgets a number that is of another person.
+    /// Compares `stated` with everybody `held` names for the `number`, asked at `since`, counts a
+    /// difference and forgets a number that is of another person, or whose pseudonym is kept of
+    /// another one than it names now.
     async fn nearest_holder(
         &self,
-        number: &SourceIdentifier,
-        stated: &Stated,
+        (number, stated): (&SourceIdentifier, &Stated),
         held: &[Named],
+        since: Option<Since>,
     ) -> Compared {
         let compared = compared_with(stated, held);
-        if compared == Compared::Another {
+        let is_kept_of_them = match (&self.cache, since) {
+            (Some(cache), Some(since)) => cache.is_of(since, number, &everybody(held)),
+            _ => true,
+        };
+        if compared == Compared::Another || !is_kept_of_them {
             self.forget_number(number).await;
         }
         if compared != Compared::Same {
