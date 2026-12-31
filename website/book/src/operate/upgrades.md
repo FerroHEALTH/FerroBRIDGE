@@ -212,6 +212,32 @@ number now ([a number of another person](hl7v2-face.md#a-number-of-another-perso
 failures queue for `number-of-another-person` on the first day.
 The same holds for a FHIR write that carries its `Patient` (`409`), and not for one that names its patient by a number alone. With an index without ITI-78 the rule does nothing.
 
+### Patients who are two persons in the CDR (0.0.52)
+
+This concerns you when you set `[cdr] demographic = true` and another system stores patients in the
+same CDR, as FerroEHR does with `[pix]` when the patient index announces somebody. Up to 0.0.51 a
+`POST Patient` of such a patient stored a second `PERSON` and did not say so.
+
+1. Set a [`system_query`](configuration.md#facadeparty_search) for `Patient`. Without one the bridge
+   cannot ask the CDR for the number, warns of that at its start and stores as before. Try it on a
+   patient you know, since a query the CDR refuses now stops the create of each new patient.
+2. Look for the patients who have two already. Run this on the CDR, and look for a number that stands
+   with two different `uid`s:
+
+   ```sql
+   SELECT n/value/issuer, n/value/id, p/uid/value FROM PERSON p CONTAINS ELEMENT n[id3] ORDER BY n/value/id ASC
+   ```
+
+   The path fits `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`. The answer names patients: treat it as
+   you treat a patient list.
+3. For each, compare the two. Is the one with the `record_subject` without a name, and did the bridge
+   store the other one? Then keep a copy of the other one, delete it in the CDR with the Demographic API
+   (`DELETE /demographic/person/{version uid}`) and send the `POST Patient` again: it is stored over
+   the one that stays. The bridge itself refuses such a delete when the patient has a health record.
+   Results and other clinical data are not touched, since they stand in the health record and not
+   with the `PERSON`.
+   When both say who they are, or the names differ, leave them and find out first whose number it is.
+
 ### Allergies that are missing in a record (0.0.52)
 
 From 0.0.52 on, an entry of the failures queue about an allergy that is not stored names the record of its patient, so the

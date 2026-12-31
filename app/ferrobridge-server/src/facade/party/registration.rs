@@ -17,7 +17,8 @@
 //! CDR does not say, a person says in the failures queue.
 //!
 //! A create of a patient this server has not recorded asks the CDR for the number too,
-//! since somebody else may have stored them ([`on_record`]). R4 leaves two creates of one patient two resources
+//! since somebody else may have stored them ([`on_record`]). R4 leaves two creates of one
+//! patient two resources
 //! (<https://hl7.org/fhir/R4/http.html#create>); a pseudonym keys one health record, so
 //! this is our own design.
 
