@@ -193,9 +193,9 @@ pub(super) async fn last(running: &Running) -> Result<Value, Box<dyn Error>> {
 async fn an_allergy_without_its_template_leaves_the_visit_stored() -> Result<(), Box<dyn Error>> {
     let (running, _names) = start(Some(SUMMARY)).await?;
     let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
-    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!("AE", code, "{errors:?}");
     assert!(
-        (errors.iter()).any(|one| one.contains("AL1^1^3") && one.contains("in a new message")),
+        (errors.iter()).any(|one| one.contains("AL1^1^3") && one.contains("same message again")),
         "{errors:?}"
     );
     assert_eq!(vec![1], stored(&running).await?, "the visit");
@@ -209,7 +209,7 @@ async fn an_allergy_the_cdr_refuses_leaves_the_visit_stored() -> Result<(), Box<
         let (running, _names) = start(None).await?;
         refuse(&running, status, ALLERGY).await;
         let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
-        assert_eq!("AA", code, "{errors:?}");
+        assert_eq!("AE", code, "{errors:?}");
         assert!(
             (errors.iter()).any(|one| one.contains("the CDR refuses its content")),
             "{errors:?}"
@@ -385,38 +385,26 @@ async fn an_allergy_the_same_message_calls_erroneous_is_not_stored() -> Result<(
     Ok(())
 }
 
-/// The first delivery stored the visit alone, so its number is used.
+/// The first delivery stored the visit alone, and the same message brings the allergy.
 #[tokio::test]
-async fn a_message_sent_again_once_the_template_came_is_told_what_happened()
+async fn a_message_sent_again_once_the_template_came_stores_its_allergy()
 -> Result<(), Box<dyn Error>> {
     let holds = held(Some(SUMMARY));
     let (running, _names) = start_listing(Arc::clone(&holds), None).await?;
     let first = admission("M-1", &[PENICILLIN]);
-    assert_eq!("AA", send(&running, &first).await?.0);
+    assert_eq!("AE", send(&running, &first).await?.0);
     holds.release(SUMMARY);
 
     let (code, errors) = send(&running, &first).await?;
-    assert_eq!("AE", code, "{errors:?}");
-    assert!(
-        (errors.iter()).any(|one| one.contains("MSH^1^10")
-            && one.contains("a part of it was not stored then")
-            && !one.contains("differs")),
-        "{errors:?}"
-    );
-    assert_eq!(vec![1], stored(&running).await?);
-
-    let (code, errors) = send(&running, &admission("M-2", &[PENICILLIN])).await?;
     assert_eq!("AA", code, "{errors:?}");
-    // M-2 is another message about the visit, and each one that is no older writes a version
-    // of it (`hl7v2::visit::plan`), so the allergy stands beside the visit.
     assert_eq!(
-        vec![1, 2],
+        vec![1, 1],
         stored(&running).await?,
-        "the visit and the allergy"
+        "the visit, then the allergy"
     );
     assert!(last(&running).await?.to_string().contains(ALLERGY));
 
-    let (code, errors) = send(&running, &admission("M-2", &[PEANUT])).await?;
+    let (code, errors) = send(&running, &admission("M-1", &[PEANUT])).await?;
     assert_eq!("AE", code, "{errors:?}");
     assert!(
         (errors.iter()).any(|one| one.contains("differs")),
@@ -446,7 +434,7 @@ async fn the_queue_names_the_sender_and_closes_what_is_stored_since() -> Result<
         let hives = PENICILLIN.replace("Rash", "Hives");
         for control in ["M-1", "M-2"] {
             let (code, errors) = send(&running, &admission(control, &[&hives])).await?;
-            assert_eq!("AA", code, "{errors:?}");
+            assert_eq!("AE", code, "{errors:?}");
         }
         let one = entry(&queue, reason_code).await?;
         assert_eq!((State::NeedsDecision, 2), (one.state, one.tries));

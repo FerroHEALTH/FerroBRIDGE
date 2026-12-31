@@ -166,7 +166,7 @@ async fn a_visit_stands_when_the_cdr_asks_who_recorded_the_allergy() -> Result<(
     let (running, _names) = start(None).await?;
     refuse(&running, 422, ALLERGY).await;
     let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
-    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!("AE", code, "{errors:?}");
     assert!(
         (errors.iter())
             .any(|one| one.contains("EVN-5") && one.contains("device_identifier_issuer")),

@@ -220,13 +220,17 @@ async fn what_the_first_delivery_was_stored_without_is_told() -> Result<(), Box<
         .await;
     let first = admission("A-1", &[PENICILLIN]);
     lost(&running, &first).await?;
-    let told = taken(&running, &first).await?;
+    let (code, told) = send(&running, &first).await?;
+    assert_eq!("AE", code, "{told:?}");
     assert!(
         (told.iter()).any(|one| one.contains("AL1^1^3") && one.contains("stored without it")),
         "{told:?}"
     );
     assert!(!is_apart(&told), "{told:?}");
     assert_eq!(vec![2, 1, 2], stored(&running).await?);
+    let told = taken(&running, &first).await?;
+    assert!(!is_apart(&told), "{told:?}");
+    assert_eq!(vec![2, 1, 2, 1], stored(&running).await?, "the allergy");
     running.stop().await
 }
 

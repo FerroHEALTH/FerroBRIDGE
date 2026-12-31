@@ -227,7 +227,7 @@ async fn face(
     let set = programs::read_set(Path::new(FIXTURES))?;
     let templates = programs::fetch_templates(std::slice::from_ref(&set), &client, None).await?;
     let compiled = programs::compile_sets(std::slice::from_ref(&set), &templates)?;
-    served(client, compiled, issuing).await
+    served((client, Arc::default()), compiled, issuing).await
 }
 
 /// Returns the client that reaches `cdr` with the client credentials grant at `provider`.
@@ -240,25 +240,21 @@ fn client_of(cdr: &Cdr, provider: &Provider) -> Result<CdrClient, Box<dyn Error>
     Ok(CdrClient::new(&config)?)
 }
 
-/// Starts the face over the mappings `compiled` and the CDR `client` calls, as [`face`] does.
+/// Starts the face over the mappings `compiled`, the CDR `client` calls and the identity map
+/// `state`, as [`face`] does.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 async fn served(
-    client: CdrClient,
+    (client, state): (CdrClient, Arc<MemoryStore>),
     compiled: programs::Programs,
     issuing: std::collections::BTreeMap<&str, (&str, &str)>,
 ) -> Result<(Serving, wiremock::MockServer), Box<dyn Error>> {
     let pix = wiremock::MockServer::start().await;
     let mut facade_settings = crate::support::served_identity(&pix, settings()).await;
     facade_settings.ehr_policy = Policy::CreateOnFirstWrite;
-    let facade = Arc::new(Facade::new(
-        compiled,
-        Arc::new(MemoryStore::default()),
-        client,
-        facade_settings,
-    ));
+    let facade = Arc::new(Facade::new(compiled, state, client, facade_settings));
     let mut lane = face_settings(true);
     lane.sources = [
         ("NORTHLAB", NORTHLAB_SUBJECT),
@@ -553,6 +549,19 @@ async fn a_cdr_whose_grant_lacks_the_system_refuses_it_once_and_the_answer_names
     serving.stop().await
 }
 
+/// Returns the shipped sets of visits and allergies, with their templates in the CDR of
+/// `client`.
+async fn shipped(client: &CdrClient) -> Result<programs::Programs, Box<dyn Error>> {
+    let shipped = (["hl7v2-visit", "hl7v2-allergy"].into_iter())
+        .map(|name| Shipped::named(name).ok_or("the set is shipped"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let sets = programs::read_sets(&shipped, None)?;
+    let keeper = Keeper::new(Library::of(&sets)?, client.clone(), true);
+    keeper.settle().await?;
+    let templates = programs::fetch_templates(&sets, client, Some(keeper.library())).await?;
+    Ok(programs::compile_sets(&sets, &templates)?)
+}
+
 /// An admission and an allergy that name nobody, over the shipped sets (#3575).
 #[tokio::test]
 async fn a_visit_and_an_allergy_that_name_no_clinician_commit_as_acts_of_their_system()
@@ -563,16 +572,9 @@ async fn a_visit_and_an_allergy_that_name_no_clinician_commit_as_acts_of_their_s
     let (provider, access) = issuing().await?;
     let cdr = node(&provider, &["device"]).await?;
     let client = client_of(&cdr, &provider)?;
-    let shipped = (["hl7v2-visit", "hl7v2-allergy"].into_iter())
-        .map(|name| Shipped::named(name).ok_or("the set is shipped"))
-        .collect::<Result<Vec<_>, _>>()?;
-    let sets = programs::read_sets(&shipped, None)?;
-    let keeper = Keeper::new(Library::of(&sets)?, client.clone(), true);
-    keeper.settle().await?;
-    let templates = programs::fetch_templates(&sets, &client, Some(keeper.library())).await?;
-    let compiled = programs::compile_sets(&sets, &templates)?;
+    let compiled = shipped(&client).await?;
     let issuing = std::collections::BTreeMap::from([("NORTHLAB", ("clinician", DEVICES))]);
-    let (serving, _pix) = served(client, compiled, issuing).await?;
+    let (serving, _pix) = served((client, Arc::default()), compiled, issuing).await?;
     let visit = format!(
         "PV1|1|I|WARD-1^ROOM-1^BED-1^NORTHWARD{}VISIT-1{}202612040845+0100",
         "|".repeat(16),
@@ -595,4 +597,60 @@ async fn a_visit_and_an_allergy_that_name_no_clinician_commit_as_acts_of_their_s
         "the visit and the allergy: {ack}"
     );
     serving.stop().await
+}
+
+/// The visit names its doctor and the allergies nobody, so the CDR takes the visit alone.
+/// Once the source names the issuer of its systems, the same message stores the allergies
+/// (#3857).
+#[tokio::test]
+async fn the_same_message_stores_the_allergies_the_cdr_refused_once_the_cause_is_put_right()
+-> Result<(), Box<dyn Error>> {
+    if !ferrobridge_testkit::containers::e2e_enabled() {
+        return Ok(());
+    }
+    let (provider, access) = issuing().await?;
+    let cdr = node(&provider, &["relay", "device"]).await?;
+    let state = Arc::new(MemoryStore::default());
+    let visit = format!(
+        "PV1|1|I|WARD-1^ROOM-1^BED-1^NORTHWARD||||DR-N^Doctor^Dana^^^^^^&2.999.8&ISO{}VISIT-2{}202612040845+0100",
+        "|".repeat(12),
+        "|".repeat(25)
+    );
+    let message = [
+        "MSH|^~\\&|LAB|NORTHLAB|EHR|SOUTHCLINIC|20261204100000+0100||ADT^A01^ADT_A01|MSG-ALLERGY-N2|P|2.5.1",
+        "EVN||20261204100000+0100",
+        "PID|1||synthetic-north-0006^^^&2.999.1&ISO^MR||Synthetic^Sam^^^^^L||19800101|M",
+        visit.as_str(),
+        "AL1|1|DA|7980^Penicillin^RXNORM|SV|Rash",
+        "AL1|2|FA|91935009^Allergy to peanut^SCT|MO|Hives",
+    ]
+    .join("\r");
+    let message = format!("{message}\r");
+    let of_the_system = (String::from("LAB"), String::from("LAB"));
+    for (issuing, answer, acts) in [
+        (None, "MSA|AE|MSG-ALLERGY-N2", 0),
+        (
+            Some(("NORTHLAB", ("clinician", DEVICES))),
+            "MSA|AA|MSG-ALLERGY-N2",
+            2,
+        ),
+    ] {
+        let client = client_of(&cdr, &provider)?;
+        let compiled = shipped(&client).await?;
+        let issuing = issuing.into_iter().collect();
+        let (serving, _pix) = served((client, Arc::clone(&state)), compiled, issuing).await?;
+        let ack = send_as(&serving, &NORTHLAB, message.as_bytes()).await?;
+        assert_eq!(Some(answer), msa(&ack), "{ack}");
+        for place in ["AL1^1^3", "AL1^2^3"] {
+            let is_missing = ack.contains(&format!("ERR||{place}|207"))
+                && ack.contains("this allergy is not stored");
+            assert_eq!(acts == 0, is_missing, "{place}: {ack}");
+        }
+        let mut stored = device_acts(cdr.base_url(), &access).await?;
+        assert_eq!(acts + 1, stored.len(), "the visit beside them: {stored:?}");
+        stored.retain(|one| *one == of_the_system);
+        assert_eq!(acts, stored.len(), "{ack}");
+        serving.stop().await?;
+    }
+    Ok(())
 }
