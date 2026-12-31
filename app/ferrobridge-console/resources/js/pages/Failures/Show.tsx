@@ -105,6 +105,8 @@ export default function FailuresShow({
     // A person decides these: one that belongs to another person is moved, and nothing is retried.
     const decided = failure.lane === 'patient-record';
     const movable = failure.reason_code === 'another-persons-record';
+    // Its number is another patient's now, and nothing says that the two were one: a person looks whose it is.
+    const passedOn = failure.reason_code === 'number-of-another-patient-now';
     // An answer alone closes an entry on allergies in words.
     const asks = isOnWords(failure);
     // A source removed the patient: nothing was refused, and a person looks whether that is right.
@@ -122,6 +124,8 @@ export default function FailuresShow({
     const unasked = asks && (failure.asks ?? []).length === 0;
     const title = asks
         ? t.allergy.title
+        : passedOn
+          ? t.passedOn.title
         : index
           ? (t.index.title[failure.reason_code] ?? failure.reason)
           : merge && failure.reason_code !== 'parked'
@@ -186,7 +190,7 @@ export default function FailuresShow({
                 title={title}
                 description={
                     decided
-                        ? (failure.reason_code === 'number-of-another-patient-now' ? t.foundPassedOn : t.found)(label)
+                        ? (passedOn ? t.passedOn.told : t.found)(label)
                         : asks
                           ? t.allergy.asked(label, lane)
                           : removed
@@ -261,6 +265,8 @@ export default function FailuresShow({
                         ? unasked
                             ? t.allergy.nobody
                             : t.allergy.fix
+                        : live && passedOn
+                          ? t.passedOn.fix
                         : live && unreadable
                           ? unreadable
                           : live && removed && failure.state === 'needs-decision'

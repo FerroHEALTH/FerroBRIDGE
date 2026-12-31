@@ -469,7 +469,12 @@ export const nl: ConsoleMessages = {
         refusedIn: (failure: string, lane: string, run: string) => `${failure} · ${lane} weigerde het in run ${run}.`,
         refused: (failure: string, lane: string) => `${failure} · ${lane} weigerde het.`,
         found: (failure: string) => `${failure} · Gevonden nadat twee patiënten weer gescheiden zijn.`,
-        foundPassedOn: (failure: string) => `${failure} · Het patiëntnummer is nu van een andere patiënt.`,
+        passedOn: {
+            title: 'Dit patiëntnummer is nu van een andere patiënt',
+            told: (failure: string) =>
+                `${failure} · Het nummer is aan iemand anders gegeven, of een samenvoeging is teruggedraaid.`,
+            fix: 'Kijk van wie dit is. Is het van de patiënt in wiens dossier het staat, kies dan Hier laten staan. Is het van iemand anders, verbeter dan eerst beide dossiers met de hand, en kies daarna Hier laten staan.',
+        },
         foundStep: 'Gevonden',
         removed: {
             told: (failure: string) => `${failure} · De bron meldde de verwijdering van deze patiënt.`,

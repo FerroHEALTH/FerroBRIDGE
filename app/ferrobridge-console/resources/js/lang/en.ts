@@ -458,7 +458,11 @@ export const en = {
         refusedIn: (failure: string, lane: string, run: string) => `${failure} · ${lane} refused it in run ${run}.`,
         refused: (failure: string, lane: string) => `${failure} · ${lane} refused it.`,
         found: (failure: string) => `${failure} · Found after two patients were separated again.`,
-        foundPassedOn: (failure: string) => `${failure} · Its patient number is another patient's now.`,
+        passedOn: {
+            title: "This patient number is another patient's now",
+            told: (failure: string) => `${failure} · The number was given to somebody else, or a merge was undone.`,
+            fix: "Look whose this is. When it is of the patient in whose record it stands, choose Leave it here. When it is somebody else's, correct both records by hand first, and choose Leave it here after that.",
+        },
         foundStep: 'Found',
         removed: {
             told: (failure: string) => `${failure} · The source told the removal of this patient.`,
