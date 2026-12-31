@@ -6,9 +6,16 @@
 //!
 //! No specification governs this: our own design. Every person, number and value is invented.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+
+use std::collections::BTreeMap;
 use std::error::Error;
 
 use ferrobridge_testkit::containers;
+use serde_json::{Value, json};
 
 use super::hospital::{self, Hospital, PAUSE, WAIT};
 use super::passed_on::ORDINARY;
@@ -281,12 +288,12 @@ async fn an_allergy_of_another_person_is_not_stored_with_the_one_who_has_the_num
 /// is stored.
 async fn said_the_same(
     hospital: &Hospital,
-    entries: &[serde_json::Value],
-    before: &std::collections::BTreeMap<String, Vec<String>>,
+    entries: &[Value],
+    before: &BTreeMap<String, Vec<String>>,
 ) -> Result<(), Box<dyn Error>> {
     let last = entries.iter().find(|one| one["record"] == "RF-22");
     let id = &last.ok_or("the entry of the last message")?["id"];
-    let body = serde_json::json!({"ids": [id], "reason": "the sex was mistyped"});
+    let body = json!({"ids": [id], "reason": "the sex was mistyped"});
     hospital.settled("failures/same-patient", &body).await?;
     let mistyped = (NUMBER, "", "Tweedeling^Bram||19850615|F");
     let taken = answer(hospital, &with_allergy("A05", 22, mistyped)).await?;
