@@ -35,7 +35,7 @@ use crate::hl7v2::{
 };
 
 /// The template an allergy is stored on.
-const SUMMARY: &str = "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0";
+pub(super) const SUMMARY: &str = "openEHR-EHR-COMPOSITION.ferrobridge_patient_summary.v1.1.0";
 
 /// The archetype of an allergy.
 pub(super) const ALLERGY: &str = "adverse_reaction_risk";
@@ -53,7 +53,7 @@ pub(super) async fn start(missing: Option<&str>) -> Result<(Running, MockServer)
 }
 
 /// Returns what holds the template `missing`, which is not in the CDR.
-fn held(missing: Option<&str>) -> Arc<Holds> {
+pub(super) fn held(missing: Option<&str>) -> Arc<Holds> {
     let holds = Arc::new(Holds::default());
     if let Some(template) = missing {
         holds.hold(template, Fault::Missing, String::from("not in the CDR"));
@@ -96,7 +96,7 @@ async fn compiled(cdr: &MockServer, holds: Arc<Holds>) -> Result<Programs, Box<d
 
 /// Starts the same without the templates that `holds` holds, and with the failures
 /// `queue`.
-async fn start_listing(
+pub(super) async fn start_listing(
     holds: Arc<Holds>,
     queue: Option<Arc<Queue>>,
 ) -> Result<(Running, MockServer), Box<dyn Error>> {

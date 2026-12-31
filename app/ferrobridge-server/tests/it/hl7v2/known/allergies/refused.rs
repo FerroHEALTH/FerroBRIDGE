@@ -15,7 +15,10 @@ use serde_json::{Value, json};
 use wiremock::{Mock, Request, ResponseTemplate, matchers};
 
 use super::super::{Running, send, stored};
-use super::kept_out::{ALLERGY, admission, entry, last, start, start_at_once};
+use super::kept_out::{
+    ALLERGY, PEANUT, PENICILLIN, SUMMARY, admission, entry, held, last, start, start_at_once,
+    start_listing,
+};
 use crate::facade::EHR_ID;
 
 /// How many commits one message is tried with at most.
@@ -259,5 +262,36 @@ async fn the_entry_stays_after_a_list_without_the_allergy_and_closes_once_it_is_
     assert_eq!("AA", code, "{errors:?}");
     let one = entry(&queue, "allergy-refused").await?;
     assert_eq!(State::Resolved, one.state);
+    running.stop().await
+}
+
+/// The sender may send the allergy in a new message as well.
+#[tokio::test]
+async fn a_new_message_stores_the_visit_and_the_allergy_that_was_missing()
+-> Result<(), Box<dyn Error>> {
+    let holds = held(Some(SUMMARY));
+    let (running, _names) = start_listing(Arc::clone(&holds), None).await?;
+    let (code, errors) = send(&running, &admission("M-1", &[PENICILLIN])).await?;
+    assert_eq!("AE", code, "{errors:?}");
+    assert_eq!(vec![1], stored(&running).await?, "the visit");
+    holds.release(SUMMARY);
+
+    let (code, errors) = send(&running, &admission("M-2", &[PENICILLIN])).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    // M-2 is another message about the visit, and each one that is no older writes a version
+    // of it (`hl7v2::visit::plan`), so the allergy stands beside the visit.
+    assert_eq!(
+        vec![1, 2],
+        stored(&running).await?,
+        "the visit and the allergy"
+    );
+    assert!(last(&running).await?.to_string().contains(ALLERGY));
+
+    let (code, errors) = send(&running, &admission("M-2", &[PEANUT])).await?;
+    assert_eq!("AE", code, "{errors:?}");
+    assert!(
+        (errors.iter()).any(|one| one.contains("differs")),
+        "another message under the number: {errors:?}"
+    );
     running.stop().await
 }
