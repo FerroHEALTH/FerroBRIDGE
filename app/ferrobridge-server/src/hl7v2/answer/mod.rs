@@ -469,7 +469,7 @@ fn without_intake(at: Option<(&str, usize)>, text: &str) -> (Code, Vec<Error>) {
 }
 
 /// What a person has to do about a patient nobody knows.
-const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
+const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again; or its last day (CX-8) is over in the patient index: correct that day, or send this under the number the patient has now";
 
 /// What a sender has to do about a patient whose registration is on its way.
 const REGISTERING: &str = "the patient is being registered; send the message again";
