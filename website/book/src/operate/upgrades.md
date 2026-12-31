@@ -234,8 +234,6 @@ same CDR, as FerroEHR does with `[pix]` when the patient index announces somebod
    store the other one? Then keep a copy of the other one, delete it in the CDR with the Demographic API
    (`DELETE /demographic/person/{version uid}`) and send the `POST Patient` again: it is stored over
    the one that stays. The bridge itself refuses such a delete when the patient has a health record.
-   Results and other clinical data are not touched, since they stand in the health record and not
-   with the `PERSON`.
    When both say who they are, or the names differ, leave them and find out first whose number it is.
 
 ### Allergies that are missing in a record (0.0.52)

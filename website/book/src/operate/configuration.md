@@ -217,7 +217,10 @@ DEVELOPMENT: the reads, creates, updates and deletes of `PERSON`,
 `ORGANISATION` and `ROLE`, and the facade serves every party context's
 resource type from it ([Party resources](../integrate/fhir-facade.md#party-resources)).
 With the key off, a party context of your own is a boot refusal, and a
-shipped set runs without its party contexts. A Release
+shipped set runs without its party contexts. To recognise a patient whom the
+CDR holds already, the bridge also needs a `system_query` for `Patient` under
+[`[facade.party_search]`](#facadeparty_search). Without one a `POST Patient` stores such a patient
+a second time, and the bridge warns of that at its start. A Release
 1.1.0 `PARTY` may carry `reverse_relationships`, which the development line
 removed; the bridge drops the member before it reads the party and counts the
 entries it dropped. Each entry restates a relationship the demographic
