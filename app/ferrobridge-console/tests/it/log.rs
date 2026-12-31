@@ -5,7 +5,7 @@
 //! query or an id in either, whatever the answer and whatever the filter.
 
 use std::io;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use ferrobridge_testkit::problems::refusal;
 use ferrohealth_telemetry::telemetry::{Console as Terminal, Service, Telemetry};
@@ -20,6 +20,12 @@ use crate::support::{Console, SESSION_COOKIE};
 
 /// The id every request names, invented.
 const NAMED: &str = "Qz7-named-in-the-path";
+
+/// A second subscriber beside the one of a case. While there is one alone, `tracing` asks the
+/// thread that reaches a line first whether anybody reads it, and a thread of another case, which
+/// has no subscriber, switches that line off for all.
+static SECOND: LazyLock<tracing::Dispatch> =
+    LazyLock::new(|| tracing::Dispatch::new(tracing_subscriber::registry()));
 
 /// What the log wrote.
 #[derive(Clone, Default)]
@@ -49,6 +55,7 @@ impl io::Write for Lines {
 /// The log at `level` in `format`, written to the lines it returns, for as
 /// long as the guard lives.
 fn log(format: &str, level: &str) -> (Lines, tracing::subscriber::DefaultGuard) {
+    LazyLock::force(&SECOND);
     let logging: Logging = laravel::Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([("LOG_FORMAT", format), ("LOG_LEVEL", level)])
@@ -120,6 +127,18 @@ async fn no_line_names_a_path_a_query_or_an_id_in_either() {
         }
         assert!(text.contains("request_id"), "{format}: {text}");
     }
+}
+
+/// A line is in the log of a case also when another case reached it first, so that a line with an
+/// identifier in it is never missed.
+#[test]
+fn a_line_that_another_thread_reached_first_is_in_the_log() {
+    let line = || tracing::info!(target: "app::shared", "Qz7shared");
+    let (lines, _logging) = log("json", "info");
+    std::thread::spawn(line).join().expect("the thread ends");
+    line();
+    let text = lines.text();
+    assert!(text.contains("Qz7shared"), "{text}");
 }
 
 #[test]
