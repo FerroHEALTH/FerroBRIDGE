@@ -211,72 +211,110 @@ async fn a_merge_that_came_late_says_what_was_recorded_since() -> Result<(), Box
     Ok(())
 }
 
-/// A merge that does not say in full whom it goes into waits for the registration of the number
-/// that ends, and the number it goes into is registered meanwhile. Behind somebody who differs, who
-/// can be a twin, a person is asked; behind the same person, and behind one who was registered
-/// before the merge was sent, the merge goes on by itself. One who leaves out the name or the birth
-/// date was compared with nobody, so they count as one who differs, and a merge that does say in full
-/// whom it goes into is applied only when nothing of the two differs.
+/// Whom a message states, and how the index states them then.
+type Next = ((&'static str, &'static str), (&'static str, &'static str));
+
+/// Another given name under the birth date of [`FIRST`].
+const TWIN: Next = (("Mia", "19920304"), ("Mia", "1992-03-04"));
+
+/// The given name of [`FIRST`] with another birth date.
+const OTHER_BIRTH: Next = (("Anna", "19850615"), ("Anna", "1985-06-15"));
+
+/// A merge that names its survivor as `named` waits for the registration of the number that ends,
+/// and `next` is registered under the number it goes into, before the merge was sent or meanwhile.
+/// The merge goes on by itself, or only once the person who `is_asked` retries it.
+async fn waiting_behind(
+    next: Next,
+    named: (&'static str, &'static str),
+    (is_sent_before, is_asked): (bool, bool),
+) -> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    let of = format!("{next:?}, {named:?}, {is_sent_before}");
+    backlog.send("A28", "new", None).await?;
+    backlog.work().await?;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
+    let old = backlog.held("old").await?;
+    if is_sent_before {
+        backlog.person = next.0;
+        backlog.send("A31", "new", None).await?;
+    }
+    backlog.person = named;
+    backlog.send("A40", "new", Some("old")).await?;
+    if !is_sent_before {
+        backlog.person = next.0;
+        backlog.send("A31", "new", None).await?;
+    }
+    assert!(backlog.workers.step().await?, "{of}: the number goes on");
+    assert_eq!(vec!["new", "new"], backlog.index.sent(), "{of}");
+    mount_holder(&backlog.upstreams.cdr, next.1, 1).await;
+    backlog
+        .let_go(&old, Returned::Retry(Duration::ZERO))
+        .await?;
+    backlog.work().await?;
+    let mut sent = vec!["new", "new", "old"];
+    if is_asked {
+        assert_eq!(sent, backlog.index.sent(), "{of}: nobody is merged");
+        let asks = waits("old", "merge-number-changed-since");
+        assert_eq!(vec![asks], backlog.parked().await?, "{of}");
+        assert!(says_applied_since(&backlog).await?, "{of}");
+        backlog.settle("old", Decision::Retry).await?;
+        backlog.work().await?;
+    }
+    sent.push("old>new");
+    assert_eq!(sent, backlog.index.sent(), "{of}");
+    assert_eq!(0, backlog.parked().await?.len(), "{of}");
+    assert_eq!(0, backlog.open_entries().await?, "{of}");
+    Ok(())
+}
+
+/// Behind somebody who differs, who can be a twin, a person is asked about a merge that does not say
+/// in full whom it goes into; behind the same person, and behind one who was registered before the
+/// merge was sent, it goes on by itself.
 #[tokio::test]
 async fn a_waiting_merge_that_names_nobody_asks_about_one_who_differs() -> Result<(), Box<dyn Error>>
 {
-    let twin = (("Mia", "19920304"), ("Mia", "1992-03-04"));
-    let other_birth = (("Anna", "19850615"), ("Anna", "1985-06-15"));
     let nobody = ("", "");
-    let without_birth = (("Mia", ""), ("Mia", ""));
-    let without_name = (("", "19850615"), ("", "1985-06-15"));
-    for (next, named, is_sent_before, is_asked) in [
-        (twin, nobody, false, true),
-        (twin, ("", FIRST.1), false, true),
-        (other_birth, nobody, false, true),
-        (other_birth, (FIRST.0, ""), false, true),
-        (without_birth, nobody, false, true),
-        (without_name, nobody, false, true),
-        (twin, FIRST, false, true),
-        (other_birth, FIRST, false, true),
-        (twin, FIRST, true, false),
-        ((FIRST, HOLDER), FIRST, false, false),
-        (twin, nobody, true, false),
-        ((FIRST, HOLDER), nobody, false, false),
+    for (next, named, sent) in [
+        (TWIN, nobody, (false, true)),
+        (TWIN, ("", FIRST.1), (false, true)),
+        (OTHER_BIRTH, nobody, (false, true)),
+        (OTHER_BIRTH, (FIRST.0, ""), (false, true)),
+        (TWIN, nobody, (true, false)),
+        ((FIRST, HOLDER), nobody, (false, false)),
     ] {
-        let Some(mut backlog) = Backlog::open().await? else {
-            return Ok(());
-        };
-        let of = format!("{next:?}, {named:?}, {is_sent_before}");
-        backlog.send("A28", "new", None).await?;
-        backlog.work().await?;
-        mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
-        let old = backlog.held("old").await?;
-        if is_sent_before {
-            backlog.person = next.0;
-            backlog.send("A31", "new", None).await?;
-        }
-        backlog.person = named;
-        backlog.send("A40", "new", Some("old")).await?;
-        if !is_sent_before {
-            backlog.person = next.0;
-            backlog.send("A31", "new", None).await?;
-        }
-        assert!(backlog.workers.step().await?, "{of}: the number goes on");
-        assert_eq!(vec!["new", "new"], backlog.index.sent(), "{of}");
-        mount_holder(&backlog.upstreams.cdr, next.1, 1).await;
-        backlog
-            .let_go(&old, Returned::Retry(Duration::ZERO))
-            .await?;
-        backlog.work().await?;
-        let mut sent = vec!["new", "new", "old"];
-        if is_asked {
-            assert_eq!(sent, backlog.index.sent(), "{of}: nobody is merged");
-            let asks = waits("old", "merge-number-changed-since");
-            assert_eq!(vec![asks], backlog.parked().await?, "{of}");
-            assert!(says_applied_since(&backlog).await?, "{of}");
-            backlog.settle("old", Decision::Retry).await?;
-            backlog.work().await?;
-        }
-        sent.push("old>new");
-        assert_eq!(sent, backlog.index.sent(), "{of}");
-        assert_eq!(0, backlog.parked().await?.len(), "{of}");
-        assert_eq!(0, backlog.open_entries().await?, "{of}");
+        waiting_behind(next, named, sent).await?;
+    }
+    Ok(())
+}
+
+/// A registration without the birth date was compared with nobody, so it counts as one that differs.
+#[tokio::test]
+async fn a_waiting_merge_asks_behind_a_registration_without_a_birth_date()
+-> Result<(), Box<dyn Error>> {
+    let next = (("Mia", ""), ("Mia", ""));
+    waiting_behind(next, ("", ""), (false, true)).await
+}
+
+/// As above, for a registration without a given name.
+#[tokio::test]
+async fn a_waiting_merge_asks_behind_a_registration_without_a_name() -> Result<(), Box<dyn Error>> {
+    let next = (("", "19850615"), ("", "1985-06-15"));
+    waiting_behind(next, ("", ""), (false, true)).await
+}
+
+/// A merge that says in full whom it goes into is compared, and behind somebody who differs it is
+/// applied only when nothing of the two differs. A change before the merge was sent asks nothing.
+#[tokio::test]
+async fn a_waiting_merge_that_names_its_patient_asks_about_a_twin() -> Result<(), Box<dyn Error>> {
+    for (next, sent) in [
+        (TWIN, (false, true)),
+        (OTHER_BIRTH, (false, true)),
+        (TWIN, (true, false)),
+        ((FIRST, HOLDER), (false, false)),
+    ] {
+        waiting_behind(next, FIRST, sent).await?;
     }
     Ok(())
 }
