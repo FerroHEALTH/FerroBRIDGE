@@ -289,11 +289,13 @@ pub(crate) async fn asked_ahead(
 }
 
 /// Compares `patient`, a FHIR `Patient` of whom something is said that was done on the day
-/// `earliest`, with the one who has their number at the identity source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number
-/// when that answer still stands. One without a number is compared with nobody. One without a given name
-/// or a birth date is no other person, but can be either of two active patients or the one who had
-/// the number before. It is judged by who has the number now all the same, so a pseudonym that is
-/// kept of another is dropped.
+/// `earliest`, with the one who has their number at the identity source of `settings`, asked on
+/// behalf of `on_behalf`, or `ahead` of this for the same number when that answer still stands.
+///
+/// One without a number is compared with nobody. One without a given name or a birth date is no
+/// other person, but can be either of two active patients or the one who had the number before. It
+/// is judged by who has the number now all the same, so a pseudonym that is kept of another is
+/// dropped.
 ///
 /// # Errors
 ///
