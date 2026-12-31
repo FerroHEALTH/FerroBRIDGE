@@ -192,13 +192,15 @@ async fn a_result_is_stored_for_neither_of_two_who_have_the_number_around_its_la
                 held(hospital, &result(nth, (number, who))).await?;
             }
             // The index gives no pseudonym for a number of two, so the registration of the next one
-            // waits for a person, and the results with it.
+            // waits for a person. Nothing is asked there of the results.
             let queue = hospital.queue().await?;
             assert!(queue.contains("pseudonym-refused"), "{queue}");
-            let waiting = queue
-                .matches("\"number-decided-in-the-patient-index\"")
-                .count();
+            let waiting = queue.matches("\"number-of-two-patients\"").count();
             assert_eq!(3, waiting, "{queue}");
+            assert!(
+                !queue.contains("number-decided-in-the-patient-index"),
+                "no question is there: {queue}"
+            );
             Ok(())
         },
     ))

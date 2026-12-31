@@ -31,8 +31,8 @@ use super::{
 };
 use crate::pseudonym_cache::confirmed;
 use crate::support::{
-    PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, is_of_the_index, mount_holder, mount_holders,
-    mount_late_holder, pseudonym_answer,
+    PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, SOURCE_DOMAIN, is_of_the_index, mount_holder,
+    mount_holders, mount_late_holder, mount_matches, pseudonym_answer,
 };
 use ferrobridge_testkit::containers;
 
@@ -373,6 +373,39 @@ fn numbered() -> Vec<(&'static str, &'static str, Value)> {
         ),
         ("alone", "/fhir/Condition", condition),
     ]
+}
+
+/// Two patients whose number both of them have since after the write say no more of whose it is
+/// than two who have it now, so the answer sends nobody to the first day of one of them.
+#[tokio::test]
+async fn a_write_by_the_number_alone_from_before_two_patients_names_the_two()
+-> Result<(), Box<dyn Error>> {
+    let two = [NAMED, OTHER].map(|(given, birth)| {
+        json!({
+            "resourceType": "Patient",
+            "id": given,
+            "active": true,
+            "identifier": [{
+                "system": SOURCE_DOMAIN,
+                "value": "synthetic-number",
+                "period": {"start": "2099-01-01"}
+            }],
+            "name": [{"family": "Synthetic", "given": [given]}],
+            "birthDate": birth
+        })
+    });
+    for (named, path, body) in numbered() {
+        let harness = harness().await;
+        mount_ehr(&harness.cdr).await;
+        mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+        mount_matches(&harness.cdr, &two, (1, Duration::ZERO)).await;
+        let (status, answer) = call(harness.app(), post(path, &body)?).await?;
+        assert_eq!(StatusCode::CONFLICT, status, "{named}: {answer}");
+        assert!(answer.to_string().contains("two patients"), "{answer}");
+        let stored = harness.received("POST", &format!("/ehr/{EHR_ID}/co")).await;
+        assert_eq!(0, stored, "{named}: {answer}");
+    }
+    Ok(())
 }
 
 #[tokio::test]
