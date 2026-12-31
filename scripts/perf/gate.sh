@@ -931,11 +931,24 @@ cached() {
   grep -q '^\[identity_source\.cache\]' "$tree/$CONFIG"
 }
 
-# iti83_asked: how many ITI-83 queries the arms' client sent, read from
-# FerroPIX's request log on stdin.
+# asked_at ROUTE: how many requests the arms' client sent FerroPIX at ROUTE,
+# read from its request log on stdin.
+asked_at() {
+  { grep -F "\"route\":\"$1\"" || true; } | { grep -c -F '"caller":"ferrobridge-perf"' || true; }
+}
+
+# iti83_asked: how many ITI-83 queries, for the pseudonym of a number, are in
+# the request log on stdin.
 iti83_asked() {
   # shellcheck disable=SC2016 # $ihe-pix is the route's own text
-  { grep -F '"route":"/fhir/Patient/$ihe-pix"' || true; } | { grep -c -F '"caller":"ferrobridge-perf"' || true; }
+  asked_at '/fhir/Patient/$ihe-pix'
+}
+
+# iti78_asked: how many ITI-78 queries, for who has a number, are in the
+# request log on stdin. The bridge sends them as a POST (PDQm 3.2.0
+# §2:3.78.4.1.2).
+iti78_asked() {
+  asked_at /fhir/Patient/_search
 }
 
 # pseudonym VALUE: the head arm's pseudonym of the subject VALUE of the
@@ -1240,8 +1253,9 @@ run() {
       printf 'The head arm asks a FerroPIX identity source over ITI-83 for every subject it resolves; this base, from before the facade needed one, does not, so a head-over-base rise in the facade groups includes that round trip.\n\n' >> "$GITHUB_STEP_SUMMARY"
     echo "perf-gate: the head arm asks FerroPIX over ITI-83 for every subject it resolves; a rise over this base, which has no identity source, includes that round trip"
   fi
-  local asked
+  local asked asked_who
   asked="$("$engine" logs "$PIX_NAME" 2>&1 | iti83_asked)"
+  asked_who="$("$engine" logs "$PIX_NAME" 2>&1 | iti78_asked)"
   rm -f target/perf/latest.json
   GITHUB_STEP_SUMMARY='' ferrohealth-perf ab --plan "$PLAN" \
     --base-url "$(facade base)" --base-pid "$base_pid" \
@@ -1261,9 +1275,12 @@ run() {
   code=0
   judge_bridge_part "$measured" || code=$?
   asked=$(($("$engine" logs "$PIX_NAME" 2>&1 | iti83_asked) - asked))
+  asked_who=$(($("$engine" logs "$PIX_NAME" 2>&1 | iti78_asked) - asked_who))
   echo "perf-gate: the arms sent FerroPIX $asked ITI-83 queries while measured"
+  echo "perf-gate: the arms sent FerroPIX $asked_who ITI-78 queries while measured, which no ceiling holds"
   [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] ||
-    printf 'The arms sent FerroPIX %s ITI-83 queries while measured.\n\n' "$asked" >> "$GITHUB_STEP_SUMMARY"
+    printf 'The arms sent FerroPIX %s ITI-83 queries and %s ITI-78 queries while measured. No ceiling holds the second.\n\n' \
+      "$asked" "$asked_who" >> "$GITHUB_STEP_SUMMARY"
   if { ! pseudonymous "$root/$BASE_TREE/src" || cached "$root/$BASE_TREE/src"; } && [[ "$asked" -gt "$ITI83_CEILING" ]]; then
     echo "perf-gate: more than $ITI83_CEILING ITI-83 queries: the head arm's pseudonym cache did not serve" >&2
     [[ "$code" -ne 0 ]] || code=1
@@ -1324,6 +1341,10 @@ self_test() {
     '{"route":"/fhir/Patient","caller":"ferrobridge-perf"}' \
     '{"route":"/fhir/Patient/$ihe-pix","status":200,"caller":"ferrobridge-perf"}' | iti83_asked)"
   check "an empty log counts none" 0 "$(iti83_asked < /dev/null)"
+  check "only the arms' ITI-78 queries are counted" 1 "$(printf '%s\n' \
+    '{"route":"/fhir/Patient/_search","status":200,"caller":"ferrobridge-perf"}' \
+    '{"route":"/fhir/Patient/_search","caller":"ferrobridge-perf-source"}' \
+    '{"route":"/fhir/Patient","caller":"ferrobridge-perf"}' | iti78_asked)"
   check "the arms listen apart" "18080 18081 12575 12576" \
     "$(port head facade) $(port base facade) $(port head mllp) $(port base mllp)"
   local kind ports=()
