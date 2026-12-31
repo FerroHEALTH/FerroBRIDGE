@@ -26,7 +26,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Settings;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
-use crate::identity::came::Whose;
+use crate::identity::came::RecordOf;
 use crate::identity::person::Person;
 use crate::identity::store::{Asked, Store};
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
@@ -661,9 +661,9 @@ impl Ingest<'_> {
                 Ok(None) | Err(_) => continue,
             };
             match self.store.whose(container.value(), person.current()).await {
-                Ok(Whose::Own) => {}
-                Ok(Whose::Joined) => return separated(),
-                Ok(Whose::Another) => is_anothers = true,
+                Ok(RecordOf::Own) => {}
+                Ok(RecordOf::Joined) => return separated(),
+                Ok(RecordOf::Another) => is_anothers = true,
                 Err(error) => return store_refusal(&error),
             }
         }

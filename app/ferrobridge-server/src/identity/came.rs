@@ -15,7 +15,7 @@ use crate::identity::person::Person;
 
 /// Who a person is to the record a composition stands in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Whose {
+pub enum RecordOf {
     /// The record is theirs.
     Own,
     /// They were one patient with the one of the record when the composition was stored.

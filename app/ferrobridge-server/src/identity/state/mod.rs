@@ -36,7 +36,7 @@ use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
 use crate::identity::cache::{Bounded, IdentityCopy, Rows, SealedPerson};
-use crate::identity::came::{CameUnder, Whose};
+use crate::identity::came::{CameUnder, RecordOf};
 use crate::identity::derive::DERIVATION;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::CompositionBinding;
@@ -299,7 +299,7 @@ impl Store for StateStore {
         &self,
         versioned_object_uid: &str,
         person: &PersonId,
-    ) -> Result<Whose, StoreError> {
+    ) -> Result<RecordOf, StoreError> {
         let (namespace, digest) = self.person_key(person);
         let (is_own, was_joined): (bool, bool) = sqlx::query_as(
             "SELECT EXISTS (SELECT FROM composition_number c JOIN person_ehr p USING (ehr_id) \
@@ -313,9 +313,9 @@ impl Store for StateStore {
         .fetch_one(&self.pool)
         .await?;
         Ok(match (is_own, was_joined) {
-            (true, _) => Whose::Own,
-            (false, true) => Whose::Joined,
-            (false, false) => Whose::Another,
+            (true, _) => RecordOf::Own,
+            (false, true) => RecordOf::Joined,
+            (false, false) => RecordOf::Another,
         })
     }
 

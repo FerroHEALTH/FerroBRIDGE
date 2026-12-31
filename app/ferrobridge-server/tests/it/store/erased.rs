@@ -10,7 +10,7 @@ use std::error::Error;
 use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::failures::queue::Queue;
-use ferrobridge_server::identity::came::{CameUnder, Whose};
+use ferrobridge_server::identity::came::{CameUnder, RecordOf};
 use ferrobridge_server::identity::death::{DeathRecord, InVisit};
 use ferrobridge_server::identity::erased::{Erased, Forgets as _};
 use ferrobridge_server::identity::forget::forget;
@@ -708,12 +708,12 @@ async fn an_erased_patient_is_no_longer_named_beside_the_number_of_another()
     let binding = stands.ok_or("the binding")?;
     let came = CameUnder::new(number(3)?, &survivor);
     map.record_number(&binding, &came).await?;
-    assert_eq!(Whose::Joined, map.whose("uid-b", &person(0)?).await?);
-    assert_eq!(Whose::Own, map.whose("uid-b", &person(1)?).await?);
-    assert_eq!(Whose::Another, map.whose("uid-b", &person(2)?).await?);
+    assert_eq!(RecordOf::Joined, map.whose("uid-b", &person(0)?).await?);
+    assert_eq!(RecordOf::Own, map.whose("uid-b", &person(1)?).await?);
+    assert_eq!(RecordOf::Another, map.whose("uid-b", &person(2)?).await?);
 
     map.forget_erased(Erased::Ehr(EHRS[0])).await?;
-    assert_eq!(Whose::Another, map.whose("uid-b", &person(0)?).await?);
+    assert_eq!(RecordOf::Another, map.whose("uid-b", &person(0)?).await?);
     assert_eq!(2, map.numbers_of("uid-b").await?.len());
     Ok(())
 }

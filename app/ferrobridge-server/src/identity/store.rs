@@ -34,7 +34,7 @@ use crate::cdr::ids::EhrId;
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
-use crate::identity::came::{CameUnder, Whose};
+use crate::identity::came::{CameUnder, RecordOf};
 use crate::identity::erased::Forgets;
 use crate::identity::placed::{Key, Row, Rows};
 use crate::identity::record::CommittedSource;
@@ -417,7 +417,7 @@ pub trait Store: fmt::Debug + Send + Sync + Rows + Forgets {
         &self,
         versioned_object_uid: &str,
         person: &PersonId,
-    ) -> Result<Whose, StoreError>;
+    ) -> Result<RecordOf, StoreError>;
 
     /// Returns at most `limit` compositions something is kept of, each as its
     /// EHR and its versioned object, ordered by versioned object after `after`.
@@ -667,17 +667,17 @@ impl Store for MemoryStore {
         &self,
         versioned_object_uid: &str,
         person: &PersonId,
-    ) -> Result<Whose, StoreError> {
+    ) -> Result<RecordOf, StoreError> {
         self.with(|tables| {
             let Some((ehr, numbers)) = tables.numbers.get(versioned_object_uid) else {
-                return Whose::Another;
+                return RecordOf::Another;
             };
             if tables.patients.get(&person.to_string()) == Some(ehr) {
-                Whose::Own
+                RecordOf::Own
             } else if numbers.iter().any(|came| came.joined().contains(person)) {
-                Whose::Joined
+                RecordOf::Joined
             } else {
-                Whose::Another
+                RecordOf::Another
             }
         })
     }
