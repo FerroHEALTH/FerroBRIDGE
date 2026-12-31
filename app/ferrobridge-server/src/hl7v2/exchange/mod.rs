@@ -575,9 +575,8 @@ impl Face {
             types,
             ..
         } = checked;
-        let visit = self
-            .visit(client, message, (routed, patient.death, &key), &mut bundle)
-            .await;
+        let about = (routed, patient.death, &key);
+        let visit = Box::pin(self.visit(client, message, about, &mut bundle)).await;
         if !matches!(visit, Ok(Some(_))) {
             patient.death.tell(patient.key.as_deref(), tally);
         }
