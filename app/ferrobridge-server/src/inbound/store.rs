@@ -221,7 +221,7 @@ const GIVEN_BACK: &str = "UPDATE inbound_work w SET \
        park_reason = CASE WHEN kept.waits THEN COALESCE($7, park_reason) \
          WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
        is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
-       holder = NULL, leased_until = NULL, updated_at = now() \
+       holder = NULL, leased_until = NULL, merges_in = NULL, merges_into = NULL, updated_at = now() \
      FROM (SELECT o.source_id, o.tenant, o.entity_key, o.generation = $4 \
          AND (CASE WHEN $7::text IS NULL THEN $5 IN ('defer', 'await') \
            AND o.index_asked_at IS NOT NULL ELSE $5 = 'await' END) AS waits \
