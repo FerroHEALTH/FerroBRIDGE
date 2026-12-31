@@ -226,10 +226,17 @@ async fn one_who_differs_behind_a_merge_is_asked_about() -> Result<(), Box<dyn E
 
 /// As above, where the later message was recorded before the merge was made, and one of the two does
 /// not say when it was recorded: a merge can be made or sent again long after, so when it was made
-/// says nothing of who had the number.
+/// says nothing of who had the number. Before anybody is asked, the intake leaves out a message that is
+/// older than the merge, so that one comes after the question.
 #[tokio::test]
 async fn when_a_message_was_made_puts_nobody_before_a_merge() -> Result<(), Box<dyn Error>> {
-    for (is_merge_timed, is_next_timed) in [(false, true), (true, false), (false, false)] {
+    for (is_merge_timed, is_next_timed, is_asked_first) in [
+        (false, true, true),
+        (true, false, true),
+        (true, false, false),
+        (false, false, true),
+        (false, false, false),
+    ] {
         let Some(mut backlog) = Backlog::open().await? else {
             return Ok(());
         };
@@ -241,11 +248,14 @@ async fn when_a_message_was_made_puts_nobody_before_a_merge() -> Result<(), Box<
         backlog.person = FIRST;
         backlog.is_timed = is_merge_timed;
         backlog.send("A40", "two", Some("one")).await?;
+        if is_asked_first {
+            backlog.work().await?;
+        }
         backlog.person = CORRECTED;
         backlog.is_timed = is_next_timed;
         backlog.send("A31", "one", None).await?;
         backlog.work().await?;
-        let of = format!("{is_merge_timed}, {is_next_timed}");
+        let of = format!("{is_merge_timed}, {is_next_timed}, {is_asked_first}");
         assert_eq!(vec!["two"], backlog.index.sent(), "{of}");
         let asks = waits("one", "number-of-another-person");
         assert_eq!(vec![asks], backlog.parked().await?, "{of}");
