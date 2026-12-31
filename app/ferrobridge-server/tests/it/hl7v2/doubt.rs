@@ -34,6 +34,9 @@ pub(super) const BRAM: (&str, &str) = ("Bram", "19850615");
 /// The same person with the birth date put right.
 pub(super) const CORRECTED: (&str, &str) = ("Bram", "19920304");
 
+/// [`CORRECTED`] as the index states them, once their registration is applied.
+const CORRECTED_THERE: (&str, &str) = ("Bram", "1992-03-04");
+
 /// The entry `number` waits under, with its reason.
 pub(super) fn waits(number: &str, reason: &str) -> (String, String) {
     (number.to_owned(), reason.to_owned())
@@ -192,27 +195,106 @@ async fn a_merge_into_a_refused_registration_goes_on_with_the_correction()
     Ok(())
 }
 
-/// A merge into a number in question, and one of that number into a third: the correction frees
-/// both, in the order they were sent.
+/// Another person under a number, a merge that ends the number, and then a message of somebody who
+/// can be their twin or have another birth date: it can be of who has the number since, so it
+/// corrects nothing, and one entry asks about the number.
+#[tokio::test]
+async fn one_who_differs_behind_a_merge_is_asked_about() -> Result<(), Box<dyn Error>> {
+    for next in [("Anna", BRAM.1), CORRECTED] {
+        for is_asked_first in [false, true] {
+            let Some(mut backlog) = Backlog::open().await? else {
+                return Ok(());
+            };
+            mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+            backlog.send("A28", "two", None).await?;
+            backlog.person = BRAM;
+            backlog.send("A28", "one", None).await?;
+            backlog.person = FIRST;
+            backlog.send("A40", "two", Some("one")).await?;
+            if is_asked_first {
+                backlog.work().await?;
+            }
+            backlog.person = next;
+            backlog.send("A31", "one", None).await?;
+            backlog.work().await?;
+            let of = format!("{next:?}, {is_asked_first}");
+            assert_eq!(vec!["two"], backlog.index.sent(), "{of}");
+            let asks = waits("one", "number-of-another-person");
+            assert_eq!(vec![asks], backlog.parked().await?, "{of}");
+            assert_eq!(1, backlog.open_entries().await?, "{of}");
+        }
+    }
+    Ok(())
+}
+
+/// As above, where the later message was recorded before the merge was made, and one of the two does
+/// not say when it was recorded: a merge can be made or sent again long after, so when it was made
+/// says nothing of who had the number. Before anybody is asked, the intake leaves out a message that is
+/// older than the merge, so that one comes after the question.
+#[tokio::test]
+async fn when_a_message_was_made_puts_nobody_before_a_merge() -> Result<(), Box<dyn Error>> {
+    for (is_merge_timed, is_next_timed, is_asked_first) in [
+        (false, true, true),
+        (true, false, true),
+        (true, false, false),
+        (false, false, true),
+        (false, false, false),
+    ] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+        backlog.minute = 10;
+        backlog.send("A28", "two", None).await?;
+        backlog.person = BRAM;
+        backlog.send("A28", "one", None).await?;
+        backlog.person = FIRST;
+        backlog.is_timed = is_merge_timed;
+        backlog.send("A40", "two", Some("one")).await?;
+        if is_asked_first {
+            backlog.work().await?;
+        }
+        backlog.person = CORRECTED;
+        backlog.is_timed = is_next_timed;
+        backlog.send("A31", "one", None).await?;
+        backlog.work().await?;
+        let of = format!("{is_merge_timed}, {is_next_timed}, {is_asked_first}");
+        assert_eq!(vec!["two"], backlog.index.sent(), "{of}");
+        let asks = waits("one", "number-of-another-person");
+        assert_eq!(vec![asks], backlog.parked().await?, "{of}");
+        assert_eq!(1, backlog.open_entries().await?, "{of}");
+    }
+    Ok(())
+}
+
+/// A merge into a number in question, and one of that number into a third: the correction, with the
+/// time the message had at first, frees both, in the order they were sent.
 #[tokio::test]
 async fn two_merges_about_a_number_in_question_keep_their_order() -> Result<(), Box<dyn Error>> {
     let Some(mut backlog) = Backlog::open().await? else {
         return Ok(());
     };
-    mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
+    backlog.minute = 10;
     for number in ["first", "third"] {
         backlog.send("A28", number, None).await?;
     }
     backlog.person = BRAM;
     backlog.send("A28", "second", None).await?;
+    backlog.minute = 11;
     backlog.person = CORRECTED;
     backlog.send("A40", "second", Some("first")).await?;
     backlog.person = FIRST;
     backlog.send("A40", "third", Some("second")).await?;
     backlog.work().await?;
     assert_eq!(2, backlog.index.sent().len(), "both wait");
+    backlog.minute = 10;
     backlog.person = CORRECTED;
     backlog.send("A28", "second", None).await?;
+    assert!(backlog.workers.step().await?, "the correction goes first");
+    let sent = backlog.index.sent().split_off(2);
+    assert_eq!(vec!["second"], sent);
+    mount_holder(&backlog.upstreams.cdr, CORRECTED_THERE, 1).await;
     backlog.work().await?;
     let sent = backlog.index.sent().split_off(2);
     assert_eq!(vec!["second", "first>second", "second>third"], sent);
@@ -267,7 +349,7 @@ async fn a_merge_is_listed_once_the_message_in_question_is_gone() -> Result<(), 
     let Some(mut backlog) = Backlog::open().await? else {
         return Ok(());
     };
-    mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
     backlog.send("A28", "old", None).await?;
     backlog.person = BRAM;
     backlog.send("A28", "new", None).await?;
@@ -282,6 +364,9 @@ async fn a_merge_is_listed_once_the_message_in_question_is_gone() -> Result<(), 
     let held = waits("old", "merge-number-in-question");
     assert!(backlog.parked().await?.contains(&held));
     backlog.send("A28", "new", None).await?;
+    assert!(backlog.workers.step().await?, "the registration goes first");
+    assert_eq!(vec!["old", "new"], backlog.index.sent());
+    mount_holder(&backlog.upstreams.cdr, CORRECTED_THERE, 1).await;
     backlog.work().await?;
     assert_eq!(vec!["old", "new", "old>new"], backlog.index.sent());
     assert_eq!(0, backlog.open_entries().await?);
@@ -501,7 +586,8 @@ async fn several_retried_at_once_take_no_merge_along() -> Result<(), Box<dyn Err
     assert_eq!(vec![json!("merge-stays"), json!("done")], told);
     let id = u64::try_from(old)?;
     let entry = serde_json::to_value(queue.one(id).await?.ok_or("the entry")?)?;
-    let numbers = json!({"from": "old", "into": "new"});
+    let numbers = json!({"from": "old", "into": "new", "into_applied_since": false,
+        "needs_confirmation": false, "changes": 1});
     assert_eq!(numbers, entry["merge"], "{entry}");
     assert_eq!(vec![json!("done")], decide("retry", &[old]).await?);
     backlog.work().await?;

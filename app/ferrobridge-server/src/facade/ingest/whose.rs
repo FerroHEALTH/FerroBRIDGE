@@ -26,10 +26,10 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Settings;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
-use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::store::{Asked, Store};
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
+use crate::identity::{PersonId, ehr};
 use crate::identity_source::day;
 use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Found, Held, Stated};
@@ -573,6 +573,21 @@ impl Ingest<'_> {
     pub async fn ehrs_of_patient(&self, patient: &Value) -> Result<Vec<EhrId>, Refused> {
         let named = self.named(patient).await?;
         self.ehrs_of(&named.person).await
+    }
+
+    /// Returns each pseudonym of `patient`, a FHIR `Patient`, the current one first and then those
+    /// of the persons merged into them, with the EHRs [`Ingest::ehrs_of_patient`] returns.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusals of [`Ingest::ehrs_of_patient`].
+    pub(crate) async fn pseudonyms_and_ehrs(
+        &self,
+        patient: &Value,
+    ) -> Result<(Vec<PersonId>, Vec<EhrId>), Refused> {
+        let person = self.named(patient).await?.person;
+        let ehrs = self.ehrs_of(&person).await?;
+        Ok((person.pseudonyms().cloned().collect(), ehrs))
     }
 
     /// Returns each composition that came in under the number of `patient`, a FHIR

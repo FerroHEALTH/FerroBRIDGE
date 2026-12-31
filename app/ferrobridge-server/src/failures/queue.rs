@@ -376,8 +376,7 @@ impl Queue {
                 .saturating_add(waiting.joining)
                 .cast_unsigned(),
         });
-        let from = key.entity;
-        Ok((waiting.into.map(|into| Merge { from, into }), behind))
+        Ok((waiting.merge(&key.entity), behind))
     }
 
     /// Returns the failures among `ids` there are, newest seen first, with

@@ -26,6 +26,8 @@ pub struct Body {
     pub(super) is_said_the_same: bool,
     /// The number of the patient the event merges its own into, kept beside the seal.
     pub(super) survivor: Option<String>,
+    /// Whether that patient is compared with the identity source before the merge is applied.
+    pub(super) is_compared: bool,
 }
 
 impl Body {
@@ -36,6 +38,7 @@ impl Body {
             bytes,
             is_said_the_same: false,
             survivor: None,
+            is_compared: false,
         }
     }
 
@@ -53,6 +56,16 @@ impl Body {
     #[must_use]
     pub fn into_merge(self, survivor: Option<String>) -> Self {
         Self { survivor, ..self }
+    }
+
+    /// Returns this body as the one of a merge whose survivor is compared with the identity source,
+    /// when `is_compared` says so.
+    #[must_use]
+    pub fn compared(self, is_compared: bool) -> Self {
+        Self {
+            is_compared,
+            ..self
+        }
     }
 
     /// Returns the body's bytes.

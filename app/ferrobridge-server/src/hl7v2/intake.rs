@@ -117,9 +117,10 @@ impl std::fmt::Debug for PatientEvent {
 }
 
 impl PatientEvent {
-    /// Returns the record as the body its event carries, with the patient a merge goes into.
+    /// Returns the record as the body its event carries, with the patient a merge goes into, and
+    /// whether that one is compared: `offers_search` says that the identity source can be asked.
     #[must_use]
-    pub fn body(&self) -> Body {
+    pub fn body(&self, offers_search: bool) -> Body {
         let other = self
             .patient
             .get("link")
@@ -133,6 +134,7 @@ impl PatientEvent {
         Body::new(written(&self.patient))
             .said_the_same(self.is_said_the_same)
             .into_merge(survivor.map(str::to_owned))
+            .compared(offers_search && crate::inbound::told::named_survivor(&self.patient).tells())
     }
 
     /// Returns what `message` says of the detail its `fields` hold, and this record
@@ -236,17 +238,23 @@ pub fn events(
     let zones = Zones::of(message, None);
     let stamp = times::recorded(message, &zones).map(|at| at.event().to_string());
     let patients = patients(bundle);
-    let event = |index: usize, tenant: String, entity: String, patient: Value| PatientEvent {
-        event: Event {
-            change: Change::Upsert,
-            tenant: Some(tenant.clone()),
-            entity,
-            dedupe_key: known_by("hl7v2", key, index),
-            stamp: stamp.clone(),
-        },
-        tenant,
-        patient,
-        is_said_the_same: false,
+    let is_timed = times::states_when_recorded(message);
+    let event = |index: usize, tenant: String, entity: String, mut patient: Value| {
+        if is_timed {
+            crate::inbound::told::note_timed(&mut patient);
+        }
+        PatientEvent {
+            event: Event {
+                change: Change::Upsert,
+                tenant: Some(tenant.clone()),
+                entity,
+                dedupe_key: known_by("hl7v2", key, index),
+                stamp: stamp.clone(),
+            },
+            tenant,
+            patient,
+            is_said_the_same: false,
+        }
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {

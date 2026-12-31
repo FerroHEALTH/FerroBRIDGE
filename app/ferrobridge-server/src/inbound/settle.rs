@@ -4,12 +4,12 @@
 //! What an operator does with a work item: settle one that waits for a person, and run items
 //! again. No specification governs an inbound intake: our own design.
 
-use ferrobridge_operator_api::failures::{Lane, State};
+use ferrobridge_operator_api::failures::{Lane, Merge, State};
 use uuid::Uuid;
 
 use super::asks::{self, BEHIND_DISCARDED, OLDER_THAN_APPLIED};
 use super::bodies::clear_bodies;
-use super::order::behind;
+use super::order::{behind, is_confirmed};
 use super::question::answered;
 use super::store::{InboxStore, Replay, WorkKey, listed};
 use crate::failures::REMOVED;
@@ -24,6 +24,9 @@ pub enum Settled {
     NotWaiting,
     /// What was decided.
     Done,
+    /// Nothing: the merge it is about is compared with nobody, and the operator did not say that they
+    /// compared its two numbers as they are now.
+    NotConfirmed,
     /// The message was discarded, and a merge behind it waits for a decision of its own.
     MergeStays,
 }
@@ -38,9 +41,17 @@ impl InboxStore {
     /// A retry reads the source again, also after a removal, since the source may hold the
     /// entity again.
     ///
+    /// A retry of a merge that is compared with nobody needs `confirmed`, the merge as its entry
+    /// showed it to the operator who compared its two numbers.
+    ///
     /// # Errors
     /// Returns [`sqlx::Error`] when a statement fails.
-    pub async fn settle(&self, key: &WorkKey, decided: &Decided) -> Result<Settled, sqlx::Error> {
+    pub async fn settle(
+        &self,
+        key: &WorkKey,
+        decided: &Decided,
+        confirmed: Option<&Merge>,
+    ) -> Result<Settled, sqlx::Error> {
         let state = match decided.decision {
             Decision::Retry => "pending",
             Decision::Discard => "discarded",
@@ -79,6 +90,11 @@ impl InboxStore {
         if !settled {
             return Ok(Settled::NotWaiting);
         }
+        // NOTE: HL7 v2.5.1 §3.3.40 (A40) says nothing of an operator's part: our own design.
+        if decided.decision == Decision::Retry && !is_confirmed(&mut tx, key, confirmed).await? {
+            tx.rollback().await?;
+            return Ok(Settled::NotConfirmed);
+        }
         crate::failures::decided(
             &mut tx,
             (Lane::Inbound, &crate::failures::inbound_key(key)),
@@ -88,6 +104,18 @@ impl InboxStore {
         let mut became = Settled::Done;
         if decided.decision == Decision::Retry {
             INBOUND.notify(&mut tx, &key.source_id.to_string()).await?;
+            sqlx::query(
+                "UPDATE inbound_event SET retried_at = now() WHERE id = COALESCE( \
+                   (SELECT id FROM inbound_event WHERE source_id = $1 AND tenant = $2 \
+                      AND entity_key = $3 AND body IS NOT NULL ORDER BY id LIMIT 1), \
+                   (SELECT event_id FROM inbound_work WHERE source_id = $1 AND tenant = $2 \
+                      AND entity_key = $3))",
+            )
+            .bind(key.source_id)
+            .bind(&key.tenant)
+            .bind(&key.entity)
+            .execute(&mut *tx)
+            .await?;
             // NOTE: our own design; the operator gives the merge its place, so its own time orders nothing.
             sqlx::query(
                 "UPDATE inbound_event e SET superseded = false, stamp = NULL FROM inbound_work w \

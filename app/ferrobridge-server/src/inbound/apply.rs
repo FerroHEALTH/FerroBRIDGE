@@ -29,8 +29,8 @@ use secrecy::{ExposeSecret as _, SecretString};
 use uuid::Uuid;
 
 use super::asks::{
-    AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, NUMBER_IN_QUESTION,
-    OLDER_THAN_APPLIED,
+    AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, NUMBER_CHANGED_SINCE,
+    NUMBER_IN_QUESTION, OLDER_THAN_APPLIED,
 };
 use super::ended;
 use super::event::Change;
@@ -285,6 +285,10 @@ impl Apply {
     /// not refused itself, and returns its place, `None` when there is none. `why` is the reason
     /// that one was refused for.
     ///
+    /// Once a merge ended the number it can be somebody else's, and twins share a birth date. So an
+    /// update since a merge corrects neither the given name nor the birth date, and nothing of one
+    /// that leaves either out, which does not say that both are the same.
+    ///
     /// # Errors
     /// Returns the failure of an update that may be taken at a repeat.
     async fn correction(
@@ -303,11 +307,14 @@ impl Apply {
         for (at, next) in later.iter().enumerate() {
             let behind = later.iter().skip(at.saturating_add(1));
             let stated = Stated::of(&next.patient);
+            let compared = stated.compared(&earlier);
             if is_merge(&next.patient)
                 || next.is_said_again(behind)
                 || is_dead && !says_death(&next.patient)
                 || !stated.says_no_less_than(&earlier)
-                || stated.compared(&earlier) == Compared::Another
+                || compared == Compared::Another
+                || (compared != Compared::Same || !earlier.tells())
+                    && next.is_since_a_merge(later.iter().take(at))
             {
                 continue;
             }
@@ -337,19 +344,28 @@ impl Apply {
         let survivor = survivor_of(resolved, tenant)?;
         if let Some(survivor) = &survivor {
             let named = named_survivor(resolved);
-            self.in_turn(item, event, (survivor, &named)).await?;
-            self.is_survivor(survivor, &named).await?;
+            let is_changed = self.in_turn(item, event, (survivor, &named)).await?;
+            self.is_survivor((survivor, is_changed), &named).await?;
         }
         let key = &item.key;
-        let update = event.or(item.event).filter(|_| survivor.is_none());
         let is_merge = survivor.is_some();
         let differs = self
-            .is_the_holder((item, update, is_merge), &local, &patient)
+            .is_the_holder((item, is_merge), &local, &patient)
             .await?;
         // Before the feed, since a second attempt finds the new one in the index. Two patients who
         // are joined can well be named otherwise.
         let mut noted = Vec::new();
         if let (Some(inbox), None) = (self.inbox.as_ref(), &survivor) {
+            // What a registration leaves out was compared with nobody, and can differ.
+            if !differs.is_empty() || !Stated::of_typed(&patient).tells() {
+                let changes = inbox.holder_changes(key, event.or(item.event)).await;
+                if changes.map_err(|_unwritten| unavailable())? {
+                    return Err(Failed {
+                        failure: Failure::Transient,
+                        reason: Cow::Borrowed("number-being-merged-into"),
+                    });
+                }
+            }
             for kind in differs {
                 let is_new = inbox.changed(key, *kind).await;
                 if is_new.map_err(|error| unlisted(&error))? {
@@ -429,15 +445,24 @@ impl Apply {
     }
 
     /// Fails a merge when the patient index has another person under `survivor`, the number it goes
-    /// into, than the one it states as `named`. A merge that states nobody is not compared.
-    async fn is_survivor(&self, survivor: &SourceIdentifier, named: &Stated) -> Result<(), Failed> {
-        let fits = self
+    /// into, than the one it states as `named`. A merge that states nobody is not compared. When the
+    /// number `is_changed` since the merge came, nothing of the two may differ: a twin has another
+    /// given name alone.
+    async fn is_survivor(
+        &self,
+        (survivor, is_changed): (&SourceIdentifier, bool),
+        named: &Stated,
+    ) -> Result<(), Failed> {
+        let compared = self
             .identity
-            .holder_fits(survivor, named, &OnBehalfOf::System);
-        if held_by(fits.await)? {
-            Ok(())
-        } else {
-            Err(refused(INTO_ANOTHER_PERSON))
+            .survivor_compared(survivor, named, &OnBehalfOf::System);
+        match held_by(compared.await)? {
+            Compared::Same => Ok(()),
+            Compared::Another | Compared::TwoPatients | Compared::BeforeTheirs => {
+                Err(refused(INTO_ANOTHER_PERSON))
+            }
+            _ if is_changed => Err(refused(NUMBER_CHANGED_SINCE)),
+            Compared::OtherName | Compared::OtherBirth | Compared::InDoubt => Ok(()),
         }
     }
 
@@ -445,17 +470,18 @@ impl Apply {
     /// while something about either of them that came before it is still on its way, and has it wait
     /// for the answer while a person is asked whose one of the numbers is.
     ///
-    /// When a message about `survivor` was refused, or dismissed since the merge came, only a merge
-    /// that says in full whom it takes the survivor for, `named`, goes on, since that is compared:
-    /// never where the identity source offers no patient search.
+    /// When a message about `survivor` was refused, or since the merge came was dismissed or was of
+    /// a patient who differs, only a merge that says in full whom it takes the survivor for,
+    /// `named`, goes on, since that is compared: never where the identity source offers no patient
+    /// search. Returns whether a patient who differs was sent there since the merge came.
     async fn in_turn(
         &self,
         item: &Claimed,
         event: Option<Uuid>,
         (survivor, named): (&SourceIdentifier, &Stated),
-    ) -> Result<(), Failed> {
+    ) -> Result<bool, Failed> {
         let Some(inbox) = self.inbox.as_ref() else {
-            return Ok(());
+            return Ok(false);
         };
         let turn = inbox
             .turn(Merge {
@@ -468,12 +494,13 @@ impl Apply {
             .await
             .map_err(|_unread| unavailable())?;
         match turn {
-            Turn::Now => Ok(()),
-            Turn::Dismissed | Turn::Refused { .. }
+            Turn::Now => Ok(false),
+            Turn::Changed | Turn::Dismissed | Turn::Refused { .. }
                 if named.tells() && self.identity.offers_patient_search() =>
             {
-                Ok(())
+                Ok(turn == Turn::Changed)
             }
+            Turn::Changed => Err(refused(NUMBER_CHANGED_SINCE)),
             Turn::Dismissed => Err(refused(BEHIND_DISCARDED)),
             Turn::Early => Err(Failed {
                 failure: Failure::Transient,
@@ -504,7 +531,7 @@ impl Apply {
     /// Fails the `item` when `patient` is another person than the one who has the number
     /// `local`, before the index replaces the one by the other, but when an operator said that they
     /// are the same. Returns what differs of one who goes to the index. While an operator is asked
-    /// whose the number is, or once that was dismissed after the update `event` came, a patient
+    /// whose the number is, and once that was dismissed until an update is applied, an update
     /// without a name or a birth date answers nothing.
     ///
     /// An index that states that it never writes one person over another decides itself, whatever an
@@ -512,7 +539,7 @@ impl Apply {
     /// the two are one, and for no patient without a name or a birth date.
     async fn is_the_holder(
         &self,
-        (item, event, is_merge): (&Claimed, Option<Uuid>, bool),
+        (item, is_merge): (&Claimed, bool),
         local: &SourceIdentifier,
         patient: &fhir_types::r4::patient::Patient,
     ) -> Result<&'static [NoticeKind], Failed> {
@@ -523,7 +550,7 @@ impl Apply {
                 .identity
                 .holder_compared(local, &stated, &OnBehalfOf::System);
             held_by(compared.await)?.compared
-        } else if self.is_asked_about(key, event).await? {
+        } else if self.is_asked_about(key, !is_merge).await? {
             Compared::Another
         } else {
             Compared::Same
@@ -564,13 +591,13 @@ impl Apply {
         }
     }
 
-    /// Whether an operator is asked whose the number of the item `key` is, or dismissed that after `event`
-    /// came.
-    async fn is_asked_about(&self, key: &WorkKey, event: Option<Uuid>) -> Result<bool, Failed> {
+    /// Whether an operator is asked whose the number of the item `key` is, or, for an update,
+    /// dismissed that since one was applied.
+    async fn is_asked_about(&self, key: &WorkKey, is_update: bool) -> Result<bool, Failed> {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(false);
         };
-        let asked = inbox.is_asked_about(key, event).await;
+        let asked = inbox.is_asked_about(key, is_update).await;
         asked.map_err(|_unread| unavailable())
     }
 

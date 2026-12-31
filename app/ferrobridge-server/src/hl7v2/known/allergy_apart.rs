@@ -105,7 +105,8 @@ pub(super) async fn unless_undecided(
 impl Settling<'_> {
     /// Passes over each allergy the message changes or deletes in another record of its
     /// patient than the one the rest goes into, and tells of it. `others` changes what the
-    /// message changes beside its allergies.
+    /// message changes beside its allergies. Where the rest was stored in the record of
+    /// somebody else than the number names now, the commit refuses such a change.
     ///
     /// # Errors
     ///
@@ -116,6 +117,9 @@ impl Settling<'_> {
         others: Ingest<'_>,
         (bundle, unmapped, provenance): (&Value, UnmappedEntries, &Provenance),
     ) -> Result<(), Refused> {
+        if self.allergies.is_elsewhere {
+            return Ok(());
+        }
         let updates = self.allergies.updates.values();
         let changed: BTreeSet<String> = updates
             .map(|update| update.binding.ehr_id.clone())

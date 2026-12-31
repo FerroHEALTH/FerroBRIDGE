@@ -23,6 +23,7 @@ use super::asks::NUMBER_IN_QUESTION;
 use super::bodies::Body;
 use super::bodies::{body_context, clear_bodies};
 use super::event::{Change, Event};
+use super::order::note_applied;
 use super::question::{LOOKS_AGAIN, answered};
 use crate::failures::same_patient::asks_of;
 use crate::failures::{Failed, Link, REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
@@ -220,7 +221,7 @@ const GIVEN_BACK: &str = "UPDATE inbound_work w SET \
        park_reason = CASE WHEN kept.waits THEN COALESCE($7, park_reason) \
          WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
        is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
-       holder = NULL, leased_until = NULL, updated_at = now() \
+       holder = NULL, leased_until = NULL, merges_in = NULL, merges_into = NULL, updated_at = now() \
      FROM (SELECT o.source_id, o.tenant, o.entity_key, o.generation = $4 \
          AND (CASE WHEN $7::text IS NULL THEN $5 IN ('defer', 'await') \
            AND o.index_asked_at IS NOT NULL ELSE $5 = 'await' END) AS waits \
@@ -329,6 +330,7 @@ impl InboxStore {
                 key_id: key_id.as_str(),
                 bytes: sealed.as_slice(),
                 survivor: body.survivor.as_deref(),
+                is_compared: body.is_compared,
             }),
         )
         .await?;
@@ -402,6 +404,9 @@ impl InboxStore {
         let same = kept.map(|(same, _)| same);
         if is_applied && same.is_some() {
             answered(&mut tx, &item.key, true).await?;
+            if let Some(event) = item.event {
+                note_applied(&mut tx, &item.key, event).await?;
+            }
         }
         if same == Some(true) && how == "done" {
             applied(&mut tx, &item.key).await?;
@@ -653,6 +658,8 @@ pub(super) struct Sealed<'a> {
     bytes: &'a [u8],
     /// The number of the patient the event merges its own into.
     survivor: Option<&'a str>,
+    /// Whether that patient is compared with the identity source.
+    is_compared: bool,
 }
 
 /// Stores `event` of `source_id` for `tenant` in `tx`, with its sealed
@@ -686,8 +693,8 @@ pub(super) async fn store_event(
     let body = body.filter(|body| !superseded || body.survivor.is_some());
     let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO inbound_event (source_id, dedupe_key, tenant, entity_key, change, stamp, \
-           body, body_key_id, superseded, survivor) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+           body, body_key_id, superseded, survivor, is_compared) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
          ON CONFLICT (source_id, dedupe_key) DO NOTHING RETURNING id",
     )
     .bind(source_id)
@@ -700,6 +707,7 @@ pub(super) async fn store_event(
     .bind(body.map(|body| body.key_id))
     .bind(superseded)
     .bind(body.and_then(|body| body.survivor))
+    .bind(body.is_some_and(|body| body.is_compared))
     .fetch_optional(&mut **tx)
     .await?;
     let Some(id) = inserted else {

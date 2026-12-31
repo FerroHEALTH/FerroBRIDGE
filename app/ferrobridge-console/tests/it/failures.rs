@@ -412,11 +412,9 @@ async fn an_unknown_tab_lane_state_or_size_is_refused_without_a_call() {
     );
 }
 
-#[tokio::test]
-async fn a_failure_shows_whole_with_its_history() {
-    let console = Console::start().await.expect("the console starts");
-    let (session, _) = console.sign_in().await.expect("the operator signs in");
-    let failure = Failure {
+/// Failure 41 whole, with its history.
+pub(crate) fn failure() -> Failure {
+    Failure {
         summary: summary(41, Lane::OmopEtl, State::NeedsMappingChange),
         place: Place {
             table: Some(String::from("measurement")),
@@ -439,12 +437,18 @@ async fn a_failure_shows_whole_with_its_history() {
         merge: None,
         behind: None,
         sent_again_at: None,
-    };
+    }
+}
+
+#[tokio::test]
+async fn a_failure_shows_whole_with_its_history() {
+    let console = Console::start().await.expect("the console starts");
+    let (session, _) = console.sign_in().await.expect("the operator signs in");
     mount(
         &console.bridge,
         "GET",
         "/operator/failures/41",
-        ResponseTemplate::new(200).set_body_json(failure),
+        ResponseTemplate::new(200).set_body_json(failure()),
     )
     .await;
     mount(

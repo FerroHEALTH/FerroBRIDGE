@@ -44,6 +44,9 @@ pub(super) struct Merge<'a> {
 pub(super) enum Turn {
     /// Nothing that came before it is open.
     Now,
+    /// Since the merge came, a patient was registered under the number it goes into who differs from
+    /// the one who had it.
+    Changed,
     /// The last message about the number it goes into was dismissed, or since the merge came the
     /// question whose that number is, whatever was applied after it.
     Dismissed,
@@ -65,7 +68,7 @@ pub(super) enum Turn {
 /// An item that a merge can have to wait for.
 #[derive(sqlx::FromRow)]
 struct Open {
-    /// The state of the item.
+    /// The state of the item, or `changed` when its number changed since the merge came.
     state: String,
     /// Why it waits for a person, or for the answer of one.
     park_reason: Option<String>,
@@ -75,7 +78,7 @@ struct Open {
     is_before: Option<bool>,
     /// Whether the record that waited there is cleared.
     is_cleared: bool,
-    /// Whether an operator settled it after the merge, or the merge never.
+    /// Whether an operator settled it after they retried the merge, or never retried that.
     is_settled_later: bool,
 }
 
@@ -100,6 +103,7 @@ impl Open {
                 is_cleared: self.is_cleared,
             },
             "discarded" if self.is_survivor && self.is_settled_later => Turn::Dismissed,
+            "changed" => Turn::Changed,
             "parked" | "discarded" => Turn::Now,
             _ if is_asked || awaits && self.is_before == Some(true) => Turn::InQuestion,
             _ => Turn::Early,
@@ -116,14 +120,28 @@ impl InboxStore {
     /// whether its source is on or off. An event without a record has no place in the order, so its
     /// patient is waited for.
     ///
+    /// The item says first which number it goes into, so that a registration there which differs and
+    /// is noted after this look waits for the merge.
+    ///
     /// # Errors
-    /// Returns [`sqlx::Error`] when the statement fails.
+    /// Returns [`sqlx::Error`] when a statement fails.
     pub(super) async fn turn(&self, merge: Merge<'_>) -> Result<Turn, sqlx::Error> {
+        sqlx::query(
+            "UPDATE inbound_work SET merges_in = $4, merges_into = $5 \
+             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
+        )
+        .bind(merge.item.source_id)
+        .bind(&merge.item.tenant)
+        .bind(&merge.item.entity)
+        .bind(merge.system)
+        .bind(merge.survivor)
+        .execute(self.pool())
+        .await?;
         let open: Vec<Open> = sqlx::query_as(
             "SELECT w.state, w.park_reason, w.entity_key = $6 AS is_survivor, \
                first.id < $4 AS is_before, s.kind = 'mllp' AND first.id IS NULL AS is_cleared, \
-               COALESCE(w.settled_at > (SELECT m.settled_at FROM inbound_work m \
-                 WHERE m.source_id = $1 AND m.tenant = $2 AND m.entity_key = $3), true) \
+               COALESCE(w.settled_at > (SELECT said.retried_at FROM inbound_event said \
+                 WHERE said.id = $7), true) \
                  AS is_settled_later \
              FROM inbound_source s \
              CROSS JOIN LATERAL (SELECT $5::text AS tenant UNION SELECT t.tenant FROM inbound_tenant t \
@@ -147,10 +165,16 @@ impl InboxStore {
                AND w.state IN ('pending', 'running') \
              UNION ALL \
              SELECT 'discarded', NULL, true, NULL, false, true FROM inbound_event said \
-             JOIN inbound_work m ON m.source_id = $1 AND m.tenant = $2 AND m.entity_key = $3 \
              JOIN inbound_work w ON w.entity_key = $6 \
                AND w.question_dismissed_at > said.received_at \
-               AND w.question_dismissed_at > COALESCE(m.settled_at, '-infinity') \
+               AND w.question_dismissed_at > COALESCE(said.retried_at, '-infinity') \
+             WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
+               WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5)) \
+             UNION ALL \
+             SELECT 'changed', NULL, true, NULL, false, true FROM inbound_event said \
+             JOIN inbound_work w ON w.entity_key = $6 \
+               AND COALESCE(w.holder_changed_event_id > said.id, w.holder_changed_at > said.received_at) \
+               AND w.holder_changed_at > COALESCE(said.retried_at, '-infinity') \
              WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
                WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5))",
         )

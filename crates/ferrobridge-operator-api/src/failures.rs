@@ -162,6 +162,19 @@ pub struct Merge {
     pub from: String,
     /// The number that goes on.
     pub into: String,
+    /// Whether something about the number that goes on was applied after the merge was sent, so
+    /// that it can be somebody else's by now.
+    #[serde(default)]
+    pub into_applied_since: bool,
+    /// Whether the bridge compares nobody before it applies the merge, since its message names whom
+    /// it goes into by no given name and birth date, or the patient index offers no search. A retry
+    /// then has to state the merge as [`Retry::confirmed`].
+    #[serde(default)]
+    pub needs_confirmation: bool,
+    /// How often something about the number that goes on was applied, or sent to the patient index
+    /// for a patient who differs. A confirmation holds for the count it was given for.
+    #[serde(default)]
+    pub changes: u64,
 }
 
 impl std::fmt::Debug for Merge {
@@ -285,8 +298,22 @@ pub enum EntryKind {
     SamePatient,
 }
 
-/// The body of `POST /operator/failures/retry`, `/same-patient` and `/dismiss`: the failures
-/// an operator selected and why.
+/// The body of `POST /operator/failures/retry` and `/same-patient`: the failures an operator
+/// selected and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Retry {
+    /// The selected failures.
+    pub ids: Vec<u64>,
+    /// Why, in the operator's words.
+    pub reason: String,
+    /// The [`Merge`] of the one selected failure as it was read, which says that the operator
+    /// compared its two numbers. One that needs a confirmation is not applied without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed: Option<Merge>,
+}
+
+/// The body of `POST /operator/failures/dismiss`: the failures an operator selected and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settle {
@@ -367,6 +394,9 @@ pub enum OutcomeKind {
     /// A merge of two patients waits for a decision of its own, and the failure stays open: the
     /// message before it is dropped, or it was retried or answered together with other failures.
     MergeStays,
+    /// The merge it is about needs a confirmation, and none was given or it was given before
+    /// something else came about the number it goes into; nothing changes.
+    NotConfirmed,
     /// Whose the number is, is answered in the patient index and not here; nothing changes.
     AnsweredInTheIndex,
 }

@@ -830,6 +830,7 @@ mod authors;
 mod backlog;
 mod certificate;
 mod clinician;
+mod confirmed;
 mod correction_record;
 mod dismissed;
 mod disposition;

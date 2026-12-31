@@ -77,6 +77,8 @@ export const nl: ConsoleMessages = {
         'test-sent': 'Het testbericht is verstuurd.',
         'test-nowhere': 'Er is nog geen bestemming opgeslagen, dus er ging geen testbericht uit.',
         'test-failed': 'Een bestemming nam het testbericht niet aan. Het audit trail legt de test vast.',
+        'merge-not-confirmed':
+            'De samenvoeging is niet toegepast. Die is niet bevestigd, of er kwam iets binnen over het nummer waar die in opgaat sinds je keek. Kijk opnieuw van wie beide nummers zijn.',
         'same-patient-resend': 'Vastgelegd als één patiënt. Laat het bericht nu opnieuw versturen.',
         'same-patient-index':
             'Hier is niets vastgelegd. Beantwoord dit in de patiëntenindex, onder Dezelfde patiënt?. Staat daar geen vraag: handel de geweigerde registratie af onder Fouten, of laat de bron deze persoon volledig registreren.',
@@ -90,6 +92,14 @@ export const nl: ConsoleMessages = {
             title: `Nieuwe poging gevraagd voor ${count} van de geselecteerde fouten`,
             description:
                 'De andere zijn gesloten, alleen hun afzender kan ze opnieuw sturen, of er wacht een samenvoeging van twee patiënten in. Beslis over een samenvoeging op haar eigen pagina.',
+        }),
+        'failures-retried-merge': (count: number) => ({
+            title:
+                count === 0
+                    ? 'De samenvoeging blijft'
+                    : `Nieuwe poging gevraagd voor ${count}, en een samenvoeging blijft`,
+            description:
+                'In een geselecteerde fout wacht een samenvoeging van twee patiënten. Probeer die fout apart opnieuw.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? '1 fout afgewezen' : `${count} fouten afgewezen`,
@@ -425,6 +435,14 @@ export const nl: ConsoleMessages = {
         reasonHint: 'Eén korte regel. Het auditlog bewaart die met uw naam.',
         nobody: 'Niemand',
         assignTo: 'Toewijzen aan',
+        confirming: {
+            title: 'Deze twee patiënten samenvoegen?',
+            line: 'De bridge weet niet van wie deze twee nummers zijn. Kijk eerst in het bronsysteem.',
+            confirm: 'Samenvoegen',
+            compared: 'Ik heb gekeken: beide nummers zijn van één patiënt',
+            unread: 'Deze fout kon niet worden gelezen',
+            unreadLine: 'Sluit dit en probeer het nog eens, of open de fout.',
+        },
         retrying: {
             title: (count: number) => (count === 1 ? '1 fout opnieuw proberen?' : `${count} fouten opnieuw proberen?`),
             line: 'Elke lane draait haar fouten opnieuw. Een record van de FHIR-facade of HL7 v2 komt alleen opnieuw van zijn afzender.',
@@ -475,12 +493,17 @@ export const nl: ConsoleMessages = {
             title: 'Een samenvoeging van twee patiënten wacht',
             from: 'Nummer dat vervalt',
             into: 'Gaat verder onder',
+            since: 'Kijk van wie het nummer nu is waar deze in opgaat',
+            sinceLine:
+                'Na het versturen van deze samenvoeging is er iets toegepast op dat nummer. Het kan nu van iemand anders zijn.',
             held: {
                 'merge-awaits-registration':
                     'Een van de twee patiënten is niet op tijd geregistreerd. Kijk of beiden geregistreerd zijn.',
                 'merge-older-than-applied':
                     'De samenvoeging is ouder dan wat is toegepast op het nummer dat vervalt, dat nu van iemand anders kan zijn.',
                 'merge-behind-discarded': 'Een eerder bericht over een van de twee nummers is afgewezen.',
+                'merge-number-changed-since':
+                    'Nadat deze samenvoeging binnenkwam, is onder het nummer waar die in opgaat een patiënt met een andere voornaam of geboortedatum naar de patiëntenindex gestuurd, of een bericht waarin een van de twee ontbreekt. Dat nummer kan nu van iemand anders zijn.',
                 'merge-number-in-question':
                     'Een van de twee nummers staat hier zelf nog open, dus het is niet zeker van wie het is. Een juist bericht over dat nummer start deze samenvoeging vanzelf. Komt dat niet, wijs dat andere dan eerst af en probeer deze daarna opnieuw. Eerder opnieuw proberen verandert niets.',
                 'merge-into-another-person':

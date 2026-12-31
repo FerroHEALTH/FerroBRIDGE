@@ -505,7 +505,8 @@ async fn a_failure_retries_parks_and_an_operator_settles_it() -> Result<(), Box<
         inbox
             .settle(
                 &retried,
-                &decided(Decision::Retry, "the patient was corrected")
+                &decided(Decision::Retry, "the patient was corrected"),
+                None
             )
             .await?
     );
@@ -516,13 +517,17 @@ async fn a_failure_retries_parks_and_an_operator_settles_it() -> Result<(), Box<
     assert_eq!(
         Settled::Done,
         inbox
-            .settle(&discarded, &decided(Decision::Discard, "a test record"))
+            .settle(
+                &discarded,
+                &decided(Decision::Discard, "a test record"),
+                None
+            )
             .await?
     );
     assert_eq!(
         Settled::NotWaiting,
         inbox
-            .settle(&discarded, &decided(Decision::Retry, "again"))
+            .settle(&discarded, &decided(Decision::Retry, "again"), None)
             .await?,
         "a settled item is no longer parked"
     );
@@ -605,7 +610,11 @@ async fn a_parked_item_enters_the_failures_queue_and_its_settlement_follows()
     assert_eq!(
         Settled::Done,
         inbox
-            .settle(&key, &decided(Decision::Retry, "the patient was corrected"))
+            .settle(
+                &key,
+                &decided(Decision::Retry, "the patient was corrected"),
+                None
+            )
             .await?
     );
     let waiting = queue.one(failure.id).await?.ok_or("the failure is kept")?;
@@ -683,12 +692,12 @@ async fn a_removal_is_no_failure_and_a_person_settles_it() -> Result<(), Box<dyn
         let retry = decided(Decision::Retry, "the source has the patient again");
         assert_eq!(
             Settled::Done,
-            inbox.settle(&key, &retry).await?,
+            inbox.settle(&key, &retry, None).await?,
             "{told}: a retry"
         );
         assert_eq!(
             Settled::NotWaiting,
-            inbox.settle(&key, &retry).await?,
+            inbox.settle(&key, &retry, None).await?,
             "{told}: it is under way"
         );
         let worker = Uuid::new_v4();
@@ -699,7 +708,7 @@ async fn a_removal_is_no_failure_and_a_person_settles_it() -> Result<(), Box<dyn
         let dismiss = decided(Decision::Discard, "the patient left");
         assert_eq!(
             Settled::Done,
-            inbox.settle(&key, &dismiss).await?,
+            inbox.settle(&key, &dismiss, None).await?,
             "{told}: a dismissal"
         );
         let kept = queue.one(asked.id).await?.ok_or("the entry is kept")?;

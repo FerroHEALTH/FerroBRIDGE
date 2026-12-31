@@ -606,34 +606,31 @@ impl IdentitySource {
         }
     }
 
-    /// Returns whether who has the `number` can be the person a merge states as `named`, on behalf
-    /// of `on_behalf`: nobody has it, or they are not another person. Of a name or a birth date
-    /// that is stated alone, nothing may differ.
+    /// Compares the person a merge states as `named` with who has the `number`, on behalf of
+    /// `on_behalf`: the same when nobody has it, and another one when what is stated alone, a name
+    /// or a birth date, differs.
     ///
     /// # Errors
     /// Returns the errors of [`IdentitySource::holder_compared`].
-    pub async fn holder_fits(
+    pub async fn survivor_compared(
         &self,
         number: &SourceIdentifier,
         named: &Stated,
         on_behalf: &OnBehalfOf,
-    ) -> Result<bool, DemographicsError> {
+    ) -> Result<Compared, DemographicsError> {
         if named.given.is_empty() && named.birth.is_none() {
-            return Ok(true);
+            return Ok(Compared::Same);
         }
         let Held { since, named: held } = self.held(number, on_behalf).await?;
         let Some(held) = held else {
             uncompared();
-            return Ok(true);
+            return Ok(Compared::Same);
         };
         let compared = self.nearest_holder((number, named), &held, since).await;
         Ok(match compared {
-            Compared::Same => true,
-            Compared::OtherName | Compared::OtherBirth => named.tells(),
-            Compared::Another
-            | Compared::InDoubt
-            | Compared::TwoPatients
-            | Compared::BeforeTheirs => false,
+            Compared::Same => Compared::Same,
+            _ if !named.tells() => Compared::Another,
+            compared => compared,
         })
     }
 

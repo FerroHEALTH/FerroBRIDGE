@@ -472,6 +472,8 @@ When yours does not offer the question, say so with `offers_patient_search = fal
 [`[identity_source]`](configuration.md). The bridge then stores as 0.0.49 did, and **these patients are as unprotected as before**: a
 number that was given to somebody else leads to the record of the first patient. The patient a merge goes into is not
 compared either. A merge into a number whose registration was refused or dismissed then waits for a person, also when it names that patient in full.
+A merge that waits by itself is still applied when a patient who differs was registered under the number it goes into meanwhile, since nobody
+saw that they differ. Only a registration without a given name or a birth date has a person asked about it.
 
 The setting opens nothing but an answer that the question is not offered (`404`, `405` or `501`). A missing right (`401`, `403`), a timeout and a fault
 of the index (`5xx`) still store nothing. An index that does answer is still compared. While the setting stands, readiness reports `patient-index` as
@@ -878,13 +880,18 @@ faster than the bridge applies them, as when an interface engine sends what it k
   it goes into, by a given name and a birth date, is parked as `merge-behind-discarded`, also when a later message about the number was applied. When the bridge cleared that message meanwhile (`parked_body_retention`), the merge is parked as
   `merge-number-in-question`, and a later message about the number that is applied starts it still. When none comes, discard the entry of the
   number first, and retry the merge after that. A retry before that only has it wait again.
+- A merge that waits and does not name the patient it goes into, by a given name and a birth date, is not applied by itself when a patient with
+  another given name or birth date was sent to the patient index under that number after the merge came, nor when a message without one of
+  the two was. It is parked as `merge-number-changed-since`, since the number can be somebody else's by then. A merge that does name its
+  patient is applied then only when the patient index has the same given name and birth date, so a twin is asked about too. Look in the source system whether both numbers are of one patient, and retry the merge or discard it.
 - A merge into a number whose registration was refused for another reason is sent to the identity source when it names the patient it goes
   into, and waits when it does not. When the identity source refuses it, it is parked as `feed-refused`. The correction of the
   registration starts it by itself in both cases.
 - A merge states the patient it goes into (PID-5 and PID-7). When the patient index has another person under that number, by the rule of
-  [another person](#a-number-of-another-person), nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
+  [another person](#a-number-of-another-person), both the given name and the birth date differ, and nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
   again. When the message names only one of the two, a given name or a birth date, that one has to agree. A merge that names neither is
-  not compared.
+  not compared. The number can be given to somebody else while a merge waits for you. The entry says when something about the number it
+  goes into was applied after the merge was sent: look whose that number is now, before you retry.
 - A merge recorded before the last message about its old number is not applied by itself, since the number can be
   somebody else's by now. The answer is `AA` with a warning at MRG-1, and the merge is parked with the reason
   `merge-older-than-applied`. Look in the source system whether both numbers are of one patient. Retry the entry to have the
@@ -898,6 +905,12 @@ faster than the bridge applies them, as when an interface engine sends what it k
   in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
   another person, changes nothing. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
   say whose number it is.
+- When a merge that ends the number waits behind the refused message, the number can be somebody else's after it, such as a twin's. So a
+  later message with another given name or another birth date than the refused one is no correction then, and the entry stays open for
+  an operator. The same holds when the refused message left out one of the two. A later message is a correction when both it and the merge
+  state a time in EVN-2 and its own is earlier: give it the time the refused message had. MSH-7 does not count here. When the source cannot
+  do that and it is the same patient, answer `number-of-another-person` with **One patient**, or discard the refused message, and then
+  decide about the merge.
 - **FerroPIX v0.0.79 and later decides whose a number is, and one person answers there, once.** The bridge reads in the
   `CapabilityStatement` of the patient index that it never writes one person over another, at the moment it finds another person
   under a number. It then sends the whole registration once and asks nobody here. FerroPIX keeps it, and the entry reads
@@ -929,12 +942,15 @@ faster than the bridge applies them, as when an interface engine sends what it k
   - A merge of a patient who is another person stays a question for an operator here, since FerroPIX does not ask about it.
 - A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
 - An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".
+  When the merge does not say in full whom it goes into, or your patient index offers no search, the console repeats both numbers and asks you to
+  confirm that you compared them. When something came about the number it goes into since you looked, nothing is applied and you look again.
   When you retry several entries at once, one with an HL7 v2 merge in it stays (`merge-stays`): decide about it by itself. A merge from a
   [webhook source](../integrate/inbound.md#resolve-and-apply) is retried with the others, and its entry shows no numbers.
 - A discard drops the refused message alone. When a merge waits behind it, the entry stays open with the reason
   `merge-behind-discarded`: retry it to have the merge applied, or discard it too. Updates without a merge among them go on by themselves,
-  with one exception. When you discard a message that asked whose the number is, a message that was already waiting and leaves out the given name
-  or the birth date is not applied: the entry opens again and asks the same about that message, until one that states both is applied. A retry
+  with one exception. When you discard a message that asked whose the number is, a message that leaves out the given name
+  or the birth date is not applied, whether it waited already or comes later: the entry opens again and asks the same about that message,
+  until one that states both is applied. A retry
   of a merge behind such a message asks this first.
 - After `[inbound] parked_body_retention` (7 days unless set) the bridge clears the records that wait there. When a merge was among them, the
   history of the entry says so: do the merge in the patient index by hand, or let the sender send it again.
@@ -1456,7 +1472,10 @@ although the rest of it is stored:
   again, with its MSH-10 as it was. The bridge stores what is missing and nothing twice, and answers
   `AA`. While the cause stands, it is `AE` again. An allergy that is wrong itself has to come
   corrected, in a new message.
-- **The entry closes** by itself once that allergy is stored, from this message or a later one. A
+- **The entry closes** by itself once that allergy is stored, from this message or a later one. It closes
+  only for the record of the same patient, also when that was merged since: the same allergy of somebody else who has the number now closes
+  nothing. An entry that a release before 0.0.52 listed names no record, so no message closes it: dismiss it by hand once the allergy is
+  in the record ([after the upgrade](upgrades.md#allergies-that-are-missing-in-a-record-0052)). A
   later list without the allergy does not close it, since nothing says that it was a mistake: ask
   the sender, and close the entry by hand.
 
@@ -1887,7 +1906,7 @@ ERR-8.
 | A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
 | An allergy the CDR refuses for its content (`400`, `422`) or has no template for, or one that is not changed or waits for an earlier message ([what to do](#an-allergy-the-cdr-does-not-take)) | `AE` | `207` at that AL1-3 or IAM-3, first of all. **The rest of the message is stored** |
 | The same message again, with an allergy that was not stored the first time and is now | `AA` | none, and nothing else is stored again |
-| The same message again, with an allergy that is missing, after its patient number went to another record | `AE` | `204` at PID-3, and nothing is committed. The queue lists the message as `number-names-another-record` |
+| The same message again, with an allergy that is missing, after its patient number went to another record | `AE` | `204` at PID-3, and nothing is committed. The queue lists the message as `number-names-another-record`, and the entry of the missing allergy stays open, also when the other record holds the same allergy |
 | The same message again, of which another part was not stored the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |

@@ -314,7 +314,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `a-create-got-no-answer`, `message-refused`, `message-rejected`, `clinician-not-named`, `source-paused`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `visit-begins-at-its-end`, `visit-to-be-ended`, `visit-before-of-another-patient`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
 `not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `an-earlier-message-gets-no-answer`, `may-stand-twice`, `left-out-at-first-delivery`, `differs-from-first-delivery`, `visit-not-withdrawn`, `document-empty`, `value-lost`, `file-type-unknown`, `file-encoding-unknown`, `file-unreadable`, `result-taken-back`, `changed-result-replaced`, `changed-result-stands`, `changed-result-unclear`, `changed-document-replaced`, `changed-document-unclear`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `organism-unclear`, `organism-renamed`, `organism-taken-back`, `organism-beside-final`, `organism-beside-earlier`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-absent-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `result-stands-twice`, `result-not-found-again`, `correction-unnumbered`, `correction-unclear`, `changed-while-stored`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
-`number-of-another-person`, `number-of-two-patients`, `number-names-another-record`, `patient-index-without-patient-search`, `merge-awaits-registration`, `merge-older-than-applied`, `merge-behind-discarded`, `merge-number-in-question`, `merge-into-another-person`, `patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-awaits-decision`, `vaccination-date-left-out`, `test-map-unanswered`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `authority-without-universal-id`, `authority-id-of-wrong-type`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `patient-removed-at-source`, `draft-open`,
+`number-of-another-person`, `number-of-two-patients`, `number-names-another-record`, `patient-index-without-patient-search`, `merge-awaits-registration`, `merge-older-than-applied`, `merge-behind-discarded`, `merge-number-changed-since`, `merge-number-in-question`, `merge-into-another-person`, `patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-awaits-decision`, `vaccination-date-left-out`, `test-map-unanswered`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `authority-without-universal-id`, `authority-id-of-wrong-type`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `patient-removed-at-source`, `draft-open`,
 `allergy-left-out`, `allergy-awaits-earlier-message`, `allergies-deleted`, `allergy-without-allergen`, `allergy-action-unknown`, `allergy-in-words`, `allergy-stored-in-words`, `allergy-in-words-beside-another`, `allergy-not-taken`, `allergy-erroneous`, `allergy-called-erroneous`, `allergy-update-unknown`, `allergy-delete-unknown`, `allergy-unclear`, `allergy-contradicted`, `allergy-not-the-same`, `allergy-list-differs`, `allergy-late`, `allergy-changed-in-record`, `allergy-without-template`, `allergy-refused`, `allergy-awaits-decision`, `allergy-in-other-record`, `allergy-not-changed`,
 `segment-not-in-record`, `result-not-in-record`, `result-without-value`, `result-value-deleted`, `range-not-in-record`, `file-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
 `another-persons-record`, `mixed`, `number-not-kept`) and the
@@ -364,6 +364,10 @@ reason. An entry on allergies that came in words (`allergy-stored-in-words`,
 `says` of it, once somebody did. It lists at most 50 without an answer and then at most 50 with one,
 the newest first, and `waiting` counts all without one. No document here holds the words.
 An open entry about a merge of two patients names both numbers in `merge`, `from` for the one that ends and `into` for the one that goes on.
+`into_applied_since` is `true` when something about the number that goes on was applied after the merge was sent: look whose number it is now before you retry.
+`needs_confirmation` is `true` when the bridge compares nobody before it applies the merge, since the message does not
+name the patient it goes into by a given name and a birth date, or since the patient index offers no search. `changes`
+counts what came about the number that goes on.
 An open entry of a patient event also says what waits `behind` it: how many `messages`, and how many of them are `merges`,
 with the merges of other patients into this number that wait for the answer
 ([the order of a sender's messages](hl7v2-face.md#the-order-of-a-senders-messages)).
@@ -385,7 +389,14 @@ each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
 `sender-resends`, `not-readable`, `report-not-reached` or `report-changed` for a dismissed HL7 v2 result whose report
 still says that it is in dispute, `merge-stays` for a dismissed patient event with a merge behind it, which stays open for a decision about the
 merge, and for one with an HL7 v2 merge in it that was retried together with others, which only a retry of its own applies, or `needs-decision` for one of the lane
-`patient-record`, which a person moves or dismisses) and the started `run`. A
+`patient-record`, which a person moves or dismisses) and the started `run`.
+
+A merge whose `needs_confirmation` is `true` puts two patients together that nobody compared. Look in the source system
+whether both numbers are of one patient, and send the entry's `merge` back unchanged as `confirmed`, with that entry alone in `ids`. Without it, or when
+something came about the number that goes on after you read the entry, the outcome is `not-confirmed` and the entry
+stays as it was: read it again. The same holds for `/same-patient`.
+
+A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
 
@@ -1108,7 +1119,9 @@ Settles one parked item from `{"tenant", "entity", "settlement", "reason"}`,
 `settlement` being `retry` or `discard`; `204`. The subject of the
 operator's token and the reason are recorded with it. A blank reason answers
 `400` [`reason-required`](problems.md#reason-required), and an entity with no
-parked item `404` [`not-parked`](problems.md#not-parked).
+parked item `404` [`not-parked`](problems.md#not-parked). The retry of a merge whose failure says
+`needs_confirmation` takes that `merge` as `confirmed`, and answers `409`
+[`merge-not-confirmed`](problems.md#merge-not-confirmed) without it.
 
 ### `POST /operator/sources/{id}/replay`
 

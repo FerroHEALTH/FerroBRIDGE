@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 
 import {
+    Alert,
+    AlertDescription,
+    AlertTitle,
+    Checkbox,
     ConfirmDialog,
+    DefinitionList,
     Label,
     Select,
     SelectContent,
@@ -13,10 +18,11 @@ import {
     type Tone,
 } from '@ferrohealth/ui';
 import { router } from '@inertiajs/react';
-import { useState } from 'react';
+import { TriangleAlertIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
-import type { Assignee, FailureState, FailureSummary } from '@/types/failures';
+import type { Assignee, FailureState, FailureSummary, Merge } from '@/types/failures';
 
 /** The tone each state of a failure takes: what needs a change, what waits, what is closed. */
 export const stateTones: Record<FailureState, Tone> = {
@@ -59,19 +65,86 @@ export function assigneeName(subject: string, assignees: readonly Assignee[]): s
     return assignees.find((assignee) => assignee.subject === subject)?.name ?? subject;
 }
 
+/** What the read of the merge of one entry came to: `undefined` while it is under way. */
+type MergeRead = { merge: Merge | null } | 'failed' | undefined;
+
+/**
+ * The merge the entry `id` is about, read each time `isAsked` turns true, since a row of the list does
+ * not say it. `null` asks nothing.
+ */
+function useMergeOf(id: number | null, isAsked: boolean): MergeRead {
+    const [read, setRead] = useState<MergeRead>();
+    useEffect(() => {
+        if (id === null || !isAsked) return;
+        const leaving = new AbortController();
+        fetch(`/failures/${id}/merge`, { credentials: 'same-origin', cache: 'no-store', signal: leaving.signal })
+            .then(async (answer) => {
+                if (!answer.ok) throw new Error(String(answer.status));
+                const merge = (await answer.json()) as Merge | null;
+                if (!leaving.signal.aborted) setRead({ merge });
+            })
+            .catch(() => {
+                if (!leaving.signal.aborted) setRead('failed');
+            });
+        return () => {
+            leaving.abort();
+            setRead(undefined);
+        };
+    }, [id, isAsked]);
+    return read;
+}
+
+/** The two numbers of a merge that nobody compares, and the box an operator ticks who did. */
+function TwoNumbers({
+    merge,
+    isCompared,
+    onCompared,
+}: Readonly<{ merge: Merge; isCompared: boolean; onCompared: (isCompared: boolean) => void }>) {
+    const { failures: t, failure } = useConsoleMessages();
+    return (
+        <>
+            <DefinitionList
+                items={[
+                    { id: 'from', label: failure.merge.from, value: <span className="font-mono">{merge.from}</span> },
+                    { id: 'into', label: failure.merge.into, value: <span className="font-mono">{merge.into}</span> },
+                ]}
+            />
+            {merge.into_applied_since ? (
+                <Alert>
+                    <TriangleAlertIcon aria-hidden="true" className="stroke-warn" />
+                    <AlertTitle>{failure.merge.since}</AlertTitle>
+                    <AlertDescription>{failure.merge.sinceLine}</AlertDescription>
+                </Alert>
+            ) : null}
+            <Label className="items-start gap-3 py-1 leading-normal">
+                <Checkbox
+                    className="mt-0.5"
+                    checked={isCompared}
+                    onCheckedChange={(checked) => onCompared(checked === true)}
+                />
+                {t.confirming.compared}
+            </Label>
+        </>
+    );
+}
+
 /**
  * The confirmation of a retry, a dismissal, a move or that two are one patient, with the reason the
- * bridge records in its audit trail. The bridge goes back to the page with a notice of what became of each failure.
+ * bridge records in its audit trail. A merge that the bridge compares with nobody shows its two numbers
+ * and waits until the operator says that they did. `merge` is that of the one entry, and a retry from the
+ * list, which leaves it out, reads it when the dialog opens. The bridge goes back to the page with a notice of what became of each failure.
  */
 export function SettleDialog({
     action,
     ids,
+    merge: shown,
     open,
     onOpenChange,
     onDone,
 }: Readonly<{
     action: 'retry' | 'dismiss' | 'move' | 'same-patient';
     ids: readonly number[];
+    merge?: Merge | null;
     open: boolean;
     onOpenChange: (open: boolean) => void;
     onDone?: () => void;
@@ -80,26 +153,39 @@ export function SettleDialog({
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
     const words = { retry: t.retrying, dismiss: t.dismissing, move: t.moving, 'same-patient': t.samePatient }[action];
+    const asks = action === 'retry' && shown === undefined && ids.length === 1;
+    const read = useMergeOf(asks ? (ids[0] ?? null) : null, open);
+    const one = shown ?? (typeof read === 'object' ? read.merge : null);
+    const merge = one?.needs_confirmation ? one : null;
+    // Another state of the merge is another object, so what was ticked for the one before does not hold.
+    const [compared, setCompared] = useState<Merge | null>(null);
+    const isReady = merge ? compared === merge : !asks || typeof read === 'object';
+    const change = (next: boolean) => {
+        setCompared(null);
+        onOpenChange(next);
+    };
     const field = `failure-${action}-reason`;
     return (
         <ConfirmDialog
             open={open}
-            onOpenChange={onOpenChange}
-            title={words.title(ids.length)}
-            description={words.line}
-            confirmLabel={words.confirm}
+            onOpenChange={change}
+            title={merge ? t.confirming.title : words.title(ids.length)}
+            description={merge ? t.confirming.line : words.line}
+            confirmLabel={merge ? t.confirming.confirm : words.confirm}
             destructive={action === 'dismiss'}
-            processing={processing || reason.trim() === ''}
+            processing={processing || !isReady || reason.trim() === ''}
             onConfirm={() =>
                 router.post(
                     action === 'move' ? `/failures/${ids[0]}/move` : `/failures/${action}`,
-                    action === 'move' ? { reason: reason.trim() } : { ids: [...ids], reason: reason.trim() },
+                    action === 'move'
+                        ? { reason: reason.trim() }
+                        : { ids: [...ids], reason: reason.trim(), ...(merge ? { confirmed: merge } : {}) },
                     {
                         onStart: () => setProcessing(true),
                         onFinish: () => setProcessing(false),
                         onSuccess: () => {
                             setReason('');
-                            onOpenChange(false);
+                            change(false);
                             onDone?.();
                         },
                     },
@@ -107,6 +193,19 @@ export function SettleDialog({
             }
         >
             <div className="grid gap-2">
+                {merge ? (
+                    <TwoNumbers
+                        merge={merge}
+                        isCompared={compared === merge}
+                        onCompared={(isCompared) => setCompared(isCompared ? merge : null)}
+                    />
+                ) : null}
+                {asks && read === 'failed' ? (
+                    <Alert variant="destructive">
+                        <AlertTitle>{t.confirming.unread}</AlertTitle>
+                        <AlertDescription>{t.confirming.unreadLine}</AlertDescription>
+                    </Alert>
+                ) : null}
                 <Label htmlFor={field}>{t.reasonField}</Label>
                 <Textarea
                     id={field}
