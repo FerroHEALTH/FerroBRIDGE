@@ -175,7 +175,9 @@ export function SettleDialog({
             onConfirm={() =>
                 router.post(
                     action === 'move' ? `/failures/${ids[0]}/move` : `/failures/${action}`,
-                    action === 'move' ? { reason: reason.trim() } : { ids: [...ids], reason: reason.trim(), ...(merge ? { confirmed: merge } : {}) },
+                    action === 'move'
+                        ? { reason: reason.trim() }
+                        : { ids: [...ids], reason: reason.trim(), ...(merge ? { confirmed: merge } : {}) },
                     {
                         onStart: () => setProcessing(true),
                         onFinish: () => setProcessing(false),

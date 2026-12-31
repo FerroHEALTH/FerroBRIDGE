@@ -94,8 +94,12 @@ export const nl: ConsoleMessages = {
                 'De andere zijn gesloten, alleen hun afzender kan ze opnieuw sturen, of er wacht een samenvoeging van twee patiënten in. Beslis over een samenvoeging op haar eigen pagina.',
         }),
         'failures-retried-merge': (count: number) => ({
-            title: count === 0 ? 'De samenvoeging blijft' : `Nieuwe poging gevraagd voor ${count}, en een samenvoeging blijft`,
-            description: 'In een geselecteerde fout wacht een samenvoeging van twee patiënten. Probeer die fout apart opnieuw.',
+            title:
+                count === 0
+                    ? 'De samenvoeging blijft'
+                    : `Nieuwe poging gevraagd voor ${count}, en een samenvoeging blijft`,
+            description:
+                'In een geselecteerde fout wacht een samenvoeging van twee patiënten. Probeer die fout apart opnieuw.',
         }),
         'failures-dismissed': (count: number) => ({
             title: count === 1 ? '1 fout afgewezen' : `${count} fouten afgewezen`,
