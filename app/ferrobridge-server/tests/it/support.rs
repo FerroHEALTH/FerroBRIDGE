@@ -14,7 +14,7 @@ use ferrohealth_telemetry::section::Rendering;
 use std::error::Error;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tracing_subscriber::fmt::MakeWriter;
 use wiremock::MockServer;
@@ -653,6 +653,12 @@ pub(crate) fn settings() -> ServerSection {
     }
 }
 
+/// A second subscriber beside the one of a case. While there is one alone, `tracing` asks the
+/// thread that reaches a line first whether anybody reads it, and a thread of another case, which
+/// has no subscriber, switches that line off for all.
+static SECOND: LazyLock<tracing::Dispatch> =
+    LazyLock::new(|| tracing::Dispatch::new(tracing_subscriber::registry()));
+
 /// Returns a subscriber that writes the console of `rendering`, filtered by
 /// `filter`, to `writer`, as the family's console renders it.
 pub(crate) fn subscriber<W>(
@@ -665,6 +671,7 @@ where
     W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
 {
     use tracing_subscriber::layer::SubscriberExt as _;
+    LazyLock::force(&SECOND);
     tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::new(filter))
         .with(ferrohealth_telemetry::console::layer(
