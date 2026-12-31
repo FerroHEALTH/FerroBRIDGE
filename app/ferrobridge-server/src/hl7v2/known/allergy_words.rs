@@ -4,6 +4,7 @@
 //! What a sender and the failures queue are told of an allergy. No specification
 //! governs the words: our own design.
 
+use super::answer::LEFT_OUT_BEFORE;
 use crate::failures::words::{IN_WORDS, IN_WORDS_BESIDE};
 
 /// What a person or a sender is told of an allergy.
@@ -59,9 +60,17 @@ pub enum Word {
     OtherRecord,
     /// The one that stands could not be changed or deleted.
     NotChanged,
+    /// The first delivery of the message was stored without it, and its answer was lost.
+    LeftOutBefore,
 }
 
 impl Word {
+    /// Whether the allergy is in no record until a person puts its cause right, so that the
+    /// message is answered as one that is not stored whole.
+    pub(super) const fn is_missing(self) -> bool {
+        matches!(self, Self::NoTemplate | Self::Refused | Self::LeftOutBefore)
+    }
+
     /// Returns the field of the allergy it is about.
     pub(super) const fn field(self) -> usize {
         match self {
@@ -153,11 +162,11 @@ impl Word {
             ),
             Self::NoTemplate => (
                 "allergy-without-template",
-                "this allergy is not stored, and the rest of the message is: the CDR does not serve the template ferrobridge_patient_summary.v1.1.0 that an allergy is stored on. Once it does, the sender has to state this allergy again in a new message, since this one counts as received",
+                "this allergy is not stored, and the rest of the message is: the CDR does not serve the template ferrobridge_patient_summary.v1.1.0 that an allergy is stored on. Once it does, send the same message again: it stores what is missing, and nothing twice",
             ),
             Self::Refused => (
                 "allergy-refused",
-                "this allergy is not stored, and the rest of the message is: the CDR refuses its content. When nobody is named who recorded it (EVN-5), the CDR can ask for that: the sender names somebody, or the sending system stands as the author, with the grant for it in the CDR and `device_identifier_issuer` in the source. Then the sender has to state it again, corrected where it is wrong, in a new message, since this one counts as received",
+                "this allergy is not stored, and the rest of the message is: the CDR refuses its content, or that of more than eight others beside it. When nobody is named who recorded it (EVN-5), the CDR can ask for that: the sender names somebody, or the sending system stands as the author, with the grant for it in the CDR and `device_identifier_issuer` in the source. Once the cause is put right, send the same message again: it stores what is missing, and nothing twice. An allergy that is wrong itself has to come corrected, in a new message",
             ),
             Self::Awaits => (
                 "allergy-awaits-decision",
@@ -170,6 +179,10 @@ impl Word {
             Self::OtherRecord => (
                 "allergy-in-other-record",
                 "this changes or deletes an allergy that stands in the other record of a merged patient than the rest of the message goes into: that allergy is unchanged, and the rest of the message is stored, so correct it by hand",
+            ),
+            Self::LeftOutBefore => (
+                LEFT_OUT_BEFORE.0,
+                "this allergy is not stored: the first delivery of this message was stored without it and was not acknowledged. Send the same message again: it stores what is missing, and nothing twice",
             ),
             Self::NotChanged => (
                 "allergy-not-changed",

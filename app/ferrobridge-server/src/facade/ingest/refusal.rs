@@ -224,7 +224,31 @@ pub(super) fn of_contribution(error: &CdrError, mapped: &[Mapped]) -> Refused {
         ),
         _ => Refused::of_answer(&answer),
     };
-    naming_the_earlier(refused.with_upstream(error.upstream_status()), mapped)
+    let words = answer.issue().diagnostics().unwrap_or_default();
+    let refused = refused.with_upstream(error.upstream_status());
+    naming_the_earlier(refused.naming(words, mapped), mapped)
+}
+
+impl Refused {
+    /// Returns the `fullUrl` of each entry the CDR names in its refusal, none where it names
+    /// no version of the CONTRIBUTION.
+    #[must_use]
+    pub(crate) fn named(&self) -> &[String] {
+        &self.named
+    }
+
+    /// Returns this refusal of a CONTRIBUTION of `mapped` as one of the entries whose
+    /// versions `words`, those of the CDR, name.
+    // NOTE: ITS-REST 1.1.0, contribution_create, does not say how a refusal names a version;
+    // the reference CDR writes its place in the request, as `versions[1]`.
+    fn naming(mut self, words: &str, mapped: &[Mapped]) -> Self {
+        let places = words.split("versions[").skip(1);
+        let places = places.filter_map(|rest| rest.split_once(']')?.0.parse::<usize>().ok());
+        let named: BTreeSet<usize> = places.collect();
+        let named = named.into_iter().filter_map(|place| mapped.get(place));
+        self.named = named.map(|entry| entry.full_url.clone()).collect();
+        self
+    }
 }
 
 /// Returns `refused`, what the CDR answered to a contribution of `mapped`, with why beside it for

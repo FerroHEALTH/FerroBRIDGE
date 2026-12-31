@@ -709,7 +709,8 @@ fn refused_for<'s>(settled: &'s Settled, tally: &Tally) -> Option<(Location, &'s
 /// reasons `tally` holds why the message's visit, a specimen or something it
 /// says of a report is not kept: a warning beside an `AA`, as for a time nobody
 /// states, and for a visit the first error of a message nothing takes. What is
-/// kept as text is named beside an `AA` too.
+/// kept as text is named beside an `AA` too. An allergy that is in no record makes the
+/// `AA` an `AE`, and is named first.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
     if let (Some((order, _)), Some(first)) = (refused_for(settled, tally), errors.first_mut()) {
@@ -788,6 +789,13 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {
         errors.push(answer::left_aside(vec![Location::segment("OBR", 1)], why));
+    }
+    if code == Code::Accept {
+        let missing = known::answer::missing(&tally.notes);
+        if !missing.is_empty() {
+            errors.splice(0..0, missing);
+            return (Code::Error, errors);
+        }
     }
     (code, errors)
 }

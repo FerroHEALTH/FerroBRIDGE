@@ -539,6 +539,8 @@ impl Ingest<'_> {
             return Err(partly_consumed(mapped, &seen));
         }
         match provenance {
+            // Its number is its own, since a part of it is stored under it.
+            Provenance::Message { key, .. } if key.is_of_the_rest() => Ok(()),
             Provenance::Message { key, .. } => self.unused_number(key).await,
             Provenance::EachResource => Ok(()),
         }

@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ferrobridge_hl7v2::parse::Location;
+use fhir_types::codec::Value;
 
 use super::allergy_words::Word;
 use super::answer::{DIFFERS_BEFORE, LEFT_OUT_BEFORE, NOT_WITHDRAWN};
@@ -51,6 +52,32 @@ fn unread(error: &StoreError) -> Settled {
 }
 
 impl Face {
+    /// Has `known` pass over all but the allergies that are missing, for the message that is
+    /// `ready` where a part of it was stored before.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles when the identity map cannot be read.
+    pub(in crate::hl7v2) async fn only_what_is_missing(
+        &self,
+        ready: &Ready,
+        known: &mut Settling<'_>,
+    ) -> Result<(), Settled> {
+        let Provenance::Message { key, .. } = &ready.provenance else {
+            return Ok(());
+        };
+        if !known.stores_an_allergy() {
+            return Ok(());
+        }
+        let delivered = self.delivered(&ready.bundle, key).await?;
+        // What was committed and is not bound yet is finished first, as one message.
+        if delivered.is_bound && !delivered.is_unfinished {
+            let entries = ready.bundle.get("entry").and_then(Value::as_array);
+            known.pass_all_but_allergies(entries.map_or(0, <[Value]>::len));
+        }
+        Ok(())
+    }
+
     /// Returns the commit of an earlier delivery of the message that is `ready`, which
     /// was `refused` now, `None` when there is none.
     ///
@@ -109,6 +136,8 @@ struct Shown {
     who: String,
     /// What the queue knows it by.
     key: String,
+    /// What its sender is told of an allergy the first delivery was stored without.
+    missing: Option<Note>,
 }
 
 impl Settling<'_> {
@@ -186,7 +215,12 @@ impl Settling<'_> {
             if shown.is_none() && one.resource_type == "AllergyIntolerance" {
                 continue;
             }
-            let Shown { at, who, key } = shown.unwrap_or_else(|| {
+            let Shown {
+                at,
+                who,
+                key,
+                missing,
+            } = shown.unwrap_or_else(|| {
                 let at = match one.resource_type.as_str() {
                     VISIT => Location::segment("PV1", 1).with_field(19),
                     _ => Location::segment("MSH", 1).with_field(10),
@@ -195,8 +229,15 @@ impl Settling<'_> {
                     at,
                     who: String::new(),
                     key: format!("{uid}/{}", one.resource_type),
+                    missing: None,
                 }
             });
+            let (note, reason) = match missing {
+                Some(missing) if note == Note::LeftOutBefore => {
+                    (missing, Word::LeftOutBefore.told().1)
+                }
+                _ => (note, reason),
+            };
             self.open.push(Open {
                 key: format!("{key}/{code}"),
                 code,
@@ -213,11 +254,12 @@ impl Settling<'_> {
     /// that was to be stored.
     fn shown(&self, url: &str, uid: &str) -> Option<Shown> {
         let mut allergies = self.allergies.pending.iter();
-        if let Some((at, fields, key)) = allergies.find_map(|step| step.shown_for(url)) {
+        if let Some((at, fields, key, missing)) = allergies.find_map(|step| step.shown_for(url)) {
             return Some(Shown {
                 at,
                 who: format!("{fields}: "),
                 key: key.to_owned(),
+                missing: Some(missing),
             });
         }
         let doses = self.doses.iter().map(|one| (&one.url, &one.at));
@@ -229,6 +271,7 @@ impl Settling<'_> {
             at: at.clone(),
             who: String::new(),
             key: format!("{uid}/{}-{}", at.segment, at.sequence),
+            missing: None,
         })
     }
 }

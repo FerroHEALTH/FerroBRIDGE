@@ -204,7 +204,7 @@ pub(in crate::hl7v2) fn of_refusal(refusal: &Refusal) -> (Code, Vec<Error>) {
 pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
     match note {
         Note::Changed(why) => of_known(why).1,
-        Note::Allergy(word) => word.told().1,
+        Note::Allergy(word) | Note::Missing(word, _) => word.told().1,
         Note::OtherPatient => OTHER_PATIENT.1,
         Note::DocumentChanged => DOCUMENT_CHANGED.1,
         Note::DocumentUnclear => DOCUMENT_UNCLEAR.1,
@@ -288,6 +288,27 @@ pub(in crate::hl7v2) fn together(notes: &[(Location, Note)]) -> Vec<(Vec<Locatio
 pub(in crate::hl7v2) fn told(notes: &[(Location, Note)]) -> Vec<Error> {
     together(notes)
         .into_iter()
+        .filter(|(_, note)| !matches!(note, Note::Missing(..)))
         .map(|(at, note)| left_aside(at, text(note)))
         .collect()
+}
+
+/// Returns the errors of a message that was stored without the allergies `notes` name, each
+/// at its place and with its set id.
+// NOTE: HL7 v2.5.1 §2.9.2.2: one code answers a whole message, and an `AE` alone reaches a
+// person at a sender that reads no ERR.
+pub(in crate::hl7v2) fn missing(notes: &[(Location, Note)]) -> Vec<Error> {
+    let missing = notes.iter().filter_map(|(at, note)| {
+        let Note::Missing(word, set_id) = note else {
+            return None;
+        };
+        let set_id = set_id.map_or_default(|set_id| format!("set id {set_id}: "));
+        Some(Error {
+            severity: Severity::Error,
+            locations: vec![at.clone()],
+            code: ErrorCode::Application,
+            text: format!("{set_id}{}", word.told().1),
+        })
+    });
+    missing.collect()
 }

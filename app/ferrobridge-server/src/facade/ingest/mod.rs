@@ -157,6 +157,8 @@ pub struct Refused {
     earlier: Option<Arc<finish::Earlier>>,
     /// The entry that was refused for what stands, with the version it was compared with.
     standing: Option<Box<(String, String)>>,
+    /// The `fullUrl` of each entry the CDR names in its refusal.
+    named: Vec<String>,
 }
 
 /// A cause of a refusal that a lane names in words of its own.
@@ -239,6 +241,7 @@ impl Refused {
             cause: None,
             earlier: None,
             standing: None,
+            named: Vec::new(),
         }
     }
 
@@ -254,6 +257,7 @@ impl Refused {
             cause: None,
             earlier: None,
             standing: None,
+            named: Vec::new(),
         }
     }
 

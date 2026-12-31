@@ -174,9 +174,12 @@ impl From<StoreError> for Unsettled {
     }
 }
 
-/// What a sender is told of something its message brings, beside an `AA`.
+/// What a sender is told of something its message brings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Note {
+    /// An allergy is in no record for the reason of the word, with its set id: the message
+    /// is answered `AE`.
+    Missing(Word, Option<u16>),
     /// The document has no number, so nothing says whether it came before.
     Unnumbered,
     /// The message names no time for the document.
@@ -650,7 +653,7 @@ impl<'f> Settling<'f> {
         self.is_bare
             || !self.passed.is_empty()
             || self.next.is_some()
-            || !self.allergies.updates().is_empty()
+            || !self.allergies.updates.is_empty()
     }
 
     /// Returns `ingest` passing over what the record holds already, and making the
@@ -664,8 +667,8 @@ impl<'f> Settling<'f> {
             None => ingest,
         };
         ingest.with_results(
-            self.passed.clone(),
-            next.chain(self.allergies.updates().clone())
+            self.allergies.passing(&self.passed),
+            next.chain(self.allergies.changing())
                 .map(|(position, update)| (position, (update, Correction::default())))
                 .collect(),
         )
