@@ -19,7 +19,15 @@ import { useState } from 'react';
 
 import { Names } from '@/lib/names';
 import { useConsoleMessages } from '@/lang';
-import { AssignDialog, SettleDialog, assigneeName, failureLabel, isMessageGone, stateTones } from '@/lib/failures';
+import {
+    AssignDialog,
+    SettleDialog,
+    assigneeName,
+    failureLabel,
+    isMessageGone,
+    isUnstored,
+    stateTones,
+} from '@/lib/failures';
 import { runState } from '@/lib/runs';
 import type { FailureState, FailureSummary, FailuresPage, Lane, Tab } from '@/types/failures';
 
@@ -49,6 +57,7 @@ function SelectionActions({
     page,
     onDone,
 }: Readonly<{ ids: readonly number[]; page: FailuresPage; onDone: () => void }>) {
+    const unstored = page.rows.some((row) => ids.includes(row.id) && isUnstored(row));
     const t = useConsoleMessages().failures;
     const [open, setOpen] = useState<'retry' | 'assign' | 'dismiss' | null>(null);
     const toggle = (action: 'retry' | 'assign' | 'dismiss') => (next: boolean) => setOpen(next ? action : null);
@@ -81,7 +90,7 @@ function SelectionActions({
                 onDone={onDone}
             />
             <SettleDialog
-                action="dismiss"
+                action={!unstored ? 'dismiss' : ids.length === 1 ? 'settled' : 'some-unstored'}
                 ids={ids}
                 open={open === 'dismiss'}
                 onOpenChange={toggle('dismiss')}

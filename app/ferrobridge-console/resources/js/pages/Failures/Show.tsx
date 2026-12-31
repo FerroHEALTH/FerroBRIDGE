@@ -43,6 +43,7 @@ import {
     isMessageGone,
     isOnWords,
     isOpen,
+    isUnstored,
     stateTones,
 } from '@/lib/failures';
 import { shortId } from '@/lib/runs';
@@ -115,7 +116,7 @@ export default function FailuresShow({
     // Its number is another patient's now, and nothing says that the two were one: a person looks whose it is.
     const passedOn = decided && failure.reason_code === 'number-of-another-patient-now';
     // A message about such a composition: nothing of it is stored, and nobody keeps a copy of it.
-    const unstored = !decided && failure.reason_code === 'number-of-another-patient-now';
+    const unstored = isUnstored(failure);
     const onNumber = passedOn ? t.passedOn : unstored ? t.unstored : null;
     // An answer alone closes an entry on allergies in words.
     const asks = isOnWords(failure);

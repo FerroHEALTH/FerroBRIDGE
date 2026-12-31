@@ -458,6 +458,11 @@ export const nl: ConsoleMessages = {
             line: 'In het dossier verandert niets. Het auditlog bewaart wie haar sloot en waarom.',
             confirm: 'Sluiten',
         },
+        someUnstored: {
+            title: (count: number) => `Zijn deze ${count} afgehandeld?`,
+            line: 'Van een deel van deze berichten is niets opgeslagen, en de bridge bewaart geen kopie. Sluit ze pas als elk bericht opnieuw is gestuurd, of het dossier met de hand is verbeterd.',
+            confirm: 'Ze zijn afgehandeld',
+        },
         settled: {
             title: () => 'Is dit afgehandeld?',
             line: 'Van dit bericht is niets opgeslagen, en de bridge bewaart geen kopie. Sluit de melding pas als het bericht opnieuw is gestuurd, of het dossier met de hand is verbeterd.',
@@ -493,7 +498,7 @@ export const nl: ConsoleMessages = {
         },
         unstored: {
             title: 'Van dit bericht is niets opgeslagen',
-            fix: 'Wat het wijzigt kwam binnen onder een nummer dat nu van een andere patiënt is. Kijk van wie het bezoek, de uitslag of het document in het dossier is, en over wie dit bericht gaat. Laat de afzender het daarna opnieuw sturen, want de bridge bewaart geen kopie, of verbeter het dossier met de hand. Sluit deze melding pas daarna.',
+            fix: 'Wat het wijzigt kwam binnen onder een nummer dat nu van een andere patiënt is. Kijk van wie het bezoek, de uitslag of het document in het dossier is, en over wie dit bericht gaat. Sluit eerst de melding van dat bezoek, die uitslag of dat document. Laat de afzender het bericht daarna opnieuw sturen, want de bridge bewaart geen kopie, of verbeter het dossier met de hand. Sluit deze melding pas daarna.',
         },
         foundStep: 'Gevonden',
         removed: {
