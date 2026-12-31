@@ -30,8 +30,8 @@ use super::e2e::{BRIDGE, PSEUDONYMS, SECRET, STATUS_EVERY, SUBJECTS, bridge_conf
 use super::order::{Replica, replicas};
 use crate::inbound::apply::FEED_PATH;
 use crate::support::{
-    PDQ_PATH, PIX_PATH, PSEUDONYM, mount_holder, mount_nobody_once, mount_pseudonym, mount_unnamed,
-    pseudonym_answer,
+    PDQ_PATH, PIX_PATH, PSEUDONYM, mount_holder, mount_no_search, mount_nobody_once,
+    mount_pseudonym, mount_unnamed, pseudonym_answer,
 };
 
 /// The one who has each number at the index.
@@ -473,5 +473,36 @@ async fn a_number_handed_on_after_its_holder_was_told_misleads_one_message()
     mount_holder(&bed.index, OTHER, 1).await;
     assert_eq!(Compared::Another, one.compares("n-1", HOLDER).await?);
     assert_eq!(NEXT, one.takes("n-1", OTHER).await?, "who has it now");
+    Ok(())
+}
+
+/// An index without ITI-78 names no holder to compare with, so the pseudonym that is kept decides
+/// nothing by itself: it is asked for with each message.
+#[tokio::test]
+async fn an_index_without_iti_78_is_asked_for_the_pseudonym_of_each_message()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let bed = started().await?;
+    let [one, _] = bed.replicas.as_slice() else {
+        return Err("two replicas".into());
+    };
+    mount_no_search(&bed.index, (404, None), u8::MAX - 1).await;
+    let identity = one.identity.clone().offering_patient_search(false);
+    let (number, stated) = (number("n-1")?, stated(HOLDER)?);
+    let system = &OnBehalfOf::System;
+    for expected in [PSEUDONYM, NEXT] {
+        let (held, ()) = tokio::join!(
+            identity.held(&number, system),
+            identity.look_ahead(&number, system),
+        );
+        let found = identity.judged((&number, &stated), held?).await;
+        assert_eq!(Compared::Same, found.compared, "nobody to compare with");
+        let person = identity.pseudonym(&number, system).await?;
+        assert_eq!(expected, person.current().id());
+        // The index gives the number to somebody else, and announces nothing.
+        bed.answers_next().await;
+    }
     Ok(())
 }
