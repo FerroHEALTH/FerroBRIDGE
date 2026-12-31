@@ -78,7 +78,7 @@ struct Open {
     is_before: Option<bool>,
     /// Whether the record that waited there is cleared.
     is_cleared: bool,
-    /// Whether an operator settled it after the merge, or the merge never.
+    /// Whether an operator settled it after they retried the merge, or never retried that.
     is_settled_later: bool,
 }
 
@@ -140,8 +140,8 @@ impl InboxStore {
         let open: Vec<Open> = sqlx::query_as(
             "SELECT w.state, w.park_reason, w.entity_key = $6 AS is_survivor, \
                first.id < $4 AS is_before, s.kind = 'mllp' AND first.id IS NULL AS is_cleared, \
-               COALESCE(w.settled_at > (SELECT m.settled_at FROM inbound_work m \
-                 WHERE m.source_id = $1 AND m.tenant = $2 AND m.entity_key = $3), true) \
+               COALESCE(w.settled_at > (SELECT said.retried_at FROM inbound_event said \
+                 WHERE said.id = $7), true) \
                  AS is_settled_later \
              FROM inbound_source s \
              CROSS JOIN LATERAL (SELECT $5::text AS tenant UNION SELECT t.tenant FROM inbound_tenant t \
@@ -165,10 +165,9 @@ impl InboxStore {
                AND w.state IN ('pending', 'running') \
              UNION ALL \
              SELECT 'discarded', NULL, true, NULL, false, true FROM inbound_event said \
-             JOIN inbound_work m ON m.source_id = $1 AND m.tenant = $2 AND m.entity_key = $3 \
              JOIN inbound_work w ON w.entity_key = $6 \
                AND w.question_dismissed_at > said.received_at \
-               AND w.question_dismissed_at > COALESCE(m.settled_at, '-infinity') \
+               AND w.question_dismissed_at > COALESCE(said.retried_at, '-infinity') \
              WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
                WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5)) \
              UNION ALL \

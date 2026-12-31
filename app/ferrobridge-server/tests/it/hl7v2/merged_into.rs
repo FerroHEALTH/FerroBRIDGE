@@ -14,6 +14,7 @@ use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::failures::uncompared;
 use ferrobridge_server::identity_source::holder::count_on;
+use ferrobridge_server::inbound::settle::Settled;
 use ferrobridge_server::inbound::store::Returned;
 use ferrobridge_server::retry::Decision;
 use opentelemetry::KeyValue;
@@ -213,18 +214,28 @@ async fn a_merge_that_came_late_says_what_was_recorded_since() -> Result<(), Box
 /// A merge that does not say in full whom it goes into waits for the registration of the number
 /// that ends, and the number it goes into is registered meanwhile. Behind somebody who differs, who
 /// can be a twin, a person is asked; behind the same person, and behind one who was registered
-/// before the merge was sent, the merge goes on by itself.
+/// before the merge was sent, the merge goes on by itself. One who leaves out the name or the birth
+/// date was compared with nobody, so they count as one who differs, and a merge that does say in full
+/// whom it goes into is applied only when nothing of the two differs.
 #[tokio::test]
 async fn a_waiting_merge_that_names_nobody_asks_about_one_who_differs() -> Result<(), Box<dyn Error>>
 {
     let twin = (("Mia", "19920304"), ("Mia", "1992-03-04"));
     let other_birth = (("Anna", "19850615"), ("Anna", "1985-06-15"));
     let nobody = ("", "");
+    let without_birth = (("Mia", ""), ("Mia", ""));
+    let without_name = (("", "19850615"), ("", "1985-06-15"));
     for (next, named, is_sent_before, is_asked) in [
         (twin, nobody, false, true),
         (twin, ("", FIRST.1), false, true),
         (other_birth, nobody, false, true),
         (other_birth, (FIRST.0, ""), false, true),
+        (without_birth, nobody, false, true),
+        (without_name, nobody, false, true),
+        (twin, FIRST, false, true),
+        (other_birth, FIRST, false, true),
+        (twin, FIRST, true, false),
+        ((FIRST, HOLDER), FIRST, false, false),
         (twin, nobody, true, false),
         ((FIRST, HOLDER), nobody, false, false),
     ] {
@@ -303,6 +314,43 @@ async fn a_retry_of_what_came_before_answers_nothing_about_the_merge() -> Result
     backlog.settle("old", Decision::Retry).await?;
     backlog.work().await?;
     assert_eq!(vec!["new", "new", "old", "old>new"], backlog.index.sent());
+    assert_eq!(0, backlog.open_entries().await?);
+    Ok(())
+}
+
+/// The question whose the number is that a merge of nobody goes into was dismissed, and then what waits in front
+/// of the merge is retried: that says nothing of the merge either.
+#[tokio::test]
+async fn a_retry_in_front_of_a_merge_leaves_a_dismissed_question_open() -> Result<(), Box<dyn Error>>
+{
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    backlog.send("A28", "new", None).await?;
+    backlog.work().await?;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
+    backlog.person = BRAM;
+    backlog.send("A28", "old", None).await?;
+    backlog.person = ("", "");
+    backlog.send("A40", "new", Some("old")).await?;
+    backlog.person = BRAM;
+    backlog.send("A31", "new", None).await?;
+    backlog.work().await?;
+    assert_eq!(2, backlog.parked().await?.len(), "both are asked about");
+    assert_eq!(
+        Settled::Done,
+        backlog.settle("new", Decision::Discard).await?
+    );
+
+    mount_holder(&backlog.upstreams.cdr, IN_THE_INDEX, 1).await;
+    backlog.settle("old", Decision::Retry).await?;
+    backlog.work().await?;
+    assert_eq!(vec!["new", "old"], backlog.index.sent(), "nobody is merged");
+    let asks = waits("old", "merge-behind-discarded");
+    assert_eq!(vec![asks], backlog.parked().await?);
+    backlog.settle("old", Decision::Retry).await?;
+    backlog.work().await?;
+    assert_eq!(vec!["new", "old", "old>new"], backlog.index.sent());
     assert_eq!(0, backlog.open_entries().await?);
     Ok(())
 }

@@ -460,6 +460,8 @@ When yours does not offer the question, say so with `offers_patient_search = fal
 [`[identity_source]`](configuration.md). The bridge then stores as 0.0.49 did, and **these patients are as unprotected as before**: a
 number that was given to somebody else leads to the record of the first patient. The patient a merge goes into is not
 compared either. A merge into a number whose registration was refused or dismissed then waits for a person, also when it names that patient in full.
+A merge that waits by itself is still applied when a patient who differs was registered under the number it goes into meanwhile, since nobody
+saw that they differ. Only a registration without a given name or a birth date has a person asked about it.
 
 The setting opens nothing but an answer that the question is not offered (`404`, `405` or `501`). A missing right (`401`, `403`), a timeout and a fault
 of the index (`5xx`) still store nothing. An index that does answer is still compared. While the setting stands, readiness reports `patient-index` as
@@ -867,13 +869,14 @@ faster than the bridge applies them, as when an interface engine sends what it k
   `merge-number-in-question`, and a later message about the number that is applied starts it still. When none comes, discard the entry of the
   number first, and retry the merge after that. A retry before that only has it wait again.
 - A merge that waits and does not name the patient it goes into, by a given name and a birth date, is not applied by itself when a patient with
-  another given name or birth date was registered under that number after the merge came. It is parked as `merge-number-changed-since`, since the
-  number can be somebody else's by then. Look in the source system whether both numbers are of one patient, and retry the merge or discard it.
+  another given name or birth date was sent to the patient index under that number after the merge came, nor when a message without one of
+  the two was. It is parked as `merge-number-changed-since`, since the number can be somebody else's by then. A merge that does name its
+  patient is applied then only when the patient index has the same given name and birth date, so a twin is asked about too. Look in the source system whether both numbers are of one patient, and retry the merge or discard it.
 - A merge into a number whose registration was refused for another reason is sent to the identity source when it names the patient it goes
   into, and waits when it does not. When the identity source refuses it, it is parked as `feed-refused`. The correction of the
   registration starts it by itself in both cases.
 - A merge states the patient it goes into (PID-5 and PID-7). When the patient index has another person under that number, by the rule of
-  [another person](#a-number-of-another-person), nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
+  [another person](#a-number-of-another-person), both the given name and the birth date differ, and nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
   again. When the message names only one of the two, a given name or a birth date, that one has to agree. A merge that names neither is
   not compared. The number can be given to somebody else while a merge waits for you. The entry says when something about the number it
   goes into was applied after the merge was sent: look whose that number is now, before you retry.

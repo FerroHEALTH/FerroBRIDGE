@@ -493,7 +493,7 @@ export const nl: ConsoleMessages = {
                     'De samenvoeging is ouder dan wat is toegepast op het nummer dat vervalt, dat nu van iemand anders kan zijn.',
                 'merge-behind-discarded': 'Een eerder bericht over een van de twee nummers is afgewezen.',
                 'merge-number-changed-since':
-                    'Nadat deze samenvoeging was verstuurd, is onder het nummer waar die naartoe gaat een patiënt met een andere voornaam of geboortedatum aangemeld. De samenvoeging zegt niet volledig om wie het gaat.',
+                    'Nadat deze samenvoeging binnenkwam, is onder het nummer waar die in opgaat een patiënt met een andere voornaam of geboortedatum naar de patiëntenindex gestuurd, of een bericht waarin een van de twee ontbreekt. Dat nummer kan nu van iemand anders zijn.',
                 'merge-number-in-question':
                     'Een van de twee nummers staat hier zelf nog open, dus het is niet zeker van wie het is. Een juist bericht over dat nummer start deze samenvoeging vanzelf. Komt dat niet, wijs dat andere dan eerst af en probeer deze daarna opnieuw. Eerder opnieuw proberen verandert niets.',
                 'merge-into-another-person':
