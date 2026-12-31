@@ -126,11 +126,11 @@ export default function FailuresShow({
         ? t.allergy.title
         : passedOn
           ? t.passedOn.title
-        : index
-          ? (t.index.title[failure.reason_code] ?? failure.reason)
-          : merge && failure.reason_code !== 'parked'
-            ? t.merge.title
-            : failure.reason;
+          : index
+            ? (t.index.title[failure.reason_code] ?? failure.reason)
+            : merge && failure.reason_code !== 'parked'
+              ? t.merge.title
+              : failure.reason;
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -267,19 +267,19 @@ export default function FailuresShow({
                             : t.allergy.fix
                         : live && passedOn
                           ? t.passedOn.fix
-                        : live && unreadable
-                          ? unreadable
-                          : live && removed && failure.state === 'needs-decision'
-                            ? t.removed.fix
-                            : live && another
-                              ? failure.lane === 'inbound'
-                                  ? t.another.registration
-                                  : t.another.message
-                              : live && index
-                                ? index
-                                : live && held
-                                  ? `${held} ${t.merge.fix}`
-                                  : t.fix[failure.state]}
+                          : live && unreadable
+                            ? unreadable
+                            : live && removed && failure.state === 'needs-decision'
+                              ? t.removed.fix
+                              : live && another
+                                ? failure.lane === 'inbound'
+                                    ? t.another.registration
+                                    : t.another.message
+                                : live && index
+                                  ? index
+                                  : live && held
+                                    ? `${held} ${t.merge.fix}`
+                                    : t.fix[failure.state]}
                 </AlertDescription>
             </Alert>
             {failure.not_seen ? (
