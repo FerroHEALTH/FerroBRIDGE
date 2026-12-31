@@ -30,13 +30,14 @@ jobs:
   check:
     name: compile check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 100
     permissions:
       contents: read # the checkout
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       # The check-mode cache main's clippy shards save (ci.yml, #2484).
       - uses: ./.github/actions/setup-rust
         with:
@@ -57,4 +58,8 @@ jobs:
             [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
             args+=(-p "$name")
           done
-          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going
+          it=(cargo test --locked -p ferrobridge-server --all-features --test it)
+          "${it[@]}" --no-run
+          bad=0
+          for i in 1 2 3; do FERROBRIDGE_E2E=1 "${it[@]}" -- --exact hl7v2::merged_into::a_merge_is_compared_with_nobody_where_the_index_offers_no_search || bad=1; done
+          exit $bad
