@@ -360,8 +360,8 @@ What is left, when the announcement is late or lost:
   `max_age`: 5 minutes by default. Send the patient with it. A shorter `max_age` makes the time shorter, and each replica then asks the index for the pseudonym of
   a number again (ITI-83) that much more often. Without the table `[identity_source.cache]` nothing is kept, and every write and every read by a number costs that question.
 - A read or a search by the number shows the record of the one before, for at most `max_age`.
-- [A patient index without ITI-78](#a-patient-index-without-iti-78) names nobody. A message with a given name and a birth date can then be stored in the record of the one
-  before, for at most `max_age`.
+
+[A patient index without ITI-78](#a-patient-index-without-iti-78) names nobody, so the bridge asks it for the pseudonym with each message (ITI-83).
 
 **When the index names two active patients for one number, the bridge stores nothing for either.** That can be so around the day on which a number is
 handed on, and nothing then says whose record the number leads to. The message is answered `AE` at PID-3, and the failures queue lists it as `number-of-two-patients`. A result
