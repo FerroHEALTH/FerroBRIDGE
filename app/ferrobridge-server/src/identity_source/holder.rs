@@ -241,6 +241,8 @@ impl Stated {
 
 /// Somebody the identity source names for a number.
 struct Named {
+    /// The id of the resource they are, empty when it has none.
+    id: String,
     /// Whether they are not merged into another.
     is_active: bool,
     /// What it states of them.
@@ -253,6 +255,7 @@ impl Named {
     fn of(patient: &Patient) -> Self {
         let active = patient.active.as_ref().and_then(|active| active.value);
         Self {
+            id: patient.id.clone().unwrap_or_default(),
             is_active: active != Some(false),
             stated: Stated::of_typed(patient),
         }
@@ -274,11 +277,15 @@ fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
     stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
 }
 
-/// Returns everybody `held` names as one text, the same one whatever their order.
+/// Returns everybody `held` names as one text, the same one whatever their order. Two persons of
+/// whom nothing is stated are told apart by the id of their resource.
 fn everybody(held: &[Named]) -> String {
     let mut all: Vec<String> = held
         .iter()
-        .map(|one| format!("{}\u{1f}{}", one.is_active, one.stated.written()))
+        .map(|one| {
+            let stated = one.stated.written();
+            format!("{}\u{1f}{}\u{1f}{stated}", one.id, one.is_active)
+        })
         .collect();
     all.sort_unstable();
     all.join("\u{1e}")
@@ -450,16 +457,43 @@ impl IdentitySource {
     }
 
     /// Asks for the pseudonym of the `number` ahead of whoever needs it, when the answer would be
-    /// kept and none is. It asks for no new pseudonym.
+    /// kept and none is, and once more when the holder of the kept one was named once
+    /// ([`IdentitySource::ask_again`]). It asks for no new pseudonym.
     pub async fn look_ahead(&self, number: &SourceIdentifier, on_behalf: &OnBehalfOf) {
-        let is_wanted = |cache: &PseudonymCache| cache.serving() && cache.get(number).is_none();
-        if !self.cache.as_ref().is_some_and(is_wanted) {
+        let Some(cache) = self.cache.as_ref().filter(|cache| cache.serving()) else {
+            return;
+        };
+        if cache.get(number).is_some() {
+            if cache.is_named_once(number) {
+                self.ask_again(number, on_behalf).await;
+            }
             return;
         }
         // NOTE: no specification governs this: our own design; whoever needs the pseudonym asks
         // again, and is told then.
         if let Err(error) = self.recorded(number, on_behalf).await {
             tracing::debug!(error = %ferrohealth_server::run::chain(&error), "a pseudonym could not be asked ahead");
+        }
+    }
+
+    /// Asks for the pseudonym of the `number` again when one is kept, for a message that nothing
+    /// else shows to be of the same patient.
+    ///
+    /// The same one stays, with what is noted beside it. Another one is forgotten on every replica,
+    /// and after a failure this replica drops it, so whoever needs it asks for it and is told.
+    pub async fn ask_again(&self, number: &SourceIdentifier, on_behalf: &OnBehalfOf) {
+        let is_kept = |cache: &&PseudonymCache| cache.get(number).is_some();
+        let Some(cache) = self.cache.as_ref().filter(is_kept) else {
+            return;
+        };
+        let since = cache.since();
+        match self.asked(number, &[], on_behalf).await {
+            Ok(Some(person)) if cache.is_same_again(since, number, &person) => {}
+            Err(error) if error.transient() => {
+                tracing::debug!(error = %ferrohealth_server::run::chain(&error), "a kept pseudonym could not be asked again");
+                cache.drop_here(number);
+            }
+            Ok(_) | Err(_) => self.forget_number(number).await,
         }
     }
 

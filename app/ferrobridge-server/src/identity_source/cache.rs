@@ -90,9 +90,20 @@ struct Kept {
     /// The digest of what was stated of the patient whom the identity source confirmed as the
     /// one who has the number, the last one alone.
     confirmed: Option<Vec<u8>>,
-    /// The digest of whom the identity source named as the holder of the number when it was asked
-    /// no later than for the person, `None` while it was not.
-    holder: Option<Vec<u8>>,
+    /// Whom the identity source named as the holder of the number when it was asked no later than
+    /// for the person, `None` while it was not.
+    holder: Option<Holder>,
+}
+
+/// Whom the identity source named as the holder of a number.
+#[derive(Clone)]
+struct Holder {
+    /// The digest of them.
+    named: Vec<u8>,
+    /// When that was noted, with both answers in.
+    noted: Instant,
+    /// Whether the identity source named the same person when it was asked after that.
+    is_same_again: bool,
 }
 
 impl Kept {
@@ -390,13 +401,17 @@ impl PseudonymCache {
     /// Notes that the patient of whom `stated` is said has the number `source`, when its
     /// pseudonym is kept and nothing changed after `since`. Of a person into whom
     /// another was merged nothing is noted.
+    ///
+    /// The number can pass to somebody else between the two answers of one message, so nothing is
+    /// noted until both were asked for again after they were in, and were the same.
     pub(super) fn confirm(&self, since: Since, source: &SourceIdentifier, stated: &str) {
         if !self.serving() {
             return;
         }
         let confirmed = self.digest_of(stated);
         self.shared.entries.amend(&self.key(source), |kept| {
-            if self.changes() == since.changes {
+            let is_twice = |holder: &Holder| holder.is_same_again && holder.noted <= since.at;
+            if self.changes() == since.changes && kept.holder.as_ref().is_some_and(is_twice) {
                 kept.confirmed = confirmed;
             }
         });
@@ -413,8 +428,8 @@ impl PseudonymCache {
             return true;
         };
         let named = self.digest_as(HOLDER, holder);
-        if kept.holder.is_some() {
-            return kept.holder == named;
+        if let Some(holder) = kept.holder {
+            return Some(holder.named) == named;
         }
         if kept.asked < since.at {
             self.drop_unnamed(source);
@@ -424,7 +439,11 @@ impl PseudonymCache {
         for entries in [&self.shared.entries, &self.shared.merged] {
             entries.amend(&key, |kept| {
                 if kept.holder.is_none() && kept.asked >= since.at {
-                    kept.holder.clone_from(&named);
+                    kept.holder = named.clone().map(|named| Holder {
+                        named,
+                        noted: Instant::now(),
+                        is_same_again: false,
+                    });
                 }
             });
         }
@@ -442,6 +461,43 @@ impl PseudonymCache {
                 entries.remove(&key);
             }
         }
+    }
+
+    /// Whether the pseudonym of the number `source` is kept with its holder, and was not asked for
+    /// again since.
+    pub(super) fn is_named_once(&self, source: &SourceIdentifier) -> bool {
+        let holder = self.kept(source).and_then(|kept| kept.holder);
+        holder.is_some_and(|holder| !holder.is_same_again)
+    }
+
+    /// Whether `person`, whom the identity source named for the number `source` when it was asked
+    /// again at `since`, is the one kept of it, if one is. What is noted beside them stays.
+    pub(super) fn is_same_again(
+        &self,
+        since: Since,
+        source: &SourceIdentifier,
+        person: &Person,
+    ) -> bool {
+        if self.kept(source).is_some_and(|kept| kept.person != *person) {
+            return false;
+        }
+        let key = self.key(source);
+        for entries in [&self.shared.entries, &self.shared.merged] {
+            entries.amend(&key, |kept| {
+                if let Some(holder) = &mut kept.holder {
+                    holder.is_same_again |= holder.noted <= since.at;
+                }
+            });
+        }
+        true
+    }
+
+    /// Drops the pseudonym of the number `source` on this replica. It is no change of the number,
+    /// as in [`PseudonymCache::drop_unnamed`].
+    pub(super) fn drop_here(&self, source: &SourceIdentifier) {
+        let key = self.key(source);
+        self.shared.entries.remove(&key);
+        self.shared.merged.remove(&key);
     }
 
     /// Returns the digest of what is `stated` of a patient.
