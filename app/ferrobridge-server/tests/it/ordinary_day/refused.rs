@@ -147,7 +147,7 @@ async fn a_result_is_held_while_the_index_refuses_a_registration_under_its_numbe
             let taken = answer(hospital, &third).await?;
             assert!(taken.contains("\rMSA|AA|"), "the intake holds it: {taken}");
             let refused = refusal(hospital, NUMBER).await?;
-            assert_eq!("feed-refused", refused["reason_code"], "{refused}");
+            assert_eq!("feed-refused", refused["reason"], "{refused}");
 
             let before = hospital.everything().await?;
             for (nth, what, patient) in [
