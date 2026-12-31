@@ -634,6 +634,15 @@ impl IdentitySource {
         cache.is_some_and(|cache| cache.is_confirmed(number, &stated.written()))
     }
 
+    /// Returns the pseudonym that is kept of the `number`, and asks nobody.
+    ///
+    /// The number can be another patient's since, so nothing is written for it before the identity
+    /// source named the same one.
+    #[must_use]
+    pub fn kept(&self, number: &SourceIdentifier) -> Option<Person> {
+        self.cache.as_ref()?.get(number)
+    }
+
     /// Asks for the pseudonym of the `number` ahead of whoever needs it, when the answer would be
     /// kept and none is, and once more when the holder of the kept one was named once
     /// ([`IdentitySource::ask_again`]). It asks for no new pseudonym.

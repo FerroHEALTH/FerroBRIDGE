@@ -11,6 +11,7 @@
 )]
 
 use std::error::Error;
+use std::time::Duration;
 
 use axum::body::Body;
 use ferrobridge_server::identity::store::Asked;
@@ -31,7 +32,7 @@ use super::{
 use crate::pseudonym_cache::confirmed;
 use crate::support::{
     PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, is_of_the_index, mount_holder, mount_holders,
-    pseudonym_answer,
+    mount_late_holder, pseudonym_answer,
 };
 use ferrobridge_testkit::containers;
 
@@ -48,9 +49,9 @@ const NEXT: &str = "synthetic-pseudonym-2";
 const NEXT_EHR: &str = "0c1d2e3f-0000-4000-8000-00000000000e";
 
 /// Has the index of `harness` give every number to [`NAMED`], whose record is [`NEXT_EHR`], while
-/// its announcement is lost.
-async fn hand_on(harness: &Harness) {
-    mount_holder(&harness.cdr, NAMED, 1).await;
+/// its announcement is lost. The index says so `late`.
+async fn hand_on(harness: &Harness, late: Duration) {
+    mount_late_holder(&harness.cdr, NAMED, late).await;
     let domain = harness.facade.settings().subject.namespace().to_owned();
     Mock::given(matchers::method("POST"))
         .and(matchers::path(PIX_PATH))
@@ -264,7 +265,7 @@ async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before(
     assert!(status.is_success(), "the one before: {status} {answer}");
     assert_eq!(1, harness.received("POST", &first).await);
 
-    hand_on(&harness).await;
+    hand_on(&harness, Duration::ZERO).await;
     let (_, answer) = call(harness.app(), write(NAMED)?).await?;
     assert_eq!(1, harness.received("POST", &first).await, "{answer}");
     let next = format!("/ehr/{NEXT_EHR}/contribution");
@@ -451,7 +452,7 @@ async fn a_write_by_the_number_alone_goes_to_the_record_of_who_has_the_number_no
         let by_a_read = harness.received("POST", PIX_PATH).await - asked;
         assert_eq!(0, by_a_read, "{named}: a read is served what is kept");
 
-        hand_on(&harness).await;
+        hand_on(&harness, Duration::ZERO).await;
         let (_, answer) = call(harness.app(), post(path, &another(&body)?)?).await?;
         assert_eq!(
             1,
@@ -512,7 +513,8 @@ async fn asked_of_the_cdr(harness: &Harness) -> Vec<String> {
 }
 
 /// The CDR records each read under the patient it is of, so it is asked nothing about the one
-/// whose number it was: neither before the index answered nor when it does not.
+/// whose number it was: neither before the index answered, also when it is only slow, nor when it
+/// does not answer.
 #[tokio::test]
 async fn a_write_by_the_number_alone_asks_the_cdr_nothing_of_the_one_before()
 -> Result<(), Box<dyn Error>> {
@@ -520,7 +522,7 @@ async fn a_write_by_the_number_alone_asks_the_cdr_nothing_of_the_one_before()
         return Ok(());
     }
     for (named, path, body) in numbered() {
-        for is_answered in [true, false] {
+        for answered in [Some(Duration::ZERO), Some(Duration::from_millis(500)), None] {
             let bed = confirmed::started().await?;
             let harness = harness_remembering(bed.cache().ok_or("a cache")?).await;
             mount_ehr(&harness.cdr).await;
@@ -530,8 +532,8 @@ async fn a_write_by_the_number_alone_asks_the_cdr_nothing_of_the_one_before()
             let (status, answer) = call(harness.app(), post(path, &body)?).await?;
             assert!(status.is_success(), "{named}: {status} {answer}");
             let before = asked_of_the_cdr(&harness).await.len();
-            if is_answered {
-                hand_on(&harness).await;
+            if let Some(late) = answered {
+                hand_on(&harness, late).await;
             } else {
                 Mock::given(matchers::method("POST"))
                     .and(matchers::path(PDQ_PATH))
@@ -542,7 +544,7 @@ async fn a_write_by_the_number_alone_asks_the_cdr_nothing_of_the_one_before()
             }
             let (_, answer) = call(harness.app(), post(path, &another(&body)?)?).await?;
             let asked = asked_of_the_cdr(&harness).await.split_off(before);
-            if is_answered {
+            if answered.is_some() {
                 assert!(!asked.is_empty(), "{named}: {answer}");
                 let of_the_one_before = asked.iter().find(|one| one.contains(EHR_ID));
                 assert_eq!(None, of_the_one_before, "{named}: {answer}");

@@ -317,6 +317,39 @@ pub(crate) async fn mount_holder(server: &MockServer, named: (&str, &str), prior
     mount_holders(server, &[(named, true)], priority).await;
 }
 
+/// Mounts on `server` an identity source that answers as that of [`mount_holder`] at the first
+/// priority, `late`.
+pub(crate) async fn mount_late_holder(
+    server: &MockServer,
+    named: (&str, &str),
+    late: std::time::Duration,
+) {
+    let patient = holder(0, named, true);
+    mount_matches(server, &[patient], (1, late)).await;
+}
+
+/// Returns the holder at `place`, with their given name and birth date, each left out when it is
+/// empty, and whether they are `active`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+fn holder(place: usize, (given, birth): (&str, &str), active: bool) -> serde_json::Value {
+    let mut patient = serde_json::json!({
+        "resourceType": "Patient",
+        "id": format!("holder-{place}"),
+        "active": active,
+        "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}]
+    });
+    if !given.is_empty() {
+        patient["name"] = serde_json::json!([{"family": "Synthetic", "given": [given]}]);
+    }
+    if !birth.is_empty() {
+        patient["birthDate"] = serde_json::json!(birth);
+    }
+    patient
+}
+
 /// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
 /// each of `holders`, their given name and birth date, each left out when it is empty, and
 /// whether they are active.
@@ -332,23 +365,9 @@ pub(crate) async fn mount_holders(
     let patients: Vec<serde_json::Value> = holders
         .iter()
         .enumerate()
-        .map(|(place, ((given, birth), active))| {
-            let mut patient = serde_json::json!({
-                "resourceType": "Patient",
-                "id": format!("holder-{place}"),
-                "active": active,
-                "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}]
-            });
-            if !given.is_empty() {
-                patient["name"] = serde_json::json!([{"family": "Synthetic", "given": [given]}]);
-            }
-            if !birth.is_empty() {
-                patient["birthDate"] = serde_json::json!(birth);
-            }
-            patient
-        })
+        .map(|(place, (named, active))| holder(place, *named, *active))
         .collect();
-    mount_matches(server, &patients, priority).await;
+    mount_matches(server, &patients, (priority, std::time::Duration::ZERO)).await;
 }
 
 /// Mounts on `server` at `priority` the identity source's answer to who has `number` of the domain
@@ -371,7 +390,7 @@ pub(crate) async fn mount_holder_from(
         "name": [{"family": "Synthetic", "given": [given]}],
         "birthDate": birth
     });
-    mount_matches(server, &[patient], priority).await;
+    mount_matches(server, &[patient], (priority, std::time::Duration::ZERO)).await;
 }
 
 /// Mounts on `server` at `priority` that the identity source names one patient for every number,
@@ -387,16 +406,20 @@ pub(crate) async fn mount_unnamed(server: &MockServer, id: &str, priority: u8) {
         "active": true,
         "identifier": [{"system": SOURCE_DOMAIN, "value": "synthetic-number"}]
     });
-    mount_matches(server, &[patient], priority).await;
+    mount_matches(server, &[patient], (priority, std::time::Duration::ZERO)).await;
 }
 
 /// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
-/// `patients`.
+/// `patients`, `late`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn mount_matches(server: &MockServer, patients: &[serde_json::Value], priority: u8) {
+async fn mount_matches(
+    server: &MockServer,
+    patients: &[serde_json::Value],
+    (priority, late): (u8, std::time::Duration),
+) {
     let entries: Vec<serde_json::Value> = patients
         .iter()
         .map(|patient| {
@@ -419,7 +442,8 @@ async fn mount_matches(server: &MockServer, patients: &[serde_json::Value], prio
         .and(wiremock::matchers::path(PDQ_PATH))
         .respond_with(
             wiremock::ResponseTemplate::new(200)
-                .set_body_raw(found.to_string(), "application/fhir+json"),
+                .set_body_raw(found.to_string(), "application/fhir+json")
+                .set_delay(late),
         )
         .with_priority(priority)
         .mount(server)

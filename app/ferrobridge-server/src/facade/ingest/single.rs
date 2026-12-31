@@ -11,6 +11,7 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_its::rest::generated::ehr::client::CompositionCreateOutcome;
 use openehr_its::rest::generated::ehr::client::CompositionUpdateOutcome;
 use openehr_mapping_core::composition::CanonicalComposition;
+use openehr_rm::v1_2::composition::composition::Composition;
 
 use crate::cdr::Prefer;
 use crate::cdr::ids::EhrId;
@@ -61,6 +62,28 @@ use super::refusal::upstream_refusal;
 use super::replace::Part;
 use super::replace::Sent;
 use super::replace::left_out;
+
+/// A composition ready for its commit, as the CDR is sent it.
+struct Checked {
+    /// The composition, with what each of its entries has to say of itself.
+    composition: CanonicalComposition,
+    /// The same one, as the strict reader read it.
+    rm: Composition,
+}
+
+impl Checked {
+    /// Completes `built`, the first version of a composition that `program` maps, and reads it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`Refused`] for a composition the strict reader refuses.
+    fn of(program: &Loaded, built: &CanonicalComposition) -> Result<Self, Refused> {
+        let ordered = identified(program, built, None)?;
+        let composition = explicit(ordered.as_ref().unwrap_or(built)).into_owned();
+        let rm = strict_read(&composition)?;
+        Ok(Self { composition, rm })
+    }
+}
 
 impl Ingest<'_> {
     /// Returns what the identity map knows of the source a single create of
@@ -305,20 +328,23 @@ impl Ingest<'_> {
                     .at(format!("{}.subject", inbound.resource_type())),
             )
         })?;
-        // The mapping needs no patient, so it runs beside the question whose the number is. The CDR is
-        // sent nothing before the answer, no read either: it records each under the patient it is of.
+        // The mapping and its check need no patient, so they run beside the question whose the
+        // number is. The CDR is sent nothing before the answer, no read either: it records each
+        // under the patient it is of. The EHR read beside it is of the bridge's own identity map.
         let written = just_written();
         let is_linking = matches!(linking, Linking::Commit);
         let resources = [inbound.document()];
-        let (is_theirs, first) = tokio::join!(
+        let (is_theirs, kept, mapped) = tokio::join!(
             Box::pin(self.about_the_holder(&resources)),
-            Box::pin(self.first_run(
-                program,
-                inbound,
-                provenance,
-                (None, &written, is_linking),
-                &engine_refusal,
-            )),
+            Box::pin(self.kept_ehr(&subject)),
+            Box::pin(async {
+                let of_its_own = (None, &written, is_linking);
+                let first = self
+                    .first_run(program, inbound, provenance, of_its_own, &engine_refusal)
+                    .await?;
+                let checked = first.last().map(|built| Checked::of(program, built));
+                Ok::<_, Refused>((first, checked.transpose()?))
+            }),
         );
         is_theirs?;
         let Named {
@@ -331,13 +357,19 @@ impl Ingest<'_> {
         {
             return Ok(written);
         }
-        let ehr_id = ehr::resolve(&self.client, self.store, &subject, self.settings.ehr_policy)
-            .await
-            .map_err(|error| ehr_refusal(&error))?
-            .id;
+        let ehr_id = match kept {
+            Some((of, ehr_id)) if of == *subject.current() => ehr_id,
+            Some(_) | None => {
+                ehr::resolve(&self.client, self.store, &subject, self.settings.ehr_policy)
+                    .await
+                    .map_err(|error| ehr_refusal(&error))?
+                    .id
+            }
+        };
+        let (first, checked) = mapped?;
         let built = self
             .build_linked(
-                first?,
+                first,
                 program,
                 inbound,
                 provenance,
@@ -346,7 +378,12 @@ impl Ingest<'_> {
             )
             .await?;
         let came = (inbound, number.as_ref());
-        self.create(program, came, &ehr_id, built.composition, &built.subject)
+        let checked = match checked {
+            Some(checked) => checked,
+            None => Checked::of(program, &built.composition)
+                .map_err(|refused| with_committed(refused, &built.committed))?,
+        };
+        self.create(program, came, &ehr_id, checked, &built.subject)
             .await
             .map(|written| written.with_losses(built.losses))
             .map_err(|refused| with_committed(refused, &built.committed))
@@ -361,12 +398,9 @@ impl Ingest<'_> {
         program: &Loaded,
         came: (&Inbound, Option<&SourceIdentifier>),
         ehr_id: &EhrId,
-        composition: CanonicalComposition,
+        Checked { composition, rm }: Checked,
         offered: &[SubjectIdentifier],
     ) -> Result<Written, Refused> {
-        let composition = identified(program, &composition, None)?.unwrap_or(composition);
-        let composition = explicit(&composition);
-        let rm = strict_read(&composition)?;
         Box::pin(self.write_subject(ehr_id, offered)).await?;
         let context = self.commit_context(commit::Change::Creation, &composition)?;
         let answered = self
@@ -392,7 +426,7 @@ impl Ingest<'_> {
                     headers.etag.as_deref(),
                 )
                 .map_err(|error| cdr_refusal(&error))?;
-                (version, composition.into_owned())
+                (version, composition)
             }
             CompositionCreateOutcome::UnprocessableEntity { body } => {
                 return Err(upstream_refusal(

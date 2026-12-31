@@ -134,10 +134,18 @@ pub(super) struct Built {
 /// The run needs no patient, so it can stand before the identity source said whose the number is.
 #[derive(Debug)]
 pub(super) struct FirstRun {
-    /// The linked resources the run met, `None` when it was to follow no `link` mapping.
-    linker: Option<Linker>,
+    /// The linked resources the run met, by the reference that names each.
+    asked: Vec<(String, Value)>,
     /// What the run built.
     engined: Engined,
+}
+
+impl FirstRun {
+    /// Returns the composition the run built when it met no linked resource, which is then the one
+    /// that is committed; `None` when a run follows that writes where the linked ones stand.
+    pub(super) fn last(&self) -> Option<&CanonicalComposition> {
+        self.asked.is_empty().then_some(&self.engined.composition)
+    }
 }
 
 impl Ingest<'_> {
@@ -166,7 +174,8 @@ impl Ingest<'_> {
             .await
             .map_err(|error| refuse(&error))?;
         super::meaning::kept(&engined.missing, part.is_some())?;
-        Ok(FirstRun { linker, engined })
+        let asked = linker.map_or_else(Vec::new, Linker::asked);
+        Ok(FirstRun { asked, engined })
     }
 
     /// Returns what the engine builds of `inbound`, of which `first` is the first run, committing
@@ -200,7 +209,7 @@ impl Ingest<'_> {
     ) -> Result<Built, Refused> {
         // NOTE: ITS-REST 1.1.0 `UpdateVersion` carries no `uid`, so a linked composition's
         // id exists only after its commit, and the linking run waits for it (our own design).
-        let FirstRun { linker, engined } = first;
+        let FirstRun { asked, engined } = first;
         let Engined {
             composition: probed,
             subject: offered,
@@ -208,7 +217,6 @@ impl Ingest<'_> {
             arrived,
             ..
         } = engined;
-        let asked = linker.map_or_else(Vec::new, Linker::asked);
         if asked.is_empty() {
             return Ok(Built {
                 composition: probed,
