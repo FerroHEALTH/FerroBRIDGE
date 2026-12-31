@@ -157,6 +157,8 @@ pub(super) struct Backlog {
     pub(super) person: (&'static str, &'static str),
     /// The minute after 08:00 at which the sender records the next message.
     pub(super) minute: u8,
+    /// Whether the next message says when it was recorded (EVN-2). Each was made at 09:00 (MSH-7).
+    pub(super) is_timed: bool,
     /// Whether the next message says that its patient died.
     pub(super) died: bool,
     /// What the intake says of the next message.
@@ -238,6 +240,7 @@ impl Backlog {
             sent: 0,
             person: FIRST,
             minute: 59,
+            is_timed: true,
             died: false,
             became: Accepted::Stored,
         }))
@@ -262,7 +265,11 @@ impl Backlog {
         };
         let pid = format!("PID|1||{number}^^^NORTHHOSP^MR||Doe^{given}^^^^^L||{born}|F{died}");
         let mrg = prior.map(|prior| format!("MRG|{prior}^^^NORTHHOSP^MR"));
-        let evn = format!("EVN||2026092508{:02}00+0200", self.minute);
+        let evn = if self.is_timed {
+            format!("EVN||2026092508{:02}00+0200", self.minute)
+        } else {
+            String::from("EVN|")
+        };
         let mut segments = vec![header.as_str(), evn.as_str(), pid.as_str()];
         segments.extend(mrg.as_deref());
         let asked = if prior.is_some() {

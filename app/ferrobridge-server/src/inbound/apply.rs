@@ -286,7 +286,8 @@ impl Apply {
     /// that one was refused for.
     ///
     /// Once a merge ended the number it can be somebody else's, and twins share a birth date. So an
-    /// update since a merge corrects neither the given name nor the birth date.
+    /// update since a merge corrects neither the given name nor the birth date, and nothing of one
+    /// that leaves either out, which does not say that both are the same.
     ///
     /// # Errors
     /// Returns the failure of an update that may be taken at a repeat.
@@ -312,7 +313,8 @@ impl Apply {
                 || is_dead && !says_death(&next.patient)
                 || !stated.says_no_less_than(&earlier)
                 || compared == Compared::Another
-                || compared != Compared::Same && next.is_since_a_merge(later.iter().take(at))
+                || (compared != Compared::Same || !earlier.tells())
+                    && next.is_since_a_merge(later.iter().take(at))
             {
                 continue;
             }

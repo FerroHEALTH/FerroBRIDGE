@@ -160,6 +160,38 @@ async fn less_said_after_a_dismissed_question_is_asked_about() -> Result<(), Box
     Ok(())
 }
 
+/// A refused message that leaves the name or the birth date out, a merge that ends its number, and
+/// then somebody who has what it says in common with it, as a twin has: they correct nothing.
+#[tokio::test]
+async fn one_who_says_more_behind_a_merge_is_asked_about() -> Result<(), Box<dyn Error>> {
+    for (less, next) in [
+        (("", FIRST.1), ("Mia", FIRST.1)),
+        ((FIRST.0, ""), (FIRST.0, BRAM.1)),
+    ] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+        backlog.send("A28", "two", None).await?;
+        backlog.person = BRAM;
+        backlog.send("A28", "one", None).await?;
+        backlog.work().await?;
+        backlog.settle("one", Decision::Discard).await?;
+        backlog.person = less;
+        backlog.send("A31", "one", None).await?;
+        backlog.person = FIRST;
+        backlog.send("A40", "two", Some("one")).await?;
+        backlog.person = next;
+        backlog.send("A31", "one", None).await?;
+        backlog.work().await?;
+        assert_eq!(vec!["two"], backlog.index.sent(), "{less:?}");
+        let asks = waits("one", "number-of-another-person");
+        assert_eq!(vec![asks], backlog.parked().await?, "{less:?}");
+        assert_eq!(1, backlog.open_entries().await?, "{less:?}");
+    }
+    Ok(())
+}
+
 /// A dismissed question with nothing behind it, and one with a full message of who has the number:
 /// what follows is applied by itself, and after a full one a message that leaves the birth date out
 /// too.
