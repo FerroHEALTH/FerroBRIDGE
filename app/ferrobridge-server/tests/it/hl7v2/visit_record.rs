@@ -13,6 +13,7 @@
 )]
 
 mod cancelled;
+mod closed;
 mod draft;
 mod meanwhile;
 mod moved;

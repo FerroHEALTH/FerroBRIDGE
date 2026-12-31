@@ -65,6 +65,10 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 ## Release-specific notes
 
+**Before you upgrade to 0.0.52, decide the open entries of the lane Patient record that have the button *Move to the
+right record*.** After the upgrade FerroBRIDGE moves nothing that an earlier release stored, and the entries lose
+the button at the first check ([how to find them](#numbers-that-were-given-to-the-next-patient-0052)).
+
 **From 0.0.51 on, an `AE` can mean that a part of the message is stored.** An HL7 v2 message with an
 allergy the CDR refuses, or has no template for, was answered `AA` with a warning. So was one whose
 change was refused, or that waits for an earlier message. It is `AE` now, so that a person at the
@@ -205,17 +209,21 @@ earlier release stored, also after a merge that really was undone, since nothing
 find them:
 
 1. Run [the check](operator-api.md#post-operatorfailurespatient-recordscheck) once more.
-2. Open the failures queue, choose the lane **Patient record** and the tab *Open*. The entries are those with *Move*,
-   `another-persons-record` in the operator API.
-3. Ask the registration department for each whether a merge of these two patients was undone. If it was, choose *Move*. If
-   the patient number was given to the next patient, choose *Leave it here*: the composition is the first patient's.
+2. Open the failures queue, choose the lane **Patient record** and the tab *Open*. The entries are those with *Move to the
+   right record*, `another-persons-record` in the operator API.
+3. Ask the registration department for each whether a merge of these two patients was undone. If it was, choose *Move to the
+   right record*. If the patient number was given to the next patient, choose *Leave it here*: the composition is the first
+   patient's.
+4. End each move that stopped half way, which the history of its entry says, and look afterwards whose the composition is.
 
-What is still open then says `number-of-another-patient-now` from the next check on, and a person corrects it by hand.
+What is still open then says `number-of-another-patient-now` from the first check on, and a person
+[corrects it by hand](undone-merge.md#correct-both-records-by-hand). FerroBRIDGE logs at its start how many of these there
+are. A move that is still half way is taken back when you ask for it again: the copy goes, and the composition stays where it was.
 
 **Look also at what was moved before.** From 0.0.44 to 0.0.51 the check said that a visit or a result "belongs to the other
 patient since a merge was undone" also when its patient number had been given to the next patient. *Move* then put it into the
 record of the wrong one. Take the tab *Resolved* of the same lane, and each entry whose history says "moved to". When no
-merge of these two patients was undone, the composition is the first patient's: correct both records by hand.
+merge of these two patients was undone, the composition is the first patient's: [correct both records by hand](undone-merge.md#correct-both-records-by-hand).
 
 From 0.0.52 on, a move is offered only where the bridge knows that the two were one patient when the composition was stored.
 

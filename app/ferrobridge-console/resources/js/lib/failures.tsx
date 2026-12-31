@@ -142,7 +142,7 @@ export function SettleDialog({
     onOpenChange,
     onDone,
 }: Readonly<{
-    action: 'retry' | 'dismiss' | 'close' | 'move' | 'same-patient';
+    action: 'retry' | 'dismiss' | 'close' | 'settled' | 'move' | 'same-patient';
     ids: readonly number[];
     merge?: Merge | null;
     open: boolean;
@@ -156,11 +156,12 @@ export function SettleDialog({
         retry: t.retrying,
         dismiss: t.dismissing,
         close: t.closing,
+        settled: t.settled,
         move: t.moving,
         'same-patient': t.samePatient,
     }[action];
-    // Closing an entry whose record a person looked at is a dismissal in the operator API.
-    const route = action === 'close' ? 'dismiss' : action;
+    // Closing an entry that a person looked into is a dismissal in the operator API.
+    const route = action === 'close' || action === 'settled' ? 'dismiss' : action;
     const asks = action === 'retry' && shown === undefined && ids.length === 1;
     const read = useMergeOf(asks ? (ids[0] ?? null) : null, open);
     const one = shown ?? (typeof read === 'object' ? read.merge : null);

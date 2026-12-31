@@ -498,6 +498,10 @@ const fn stopped(error: &CarryError) -> (Kind, &'static str) {
             Kind::NotMovable,
             "the composition and its copy were both changed in the CDR: compare them by hand",
         ),
+        CarryError::TakenBack => (
+            Kind::NotMovable,
+            "the patient index does not say any more that this composition belongs to the other person: its copy was deleted there, and it stays where it was",
+        ),
         CarryError::Draft => (
             Kind::NotMovable,
             "a draft of this composition is open: finish it, or store the last finished version again as complete, and ask again",

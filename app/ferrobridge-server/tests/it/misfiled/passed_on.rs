@@ -9,10 +9,10 @@ use std::error::Error;
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::facade::ingest::Cause;
 use ferrobridge_server::misfiled::carry::CarryError;
-use ferrobridge_server::misfiled::{MISFILED, PASSED_ON, Scope};
+use ferrobridge_server::misfiled::{MISFILED, PASSED_ON, Scope, is_half_way};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
-use super::{A, Case, DECIDED, Index};
+use super::{A, B, Case, DECIDED, Index};
 
 /// Asserts that the check lists `container` for a person to look at, and that nothing moves it.
 async fn is_looked_at(case: &Case, container: &str) -> Result<(), Box<dyn Error>> {
@@ -77,5 +77,56 @@ async fn what_an_earlier_release_stored_is_looked_at_and_never_moved() -> Result
         entry.summary.reason.contains("look whose this is"),
         "{entry:?}"
     );
+    Ok(())
+}
+
+/// Every release up to 0.0.51 moved such a composition too, and could stop half way.
+#[tokio::test]
+async fn a_move_an_earlier_release_left_half_way_is_taken_back() -> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::start().await? else {
+        return Ok(());
+    };
+    let stored = case.undone().await?;
+    let (id, key) = case.entry(MISFILED).await?;
+    case.stub.world().refuses_deletions = 1;
+    assert!(case.misfiled.carry(&key, DECIDED).await.is_err());
+    assert_eq!(1, case.stub.standing(B.1).len(), "it stands in both");
+    sqlx::query("UPDATE composition_number SET joined = NULL")
+        .execute(case.queue.pool())
+        .await?;
+
+    let ended = case.misfiled.carry(&key, DECIDED).await;
+    assert!(matches!(ended, Err(CarryError::TakenBack)), "{ended:?}");
+    assert_eq!(0, case.stub.standing(B.1).len(), "the copy is gone");
+    let mut connection = case.queue.pool().acquire().await?;
+    assert!(!is_half_way(&mut connection, &key).await?);
+    let (same, _) = case.entry(PASSED_ON).await?;
+    assert_eq!(id, same, "the entry asks whose it is");
+    is_looked_at(&case, &stored).await
+}
+
+/// The bridge did not end the move, so it deletes no copy that somebody changed.
+#[tokio::test]
+async fn a_half_way_copy_that_somebody_changed_is_left_to_a_person() -> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::start().await? else {
+        return Ok(());
+    };
+    let stored = case.undone().await?;
+    let (_, key) = case.entry(MISFILED).await?;
+    case.stub.world().refuses_deletions = 1;
+    assert!(case.misfiled.carry(&key, DECIDED).await.is_err());
+    let copies = case.stub.standing(B.1);
+    let copy = copies.first().ok_or("the copy")?;
+    let data = case.stub.world().compositions[copy].1[0].1.clone();
+    case.stub
+        .written_by_another(B.1, Some(copy), data.ok_or("its data")?);
+    sqlx::query("UPDATE composition_number SET joined = NULL")
+        .execute(case.queue.pool())
+        .await?;
+
+    let ended = case.misfiled.carry(&key, DECIDED).await;
+    assert!(matches!(ended, Err(CarryError::Diverged)), "{ended:?}");
+    assert_eq!(copies, case.stub.standing(B.1));
+    assert!(case.stub.standing(A.1).contains(&stored));
     Ok(())
 }

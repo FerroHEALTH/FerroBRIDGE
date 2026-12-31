@@ -182,6 +182,25 @@ test('a composition whose patient number is another patient now is never offered
     await capture(page, 'failure-number-passed-on-close');
 });
 
+test('a message that is not stored says to have it sent again before its entry is closed', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3122');
+    await expect(page.getByRole('heading', { level: 1, name: 'Nothing of this message is stored' })).toBeVisible();
+    await expect(page.getByText('Then have the sender send it again')).toBeVisible();
+    for (const name of ['Close this entry', 'Retry', 'Move to the right record']) {
+        await expect(page.getByRole('button', { name })).toHaveCount(0);
+    }
+    await capture(page, 'failure-message-unstored');
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Close this entry' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByText('Close the entry only when the message was sent again')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'It is settled' })).toBeDisabled();
+    await dialog.getByLabel('Reason').fill('Sent again as ADT-20261218-0140');
+    await expect(dialog.getByRole('button', { name: 'It is settled' })).toBeEnabled();
+    await capture(page, 'failure-message-unstored-close');
+});
+
 test('a patient whom the source removed', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3115');

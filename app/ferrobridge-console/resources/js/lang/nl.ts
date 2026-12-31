@@ -458,6 +458,11 @@ export const nl: ConsoleMessages = {
             line: 'In het dossier verandert niets. Het auditlog bewaart wie haar sloot en waarom.',
             confirm: 'Sluiten',
         },
+        settled: {
+            title: () => 'Is dit afgehandeld?',
+            line: 'Van dit bericht is niets opgeslagen, en de bridge bewaart geen kopie. Sluit de melding pas als het bericht opnieuw is gestuurd, of het dossier met de hand is verbeterd.',
+            confirm: 'Het is afgehandeld',
+        },
         moving: {
             title: (count: number) =>
                 count === 1 ? 'Deze compositie verplaatsen?' : `${count} composities verplaatsen?`,
@@ -483,8 +488,12 @@ export const nl: ConsoleMessages = {
             title: 'Dit patiëntnummer is nu van een andere patiënt',
             told: (failure: string) =>
                 `${failure} · Het nummer is aan iemand anders gegeven, of een samenvoeging is teruggedraaid.`,
-            fix: 'Kijk van wie dit is. Is het van de patiënt in wiens dossier het staat, sluit dan deze melding. Is het van iemand anders, verbeter dan eerst beide dossiers met de hand, en sluit haar daarna.',
+            fix: 'Kijk van wie dit is. Is het van de patiënt in wiens dossier het staat, sluit dan deze melding. Is het van iemand anders, verbeter dan eerst beide dossiers met de hand, zoals het handboek zegt onder After an undone merge, en sluit haar daarna.',
             close: 'Deze melding sluiten',
+        },
+        unstored: {
+            title: 'Van dit bericht is niets opgeslagen',
+            fix: 'Wat het wijzigt kwam binnen onder een nummer dat nu van een andere patiënt is. Kijk van wie het bezoek, de uitslag of het document in het dossier is, en over wie dit bericht gaat. Laat de afzender het daarna opnieuw sturen, want de bridge bewaart geen kopie, of verbeter het dossier met de hand. Sluit deze melding pas daarna.',
         },
         foundStep: 'Gevonden',
         removed: {
