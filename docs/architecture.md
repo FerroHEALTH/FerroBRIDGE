@@ -3291,6 +3291,12 @@ That it confirmed the patient is noted in the pseudonym's entry of `[identity_so
 under a key each process draws at its start. The note goes with the entry: with its age, with the feed's gate and with whatever forgets the number, to which
 a patient event the bridge feeds and a comparison that finds another person are added. A difference is never noted, nor a person into whom another was merged,
 nor an answer that names more than one patient. A registration is compared with the index each time.
+An index that states in its `CapabilityStatement` that it never writes one person over another (FerroPIX v0.0.79) decides that
+itself: the bridge reads the statement each time it finds another person, sends the whole registration once and asks nobody. The
+index refuses it with a `422` and a code. While a data steward is asked there, the item stays parked and is sent again when the
+index announces an update of the patient, or after 15 minutes and ever later, for 30 days. One difference is then enough to hold a
+message about that number, and what an operator said here counts for nothing. A merge is not part of the statement, so an operator
+here is still asked about one. Our own design, with FerroPIX (#3847).
 
 **Patients to look at.** No specification governs this: our own design. A registration that is applied can
 still say that a number is of another person. PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and FerroPIX
