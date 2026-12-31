@@ -28,6 +28,7 @@ use wiremock::MockServer;
 
 use super::e2e::{BRIDGE, PSEUDONYMS, SECRET, STATUS_EVERY, SUBJECTS, bridge_config, until};
 use super::order::{Replica, replicas};
+use crate::inbound::apply::FEED_PATH;
 use crate::support::{
     PDQ_PATH, PIX_PATH, PSEUDONYM, mount_holder, mount_nobody_once, mount_pseudonym, mount_unnamed,
     pseudonym_answer,
@@ -298,6 +299,40 @@ async fn whatever_passes_about_a_number_forgets_who_has_it() -> Result<(), Box<d
     let merged = one.identity.merge((&subsumed, &survivor), &of).await;
     assert!(merged.is_err(), "the stub takes no merge");
     forgotten(&bed.replicas, &settled, "n-5").await?;
+    Ok(())
+}
+
+/// A merge the index applies while its answer never arrives: neither replica goes on with the
+/// pseudonym from before it (#3838).
+#[tokio::test]
+async fn a_merge_whose_answer_is_lost_is_followed_on_every_replica() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let bed = started().await?;
+    let [one, two] = bed.replicas.as_slice() else {
+        return Err("two replicas".into());
+    };
+    one.learns("n-5").await?;
+    two.learns("n-5").await?;
+    wiremock::Mock::given(wiremock::matchers::path(FEED_PATH))
+        .respond_with_err(|_: &wiremock::Request| {
+            std::io::Error::from(std::io::ErrorKind::ConnectionReset)
+        })
+        .mount(&bed.index)
+        .await;
+    bed.answers_next().await;
+    let settled = after(&bed.replicas, [2, 1]);
+    let (subsumed, survivor) = (number("n-5")?, number("n-6")?);
+    let of = patient(HOLDER)?;
+    let merged = one.identity.merge((&subsumed, &survivor), &of).await;
+    assert!(merged.is_err(), "the answer is lost");
+    assert!(bed.asked(FEED_PATH).await > 0, "the index got the merge");
+    forgotten(&bed.replicas, &settled, "n-5").await?;
+    for replica in [one, two] {
+        let person = replica.identity.pseudonym(&subsumed, &OnBehalfOf::System);
+        assert_eq!(NEXT, person.await?.current().id(), "who survives");
+    }
     Ok(())
 }
 
