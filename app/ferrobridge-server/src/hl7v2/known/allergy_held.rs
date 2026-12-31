@@ -15,6 +15,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use tokio::time::Instant;
 
 use super::allergies::{Act, Found, Said, find};
+use super::allergy_rows::Fate;
+use super::allergy_rows::step::Step;
+use super::allergy_words::Word;
 use super::beside::Beside;
 use super::underway::{Held, Of};
 use super::{Settling, Unsettled, Why};
@@ -43,6 +46,19 @@ pub(super) enum Earlier {
     Unfinished,
     /// Nobody knows whether the record holds it.
     Beside(Beside),
+}
+
+/// Returns what becomes of the allergy of `step`, for which `fate` was meant, beside what an
+/// `earlier` message is to it.
+pub(super) fn after(earlier: Option<Earlier>, step: &mut Step, fate: Fate) -> Fate {
+    match (fate, earlier) {
+        (Fate::Stored(None), Some(Earlier::Unfinished)) => Fate::Told(Word::Unfinished),
+        (Fate::Stored(None), Some(Earlier::Beside(beside))) => {
+            step.beside = Some(beside);
+            Fate::Stored(None)
+        }
+        (fate, _) => fate,
+    }
 }
 
 /// The patient of a message, as its allergies are claimed.

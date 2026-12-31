@@ -8,7 +8,9 @@
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
+use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_testkit::containers;
 use wiremock::{Mock, ResponseTemplate, matchers};
@@ -17,10 +19,17 @@ use super::super::undone::{OWN_EHR, OWN_PSEUDONYM, undoing};
 use super::super::{PATIENT, Running, send, stored};
 use super::kept_out::{admission, entry, last, start_at_once};
 use super::refused::{allergy, refused_for_now};
+use crate::facade::stub::{Echo, mount_echo_of};
 use crate::support::{PIX_PATH, PSEUDONYM, merged_answer, mount_no_search};
 
 /// Somebody else than the patient of every message here.
 const SOMEBODY_ELSE: (&str, &str) = ("Bo", "1951-07-23");
+
+/// The containers the CDR hands out in the record of [`OWN_EHR`].
+const OTHERS: &[&str] = &[
+    "7d1c0f52-0000-4000-8000-000000000031",
+    "7d1c0f52-0000-4000-8000-000000000032",
+];
 
 /// Returns the message whose allergy the CDR refuses at first.
 fn first_message() -> String {
@@ -40,6 +49,12 @@ async fn stored_without_its_allergy(
     assert!(!sent.contains("\"1001\""), "the visit alone: {sent}");
     drop(refused);
     Ok((running, names))
+}
+
+/// Has the CDR take what is sent for the record of [`OWN_EHR`] too.
+async fn the_other_record_takes(running: &Running) {
+    let echo = (OTHERS, Echo::Losing(0));
+    mount_echo_of(&running.cdr, OWN_EHR, echo, Duration::ZERO).await;
 }
 
 /// Returns what was sent for the record of [`OWN_EHR`].
@@ -127,7 +142,8 @@ async fn an_allergy_of_the_next_one(queue: Option<Arc<Queue>>) -> Result<(), Box
         assert_eq!(1, others, "their own message alone");
         assert_eq!(before, stored(&running).await?, "nor in the first record");
         if let Some(queue) = &queue {
-            entry(queue, "allergy-refused").await?;
+            let one = entry(queue, "allergy-refused").await?;
+            assert_eq!(State::NeedsDecision, one.state, "it is missing still");
             entry(queue, "number-names-another-record").await?;
         }
     }
@@ -138,8 +154,8 @@ async fn an_allergy_of_the_next_one(queue: Option<Arc<Queue>>) -> Result<(), Box
     let sent = last(&running).await?.to_string();
     assert!(sent.contains("\"1001\""), "{sent}");
     if let Some(queue) = &queue {
-        let still = entry(queue, "allergy-refused").await;
-        assert!(still.is_err(), "it is stored now");
+        let one = entry(queue, "allergy-refused").await?;
+        assert_eq!(State::Resolved, one.state, "it is stored now");
     }
     running.stop().await
 }
@@ -147,6 +163,7 @@ async fn an_allergy_of_the_next_one(queue: Option<Arc<Queue>>) -> Result<(), Box
 /// Has the person of [`OWN_EHR`] admitted, under a number of their own, with the allergy of
 /// [`first_message`].
 async fn the_other_one_has_it(running: &Running) -> Result<(), Box<dyn Error>> {
+    the_other_record_takes(running).await;
     let number = "synthetic-subject-0002";
     let theirs = undoing(running, number).await;
     theirs.store(true, Ordering::SeqCst);
