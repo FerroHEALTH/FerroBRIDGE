@@ -111,7 +111,7 @@ function TwoNumbers({
             />
             {merge.into_applied_since ? (
                 <Alert>
-                    <TriangleAlertIcon aria-hidden="true" className="text-warn" />
+                    <TriangleAlertIcon aria-hidden="true" className="stroke-warn" />
                     <AlertTitle>{failure.merge.since}</AlertTitle>
                     <AlertDescription>{failure.merge.sinceLine}</AlertDescription>
                 </Alert>
