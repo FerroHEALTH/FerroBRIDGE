@@ -79,7 +79,7 @@ export const nl: ConsoleMessages = {
         'test-failed': 'Een bestemming nam het testbericht niet aan. Het audit trail legt de test vast.',
         'same-patient-resend': 'Vastgelegd als één patiënt. Laat het bericht nu opnieuw versturen.',
         'same-patient-index':
-            'Hier is niets vastgelegd. Beantwoord dit in de patiëntenindex, onder Dezelfde patiënt?. Staat daar geen vraag: laat de bron deze persoon volledig registreren.',
+            'Hier is niets vastgelegd. Beantwoord dit in de patiëntenindex, onder Dezelfde patiënt?. Staat daar geen vraag: handel de geweigerde registratie af onder Fouten, of laat de bron deze persoon volledig registreren.',
     },
     countedNotices: {
         'failures-retried': (count: number) => ({

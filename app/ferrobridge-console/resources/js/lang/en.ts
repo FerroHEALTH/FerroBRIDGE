@@ -75,7 +75,7 @@ export const en = {
         'test-failed': 'A destination did not take the test message. The audit trail records the test.',
         'same-patient-resend': 'Recorded as one patient. Now have the message sent again.',
         'same-patient-index':
-            'Nothing is recorded here. Answer it in the patient index, under Same patient?. No question there: have the source register this person whole.',
+            'Nothing is recorded here. Answer it in the patient index, under Same patient?. No question there: settle the refused registration under Failures, or have the source register this person whole.',
     } as Record<string, string>,
     countedNotices: {
         'failures-retried': (count: number) => ({

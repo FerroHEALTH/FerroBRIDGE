@@ -400,7 +400,8 @@ reason answers `needs-decision`. See
 [A number of another person](hl7v2-face.md#a-number-of-another-person).
 
 The outcome `answered-in-the-index` says that nothing was recorded: the patient index decides whose the number is, and a data steward
-answers it there. When no question stands there, have the source register the person whole, as with an A31.
+answers it there. When no question stands there, a registration under the number was refused: correct and retry it, or dismiss it, or
+have the source register the person whole, as with an A31.
 
 ### `POST /operator/failures/dismiss`
 
