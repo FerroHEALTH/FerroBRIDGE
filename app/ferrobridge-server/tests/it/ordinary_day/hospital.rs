@@ -70,8 +70,8 @@ pub(super) struct Hospital {
     token: String,
     /// The bridge's origin.
     bridge: String,
-    /// Where the bridge takes messages.
-    mllp: String,
+    /// The port beside which the bridge takes messages, held to the end of the day.
+    mllp: HeldPort,
     /// How the bridge reaches the CDR.
     pub(super) client: ferrobridge_server::cdr::config::CdrConfig,
     /// The patient index as the bridge reaches it.
@@ -121,9 +121,7 @@ pub(super) async fn open_as(
         ],
     )?;
     let pix = ferropix::start(port, &index).await?;
-    // Held to the end of the day, and the bridge listens beside it.
-    let mllp_port = HeldPort::take().await?;
-    let mllp = mllp_port.beside().to_string();
+    let mllp = HeldPort::take().await?;
     let text = replaced(
         &quickstart("ferrobridge-toml")?,
         &[
@@ -135,7 +133,7 @@ pub(super) async fn open_as(
             ("http://localhost:8070", &origin),
             ("http://localhost:8180/quickstart", &issuer),
             ("http://localhost:8080", &bridge),
-            ("127.0.0.1:2576", &mllp),
+            ("127.0.0.1:2576", &mllp.beside().to_string()),
             (
                 "url_file = \"/run/state/url\"",
                 &format!("url = {:?}", state.url()),
@@ -354,7 +352,7 @@ impl Hospital {
 
     /// Sends `message` in one MLLP frame and returns the answer.
     pub(super) async fn exchange(&self, message: &[u8]) -> Result<String, Box<dyn Error>> {
-        let mut stream = TcpStream::connect(&self.mllp).await?;
+        let mut stream = TcpStream::connect(self.mllp.beside()).await?;
         stream
             .write_all(&[&[0x0B], message, &[0x1C, 0x0D]].concat())
             .await?;
