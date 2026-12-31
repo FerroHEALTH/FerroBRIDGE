@@ -26,7 +26,6 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Settings;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
-use crate::facade::request::subject_of;
 use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::store::{Asked, Store};
@@ -264,7 +263,7 @@ pub(crate) async fn compared(
 }
 
 /// Returns each `Patient` among `resources` and contained in one of them.
-fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
+pub(crate) fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
     let with_contained = resources.flat_map(|resource| {
         let contained = resource.get("contained").and_then(Value::as_array);
         std::iter::once(resource).chain(contained.unwrap_or_default())
@@ -299,22 +298,15 @@ impl Ingest<'_> {
         self.person_of(self.subject_of(patient)?).await
     }
 
-    /// Refuses a write of `resources` when a patient in them is another person than the one who has
-    /// their number at the identity source. A pseudonym that is kept of a number whose patient is
-    /// not in them is asked for again.
+    /// Refuses a write that names `patients` when one of them is another person than the one who
+    /// has their number at the identity source.
     ///
     /// # Errors
     ///
     /// Returns a `409` with [`Cause::AnotherPerson`] or [`Cause::DecidedInTheIndex`], and the
     /// refusals of [`compared`] and [`whose`].
-    pub(crate) async fn about_the_holder(&self, resources: &[&Value]) -> Result<(), Refused> {
-        let link = &self.settings.subject;
-        let mut asked: Vec<SourceIdentifier> = Vec::new();
-        for patient in patients_in(resources.iter().copied()) {
-            asked.extend(match link.patient(patient) {
-                Ok(Subject::Identified(number)) => Some(number),
-                Ok(Subject::Patient(_)) | Err(_) => None,
-            });
+    pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
+        for patient in patients {
             let found = compared(self.settings, (patient, None), &self.on_behalf).await?;
             let whose = whose(
                 (self.settings, self.store),
@@ -325,15 +317,6 @@ impl Ingest<'_> {
                 Whose::OfTheHolder => {}
                 Whose::Anothers | Whose::AnothersUnanswered => return Err(another_person()),
                 Whose::DecidedThere => return Err(decided_there()),
-            }
-        }
-        for resource in resources {
-            let Ok(Subject::Identified(number)) = subject_of(resource, link) else {
-                continue;
-            };
-            if !asked.iter().any(|one| is_one_number(one, &number)) {
-                link.identity().ask_again(&number, &self.on_behalf).await;
-                asked.push(number);
             }
         }
         Ok(())

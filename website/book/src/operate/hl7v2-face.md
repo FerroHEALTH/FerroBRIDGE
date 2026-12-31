@@ -348,14 +348,16 @@ number end it at once.
 The index can give a number to another person itself, and its announcement can be late or lost. The bridge keeps beside each pseudonym whom the index
 named for the number. When the index names somebody else for a message, the bridge asks for the pseudonym again before it stores anything, so a message of the new
 patient goes to their own record. A message **without a given name or without a birth date**, as many devices send, cannot be compared. While the
-bridge keeps a pseudonym of its number, it asks the index for the pseudonym once more before it stores the message. A FHIR write that names its patient by a number alone
-is treated the same way.
+bridge keeps a pseudonym of its number, it asks the index for the pseudonym once more before it stores the message.
 
 What is left, when the announcement is late or lost:
 
 - The index gives the number on between its two answers about one message. That message can then be stored in the record of the other patient. The
   next one is asked about again.
 - A message with the same given name and birth date as one the index confirmed is not asked about again. It is about the patient before, and goes to their record.
+- A FHIR write that names its patient by a number alone, without a `Patient` resource, says nobody's name. It can go to the record of the one before, for at most
+  `max_age`: 5 minutes by default. Send the patient with it. A shorter `max_age` makes the time shorter, and each replica then asks the index for the pseudonym of
+  a number again (ITI-83) that much more often. Without the table `[identity_source.cache]` nothing is kept, and every write and every read by a number costs that question.
 - A read or a search by the number shows the record of the one before, for at most `max_age`.
 - [A patient index without ITI-78](#a-patient-index-without-iti-78) names nobody. A message with a given name and a birth date can then be stored in the record of the one
   before, for at most `max_age`.

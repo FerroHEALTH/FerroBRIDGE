@@ -60,6 +60,7 @@ use super::refusal::upstream_refusal;
 use super::replace::Part;
 use super::replace::Sent;
 use super::replace::left_out;
+use super::whose::patients_in;
 
 impl Ingest<'_> {
     /// Returns what the identity map knows of the source a single create of
@@ -304,7 +305,8 @@ impl Ingest<'_> {
                     .at(format!("{}.subject", inbound.resource_type())),
             )
         })?;
-        self.about_the_holder(&[inbound.document()]).await?;
+        self.about_the_holder(&patients_in(std::iter::once(inbound.document())))
+            .await?;
         let Named {
             person: subject,
             number,
