@@ -1008,7 +1008,9 @@ before you rely on it.
 ### `[identity_source.cache]`
 
 Each replica can keep the pseudonyms the identity source answered, so a
-repeated subject costs no ITI-83 round trip. An answer changes when the
+repeated subject costs no ITI-83 round trip. A write that states no name or
+birth date to compare, such as a FHIR write by a patient number alone, still
+costs one ITI-78 question ([what is not compared](hl7v2-face.md#what-is-not-compared)). An answer changes when the
 identity source merges, unmerges, links or deletes a patient, so the cache
 serves only while the identity source's PMIR feed reaches the bridge:
 

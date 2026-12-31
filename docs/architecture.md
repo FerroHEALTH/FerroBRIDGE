@@ -3291,7 +3291,7 @@ the patient event that message hands on (`inbound_event.same_patient`), and for 
 That it confirmed the patient is noted in the pseudonym's entry of `[identity_source.cache]`, as a digest of the given names and the birth date
 under a key each process draws at its start. The note goes with the entry: with its age, with the feed's gate and with whatever forgets the number, to which
 a patient event the bridge feeds and a comparison that finds another person are added. A difference is never noted, nor a person into whom another was merged,
-nor an answer that names more than one patient. A registration is compared with the index each time. An index without ITI-78 has the kept pseudonym asked for again (ITI-83) for each message, since nobody can be compared.
+nor an answer that names more than one patient. A registration is compared with the index each time. An index without ITI-78 has the kept pseudonym asked for again (ITI-83) for each message, since nobody can be compared. A FHIR write by a number alone is judged by who has the number at that moment (ITI-78), and a read is served what is kept (#3865).
 An index that states in its `CapabilityStatement` that it never writes one person over another (FerroPIX v0.0.79) decides that
 itself: the bridge reads the statement each time it finds another person, sends the whole registration once and asks nobody. The
 index refuses it with a `422` and a code. While a data steward is asked there, the item stays parked and is sent again when the

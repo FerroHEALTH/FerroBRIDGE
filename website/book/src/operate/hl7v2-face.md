@@ -356,10 +356,10 @@ What is left, when the announcement is late or lost:
 - The index gives the number on between its two answers about one message. That message can then be stored in the record of the other patient. The
   next one is asked about again.
 - A message with the same given name and birth date as one the index confirmed is not asked about again. It is about the patient before, and goes to their record.
-- A FHIR write that names its patient by a number alone, without a `Patient` resource, says nobody's name. It can go to the record of the one before, for at most
-  `max_age`: 5 minutes by default. Send the patient with it. A shorter `max_age` makes the time shorter, and each replica then asks the index for the pseudonym of
-  a number again (ITI-83) that much more often. Without the table `[identity_source.cache]` nothing is kept, and every write and every read by a number costs that question.
 - A read or a search by the number shows the record of the one before, for at most `max_age`.
+
+A FHIR write that names its patient **by a number alone**, without a `Patient` resource, says nobody's name either. The bridge asks the index who has the number
+before each such write, in one question (ITI-78), and stores it in the record of who has it now. When the index does not answer, the write is refused with `503`. A read uses the pseudonym that is kept.
 
 [A patient index without ITI-78](#a-patient-index-without-iti-78) names nobody, so the bridge asks it for the pseudonym with each message (ITI-83).
 
@@ -482,8 +482,9 @@ then the setting has to go.
 Of a merge (A40, A47) the bridge compares the patient it goes into, as PID-5 and PID-7 state them, with the one who has that number
 ([the order of a sender's messages](#the-order-of-a-senders-messages)). The message states nobody for the number that ends. Over
 FHIR it compares a `Patient` that a create, an update or a transaction carries, and answers `409`. A FHIR write with a
-number alone says nothing of the person, so the bridge cannot compare it. It refuses one only [while a registration under the number is
-refused](#while-a-registration-is-refused).
+number alone says nothing of the person, so the bridge cannot compare it. It goes to the record of who has the number when it is stored. It
+is refused [while a registration under the number is refused](#while-a-registration-is-refused), when the number has two active patients, and
+when something in it was done before the first day that the index states of the number.
 
 ## A line feed after each segment
 
