@@ -128,10 +128,11 @@ fn number(value: &str) -> Result<SourceIdentifier, Box<dyn Error>> {
     Ok(SourceIdentifier::new(SUBJECTS, SecretString::from(value))?)
 }
 
-/// The patient `given`, born on `birth`.
-fn patient((given, birth): (&str, &str)) -> Result<Patient, Box<dyn Error>> {
+/// The patient `given`, born on `birth`, under the number `value`.
+fn patient(value: &str, (given, birth): (&str, &str)) -> Result<Patient, Box<dyn Error>> {
     let read = Value::from_serde_json(json!({
         "resourceType": "Patient",
+        "identifier": [{ "system": SUBJECTS, "value": value }],
         "name": [{ "family": "Synthetic", "given": [given] }],
         "birthDate": birth
     }));
@@ -143,7 +144,7 @@ fn patient((given, birth): (&str, &str)) -> Result<Patient, Box<dyn Error>> {
 
 /// What a message states of the patient `named`.
 fn stated(named: (&str, &str)) -> Result<Stated, Box<dyn Error>> {
-    Ok(Stated::of_typed(&patient(named)?))
+    Ok(Stated::of_typed(&patient("n-0", named)?))
 }
 
 impl Replica {
@@ -272,8 +273,9 @@ async fn whatever_passes_about_a_number_forgets_who_has_it() -> Result<(), Box<d
     one.learns("n-2").await?;
     two.learns("n-2").await?;
     let settled = after(&bed.replicas, ONE_NUMBER);
-    let fed = one.identity.feed(&number("n-2")?, &patient(OTHER)?).await;
+    let fed = one.identity.feed(&number("n-2")?, &patient("n-2", OTHER)?).await;
     assert!(fed.is_err(), "the stub takes no feed");
+    assert_eq!(1, bed.asked(FEED_PATH).await, "the index got it");
     forgotten(&bed.replicas, &settled, "n-2").await?;
 
     // What the index announces of the number, as the receiver of the feed hands it on.
@@ -295,9 +297,10 @@ async fn whatever_passes_about_a_number_forgets_who_has_it() -> Result<(), Box<d
     two.learns("n-5").await?;
     let settled = after(&bed.replicas, [2, 1]);
     let (subsumed, survivor) = (number("n-5")?, number("n-6")?);
-    let of = patient(HOLDER)?;
+    let of = patient("n-5", HOLDER)?;
     let merged = one.identity.merge((&subsumed, &survivor), &of).await;
     assert!(merged.is_err(), "the stub takes no merge");
+    assert_eq!(2, bed.asked(FEED_PATH).await, "the index got it");
     forgotten(&bed.replicas, &settled, "n-5").await?;
     Ok(())
 }
@@ -324,7 +327,7 @@ async fn a_merge_whose_answer_is_lost_is_followed_on_every_replica() -> Result<(
     bed.answers_next().await;
     let settled = after(&bed.replicas, [2, 1]);
     let (subsumed, survivor) = (number("n-5")?, number("n-6")?);
-    let of = patient(HOLDER)?;
+    let of = patient("n-5", HOLDER)?;
     let merged = one.identity.merge((&subsumed, &survivor), &of).await;
     assert!(merged.is_err(), "the answer is lost");
     assert!(bed.asked(FEED_PATH).await > 0, "the index got the merge");

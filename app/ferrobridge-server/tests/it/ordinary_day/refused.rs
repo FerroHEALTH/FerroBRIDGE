@@ -73,15 +73,14 @@ async fn answer(hospital: &Hospital, message: &str) -> Result<String, Box<dyn Er
     hospital.exchange(&bytes).await
 }
 
-/// Waits for the failure of the registration under `number` and returns its reason code.
-async fn refusal(hospital: &Hospital, number: &str) -> Result<String, Box<dyn Error>> {
+/// Waits for the failure of the registration under `number` and returns its entry.
+async fn refusal(hospital: &Hospital, number: &str) -> Result<Value, Box<dyn Error>> {
     let deadline = tokio::time::Instant::now() + WAIT;
     loop {
         let queue = hospital.operator("failures?lane=inbound").await?;
         let entries = queue["failures"].as_array().ok_or("the failures")?;
         if let Some(entry) = entries.iter().find(|entry| entry["record"] == number) {
-            let code = entry["reason_code"].as_str().ok_or("a reason code")?;
-            return Ok(code.to_owned());
+            return Ok(entry.clone());
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("the registration is not refused".into());
@@ -112,6 +111,14 @@ async fn handed_on(hospital: &Hospital) -> Result<(), Box<dyn Error>> {
         assert!(taken.contains("\rMSA|AA|"), "{taken}");
         let found = hospital.person(&asked, expected).await?;
         assert_eq!(expected, found, "{nth}: {}", hospital.queue().await?);
+        if expected.is_empty() {
+            // TODO(#3873): nobody has the number between the two periods, which parks the
+            // registration, and the next one waits behind it until a person dismisses it.
+            let parked = refusal(hospital, NUMBER).await?;
+            assert_eq!("pseudonym-refused", parked["reason"], "{parked}");
+            let body = json!({"ids": [parked["id"]], "reason": "the first period is over"});
+            hospital.settled("failures/dismiss", &body).await?;
+        }
     }
     Ok(())
 }
@@ -139,8 +146,8 @@ async fn a_result_is_held_while_the_index_refuses_a_registration_under_its_numbe
             let third = registration(6, (NUMBER, "", THIRD));
             let taken = answer(hospital, &third).await?;
             assert!(taken.contains("\rMSA|AA|"), "the intake holds it: {taken}");
-            let reason = refusal(hospital, NUMBER).await?;
-            assert_eq!("feed-refused", reason);
+            let refused = refusal(hospital, NUMBER).await?;
+            assert_eq!("feed-refused", refused["reason_code"], "{refused}");
 
             let before = hospital.everything().await?;
             for (nth, what, patient) in [
