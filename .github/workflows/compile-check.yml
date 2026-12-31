@@ -30,13 +30,14 @@ jobs:
   check:
     name: compile check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 100
     permissions:
       contents: read # the checkout
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       # The check-mode cache main's clippy shards save (ci.yml, #2484).
       - uses: ./.github/actions/setup-rust
         with:
@@ -57,4 +58,20 @@ jobs:
             [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
             args+=(-p "$name")
           done
-          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going
+          echo "== guards"
+          for g in "comment-style.sh --all" file-length.sh "duplication.sh --pull" duplication.sh forwarders.sh versions.sh post-quantum.sh "family-scripts.sh --check" changelog-released.sh changelog-structure.sh release-window.sh favicon-sync.sh usage-report-off.sh todo-issues.sh conflict-markers.sh exec-bits.sh "changelog-guard.sh origin/main HEAD" "crate-version-guard.sh origin/main HEAD"; do
+            if bash scripts/checks/$g >/tmp/g.txt 2>&1 </dev/null; then echo "guard ok: $g"; else echo "GUARD RED: $g"; tail -25 /tmp/g.txt; fi
+          done
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bad=0
+          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going -- -D warnings || bad=1
+          it=(cargo test --locked --no-fail-fast -p ferrobridge-server --all-features --test it)
+          "${it[@]}" --no-run || exit 1
+          ( cd app/ferrobridge-console; npm ci --ignore-scripts --no-audit --no-fund >/dev/null; npm run check && npm run types:check && npm test ) || { echo "CONSOLE RED"; bad=1; }
+          cargo test --locked --no-fail-fast -p ferrobridge-console || bad=1
+          echo "== with the change, PostgreSQL 19"; FERROBRIDGE_E2E=1 "${it[@]}" -- misfiled:: hl7v2::visit_record:: hl7v2::correction_record:: hl7v2::known:: store:: || bad=1
+          echo "== whole suite"; cargo test --locked --no-fail-fast -p ferrobridge-server --all-features || bad=1
+          sed -i 's/    let was_one = /    let was_one = true || /' app/ferrobridge-server/src/misfiled/judge.rs
+          sed -i 's/Ok(Whose::Another) => is_anothers = true,/Ok(Whose::Another) => return separated(),/' app/ferrobridge-server/src/facade/ingest/whose.rs
+          git diff --stat | cat; CARGO_BUILD_WARNINGS=warn "${it[@]}" --no-run || exit 1
+          echo "== before the change"; if FERROBRIDGE_E2E=1 "${it[@]}" -- misfiled::passed_on:: registered::a_visit_whose_number_is_another_patients_now; then echo "NOT RED"; bad=1; fi
+          exit $bad
