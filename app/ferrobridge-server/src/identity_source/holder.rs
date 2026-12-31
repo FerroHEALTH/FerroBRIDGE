@@ -428,7 +428,8 @@ impl IdentitySource {
     /// Asks who has the `number`, on behalf of `on_behalf`, for [`IdentitySource::judged`].
     ///
     /// A pseudonym that is kept without its holder is dropped first, so whoever needs it asks for
-    /// it beside this question.
+    /// it beside this question. An identity source that does not offer the question names no
+    /// holder, so the pseudonym is then asked for each time.
     ///
     /// # Errors
     /// Returns the errors of [`IdentitySource::holder_compared`].
@@ -437,7 +438,7 @@ impl IdentitySource {
         number: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
     ) -> Result<Held, DemographicsError> {
-        if let Some(cache) = self.cache.as_ref().filter(|_| self.offers_patient_search) {
+        if let Some(cache) = &self.cache {
             cache.drop_unnamed(number);
         }
         let since = self.cache.as_ref().map(PseudonymCache::since);

@@ -265,8 +265,8 @@ pub(crate) async fn asked_ahead(
 /// Compares `patient`, a FHIR `Patient`, with the one who has their number at the identity
 /// source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number
 /// when that answer still stands. One without a number is compared with nobody. One without a given name
-/// or a birth date is no other person, but can be either of two active patients, and a pseudonym
-/// that is kept is then asked for again.
+/// or a birth date is no other person, but can be either of two active patients. It is
+/// judged by who has the number now all the same, so a pseudonym that is kept of another is dropped.
 ///
 /// # Errors
 ///
@@ -285,12 +285,15 @@ pub(crate) async fn compared(
     if !stated.tells() {
         let (held, ()) = tokio::join!(
             identity.held(&number, on_behalf),
-            identity.ask_again(&number, on_behalf),
+            identity.look_ahead(&number, on_behalf),
         );
         return match held {
             // NOTE: no specification governs this: our own design; what names its patient is refused
             // then, and this has nothing to compare.
-            Err(error) if error.is_not_offered() => Ok(Compared::Same.into()),
+            Err(error) if error.is_not_offered() => {
+                identity.ask_again(&number, on_behalf).await;
+                Ok(Compared::Same.into())
+            }
             Err(error) => Err(unsaid(&error)),
             Ok(held) => Ok(identity.judged((&number, &stated), held).await),
         };

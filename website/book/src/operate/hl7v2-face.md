@@ -348,8 +348,8 @@ number end it at once.
 
 The index can give a number to another person itself, and its announcement can be late or lost. The bridge keeps beside each pseudonym whom the index
 named for the number. When the index names somebody else for a message, the bridge asks for the pseudonym again before it stores anything, so a message of the new
-patient goes to their own record. A message **without a given name or without a birth date**, as many devices send, cannot be compared. While the
-bridge keeps a pseudonym of its number, it asks the index for the pseudonym once more before it stores the message.
+patient goes to their own record. A message **without a given name or without a birth date**, as many devices send, cannot be compared. The
+bridge still asks the index who has the number, and asks for the pseudonym again when that is somebody else than the one it keeps it of.
 
 What is left, when the announcement is late or lost:
 
