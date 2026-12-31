@@ -34,7 +34,7 @@ const ALLERGY_LEFT_OUT: (&str, &str) = (
 /// allergy after its patient number went to another record.
 pub(in crate::hl7v2) const ANOTHER_RECORD: (&str, &str) = (
     "number-names-another-record",
-    "a part of this message is stored, and its patient number names another record now, so what is missing is not stored. Look in the patient index whose number it is. When the index is wrong, correct it and send the same message again. When it is right, do not send it again: take it off the error list of the sender, enter what is missing by hand in the record that holds the first part, and close the entry",
+    "a part of this message is stored, and its patient number names another record now, so what is missing is not stored. Find out whom the message is about. When the patient index is wrong, correct it and send the same message again. When the first part is in the record of somebody else, move it to the right record first and send the same message again. When it is in the right record and the number was given to somebody else since, do not send the message again: take it off the error list of the sender, enter what is missing by hand in the record of the patient the message is about, and close the entry",
 );
 
 /// What a person or a sender is told of an allergy.
