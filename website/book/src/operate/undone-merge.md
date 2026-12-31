@@ -102,9 +102,17 @@ one.
 **If it stops halfway,** because the CDR refuses or does not answer, the
 composition stands in both records and never in none. The history of the entry
 says where it stopped. Move it again: FerroBRIDGE asks the patient index once more, and goes on from
-there. When the composition is not known to be the other person's any more, it deletes the copy it made and
-leaves the composition where it was. The entry then says what to look at. A copy that somebody changed meanwhile
-is left as it is: compare the two and delete the one in the wrong record.
+there. When the index names the first patient again, it deletes the copy it made and leaves the composition where
+it was. A copy that somebody changed meanwhile is left as it is: compare the two, delete the one in the wrong
+record in the CDR, and move it again.
+
+When FerroBRIDGE does not know whose the composition is, it deletes nothing, and the history of the entry names the
+composition in both records. That is so for every move that a release before 0.0.52 left half way after an undone merge.
+
+1. Look whose the composition is.
+2. Delete the one in the wrong record in the CDR.
+3. Choose *Move to the right record* again. The move ends, and later corrections go to the one that stands. When that is
+   the first one, the entry then asks once more whose it is: close it.
 
 A link from another composition to the one that was moved still names the old one.
 

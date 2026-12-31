@@ -496,7 +496,11 @@ const fn stopped(error: &CarryError) -> (Kind, &'static str) {
         ),
         CarryError::Diverged => (
             Kind::NotMovable,
-            "the composition and its copy were both changed in the CDR: compare them by hand",
+            "the composition and its copy were both changed in the CDR: compare them, delete the one in the wrong record there, and ask for the move again",
+        ),
+        CarryError::InBoth { .. } => (
+            Kind::NotMovable,
+            "this composition stands in two records, which the history of the failure names, and the bridge does not know whose it is: delete the wrong one in the CDR, and ask for the move again",
         ),
         CarryError::TakenBack => (
             Kind::NotMovable,
