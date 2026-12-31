@@ -74,7 +74,7 @@ const INDEX_ASKS: [(&str, &str); 5] = [
     ),
     (
         DEATH_WAITS,
-        "this message says that the patient died, and the death is in no record yet. It is kept in the patient index for a data steward: this patient number is of a living patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. The bridge sends this again by itself. One patient: it is stored then. A correction that is sent meanwhile waits behind it, so have the data steward answer at once. Two persons: give the second one a number of their own at the source and dismiss this",
+        "this message says that the patient died, and the death is in no record yet. It is kept in the patient index for a data steward: this patient number is of a living patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. The bridge sends this again by itself. One patient: it is stored then. A correction is not taken before that, so have the data steward answer at once. Two persons: give the second one a number of their own at the source and dismiss this",
     ),
     (
         OWN_NUMBER,

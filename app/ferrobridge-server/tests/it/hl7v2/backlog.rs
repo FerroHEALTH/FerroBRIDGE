@@ -20,6 +20,7 @@ use ferrobridge_server::inbound::store::{Accepted, Claimed, InboxStore, Returned
 use ferrobridge_server::inbound::worker::{Pool, Settings};
 use ferrobridge_server::retry::{Backoff, Decided, Decision, Policy};
 use ferrobridge_server::sources::Sources;
+use ferrobridge_server::store::Store;
 use fhir_types::codec::Value;
 use uuid::Uuid;
 use wiremock::{Request, Respond, ResponseTemplate};
@@ -134,8 +135,10 @@ fn registered(number: &str, (given, born): (&str, &str), died: bool) -> Value {
 
 /// The intake of one sender, its workers driven by the case.
 pub(super) struct Backlog {
-    /// The state store and its secrets, held so they stay.
+    /// The database and the secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
+    /// The state store.
+    pub(super) store: Store,
     /// The identity source and the CDR, held so they answer.
     pub(super) upstreams: Upstreams,
     /// Every source of the bridge.
@@ -225,7 +228,8 @@ impl Backlog {
         let upstreams = Upstreams::indexed(index.clone()).await;
         Ok(Some(Self {
             workers: replica(&inbox, &held, &upstreams, offers),
-            _state: Box::new((postgres, store, secrets)),
+            _state: Box::new((postgres, secrets)),
+            store,
             upstreams,
             sources: held,
             source,

@@ -860,8 +860,11 @@ faster than the bridge applies them, as when an interface engine sends what it k
   - Another patient under a number of an `authoritative` domain reads `refused-as-another-patient`: FerroPIX keeps nothing and asks
     nobody. The entry says what the source has to send.
   - A message that states a death is not stored either when only the given name or only the birth date differs.
-  - A correction that is sent while a death waits for a data steward waits behind it. When the death cannot wait, have the data steward
-    answer at once.
+  - While a death waits for a data steward, a correction is not taken: an A31 waits behind the death, and an A01 or A08 with one
+    difference is answered `AE` and has to be sent again after the answer. When the death cannot wait, have the data steward answer at
+    once.
+  - After "one patient" for a refused message that states a death, have that message sent again before any other message of the patient.
+    An A08 without PID-30 that comes first takes the death out of the patient index.
   - A death that FerroPIX does not keep, under a number of an `authoritative` domain, reads `death-before-its-correction`: send the
     correction first, then the death in a new message.
   - The correction for these last two can be an A01, A08 or A31. An A01 or A08 is answered `AE`, since one thing still differs, and

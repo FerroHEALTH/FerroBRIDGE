@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use ferrobridge_server::failures::queue::{Filter, Queue};
-use ferrobridge_server::identity::store::Asked;
+use ferrobridge_server::identity::state::StateStore;
+use ferrobridge_server::identity::store::{Asked, Store as _};
 use ferrobridge_server::inbound::settle::Settled;
 use ferrobridge_server::retry::Decision;
 use http::StatusCode;
@@ -28,7 +29,7 @@ use super::backlog::Backlog;
 use super::correction_record::disputed::Desk;
 use super::doubt::{BRAM, CORRECTED, HOLDER, waits};
 use super::{CONTROL_ID, Running, face_settings, oru_r01, segments};
-use crate::inbound::apply::FEED_PATH;
+use crate::inbound::apply::{FEED_PATH, LOCAL};
 use crate::support::mount_holder;
 
 /// The reason code of what the index keeps.
@@ -289,10 +290,31 @@ async fn a_refusal_is_told_by_its_code() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// Who is asked whose the number is follows from what the index answered.
+#[tokio::test]
+async fn who_is_asked_follows_the_answer_of_the_index() -> Result<(), Box<dyn Error>> {
+    for (code, expected) in [
+        ("kept-for-data-steward", Some(Asked::InTheIndex)),
+        ("said-another-patient", Some(Asked::InTheIndex)),
+        ("death-refused", Some(Asked::Nobody)),
+        ("another-patient", Some(Asked::Nobody)),
+        // TODO(#3839): nobody is asked about this one either, and one difference is to hold.
+        ("a-code-of-tomorrow", None),
+    ] {
+        let Some((backlog, _)) = asked(Some(code)).await? else {
+            return Ok(());
+        };
+        let numbers = StateStore::open(&backlog.store).await?;
+        let number = SourceIdentifier::new(LOCAL, "one".into())?;
+        assert_eq!(expected, numbers.asked_whose(&number).await?, "{code}");
+    }
+    Ok(())
+}
+
 /// What the index refused and keeps nowhere ends with an update that corrects one thing.
 #[tokio::test]
 async fn a_correction_ends_what_the_index_keeps_nowhere() -> Result<(), Box<dyn Error>> {
-    for code in ["death-refused", "another-patient"] {
+    for code in ["death-refused", "another-patient", "a-code-of-tomorrow"] {
         let Some((mut backlog, steward)) = asked(Some(code)).await? else {
             return Ok(());
         };
