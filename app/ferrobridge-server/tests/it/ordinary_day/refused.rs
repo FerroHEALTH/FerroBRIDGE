@@ -158,7 +158,10 @@ async fn a_result_is_held_while_the_index_refuses_a_registration_under_its_numbe
             ] {
                 let held = answer(hospital, &result(nth, (NUMBER, patient))).await?;
                 assert!(held.contains("\rMSA|AE|"), "{what}: {held}");
-                assert!(held.contains("No clinical content"), "{what}: {held}");
+                assert!(
+                    held.contains("Nothing more of it is stored"),
+                    "{what}: {held}"
+                );
             }
             assert_eq!(before, hospital.everything().await?, "nothing is stored");
             assert_eq!(4, waiting(hospital).await?, "each waits for a person");
@@ -264,7 +267,7 @@ async fn an_allergy_of_another_person_is_not_stored_with_the_one_who_has_the_num
                     nth += 1;
                     let sent = with_allergy(event, nth, (NUMBER, "", patient));
                     let ack = answer(hospital, &sent).await?;
-                    if !ack.contains("\rMSA|AE|") || !ack.contains("No clinical content") {
+                    if !ack.contains("\rMSA|AE|") || !ack.contains("Nothing more of it is stored") {
                         wrong.push(format!("{event}, {what}: {ack}"));
                     }
                 }

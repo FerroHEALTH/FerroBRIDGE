@@ -61,7 +61,10 @@ async fn is_held(patient: &str) -> Result<(), Box<dyn Error>> {
         let (ack, stored) = sent(asked, patient).await?;
         assert_eq!(Some("AE"), code(&ack), "{asked:?}: {ack}");
         assert!(ack.contains("|PID^1^3"), "{asked:?}: {ack}");
-        assert!(ack.contains("No clinical content"), "{asked:?}: {ack}");
+        assert!(
+            ack.contains("Nothing more of it is stored"),
+            "{asked:?}: {ack}"
+        );
         assert_eq!(0, stored, "{asked:?}");
     }
     Ok(())
