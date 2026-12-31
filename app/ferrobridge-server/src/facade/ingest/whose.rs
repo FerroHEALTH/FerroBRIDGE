@@ -281,11 +281,7 @@ pub(crate) async fn asked_ahead(
     if !stated.tells() || identity.is_confirmed(&number, &stated) {
         return None;
     }
-    // The pseudonym is a read that a write needs next, so both questions are asked at once.
-    let (held, ()) = tokio::join!(
-        identity.held(&number, on_behalf),
-        identity.look_ahead(&number, on_behalf),
-    );
+    let held = who_has(identity, &number, on_behalf).await;
     Some(Ahead { number, held })
 }
 
@@ -313,7 +309,8 @@ pub(crate) async fn compared(
     let identity = settings.subject.identity();
     let stated = Stated::of(patient).done_from(earliest);
     if !stated.tells() {
-        return compared_unnamed(identity, (&number, &stated), on_behalf).await;
+        let held = who_has(identity, &number, on_behalf).await;
+        return compared_unnamed(identity, (&number, &stated), (held, on_behalf)).await;
     }
     if identity.is_confirmed(&number, &stated) {
         return Ok(Compared::Same.into());
@@ -326,19 +323,30 @@ pub(crate) async fn compared(
     let held = if let Some(ahead) = ahead.filter(is_of) {
         ahead.held
     } else {
-        // Both answers are in before they are judged, so the pseudonym is known to be of the holder.
-        let (held, ()) = tokio::join!(
-            identity.held(&number, on_behalf),
-            identity.look_ahead(&number, on_behalf),
-        );
-        held
+        who_has(identity, &number, on_behalf).await
     };
     let held = held.map_err(|error| unsaid(&error))?;
     Ok(identity.judged((&number, &stated), held).await)
 }
 
-/// Judges what does not name its patient, of whom no more than is `stated`, by who has the `number`
-/// at the source `identity` now, asked on behalf of `on_behalf`.
+/// Asks the source `identity` on behalf of `on_behalf` who has the `number` now.
+///
+/// The pseudonym is a read that a write needs next, so both questions are asked at once; and both
+/// answers are in before they are judged, so the pseudonym is known to be of the holder.
+async fn who_has(
+    identity: &IdentitySource,
+    number: &SourceIdentifier,
+    on_behalf: &OnBehalfOf,
+) -> Result<Held, DemographicsError> {
+    let (held, ()) = tokio::join!(
+        identity.held(number, on_behalf),
+        identity.look_ahead(number, on_behalf),
+    );
+    held
+}
+
+/// Judges what does not name its patient, of whom no more than is `stated`, by who has the `number`:
+/// what the source `identity` `held`, asked on behalf of `on_behalf`.
 ///
 /// # Errors
 ///
@@ -346,12 +354,8 @@ pub(crate) async fn compared(
 async fn compared_unnamed(
     identity: &IdentitySource,
     (number, stated): (&SourceIdentifier, &Stated),
-    on_behalf: &OnBehalfOf,
+    (held, on_behalf): (Result<Held, DemographicsError>, &OnBehalfOf),
 ) -> Result<Found, Refused> {
-    let (held, ()) = tokio::join!(
-        identity.held(number, on_behalf),
-        identity.look_ahead(number, on_behalf),
-    );
     match held {
         // NOTE: no specification governs this: our own design; what names its patient is refused
         // then, and this has nothing to compare.
@@ -554,11 +558,22 @@ impl Ingest<'_> {
             if settled.iter().any(|one| is_one_number(one, &number)) {
                 continue;
             }
-            let asked = self.store.asked_whose(&number).await;
+            let identity = link.identity();
+            let (asked, held) = tokio::join!(
+                self.store.asked_whose(&number),
+                who_has(identity, &number, &self.on_behalf),
+            );
             match asked.map_err(|error| store_refusal(&error))? {
                 None => {
                     let of = (&number, &Stated::default().done_from(earliest));
-                    let found = compared_unnamed(link.identity(), of, &self.on_behalf).await?;
+                    // A registration that was applied since has changed who has it.
+                    let held = match held {
+                        Ok(held) if !identity.stands(&held) => {
+                            who_has(identity, &number, &self.on_behalf).await
+                        }
+                        held => held,
+                    };
+                    let found = compared_unnamed(identity, of, (held, &self.on_behalf)).await?;
                     if found.compared != Compared::Same {
                         return Err(unlike_the_holder(found.compared));
                     }

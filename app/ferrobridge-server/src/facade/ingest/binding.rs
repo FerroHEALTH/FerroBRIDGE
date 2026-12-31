@@ -61,7 +61,6 @@ use super::Update;
 use super::Written;
 use super::order::just_written;
 use super::refusal;
-use super::refusal::engine_refusal;
 use super::refusal::store_refusal;
 use super::replace::Part;
 use super::several::Several;
@@ -289,23 +288,6 @@ pub(super) struct Engined {
 }
 
 impl Ingest<'_> {
-    /// Runs the engine over one inbound resource, and returns what it built,
-    /// the identifiers it offers as the subject of the EHR and the losses it
-    /// declared among them.
-    pub(super) async fn build_offering(
-        &self,
-        program: &Loaded,
-        inbound: &Inbound,
-        provenance: &Provenance,
-    ) -> Result<Engined, Refused> {
-        let engined = self
-            .run_linking(program, inbound, provenance, (None, None, &just_written()))
-            .await
-            .map_err(|error| engine_refusal(&error))?;
-        super::meaning::kept(&engined.missing, false)?;
-        Ok(engined)
-    }
-
     /// Runs the engine over one inbound resource, and returns the composition
     /// with the instant it defaulted every clock-derived time from.
     ///

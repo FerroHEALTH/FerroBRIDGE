@@ -5,6 +5,7 @@
 //! resource, the first version of its composition, and a later one.
 
 use fhirconnect::engine::subject::SubjectIdentifier;
+use fhirconnect::engine::traverse::error::EngineError;
 use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_its::rest::generated::ehr::client::CompositionCreateOutcome;
@@ -304,7 +305,22 @@ impl Ingest<'_> {
                     .at(format!("{}.subject", inbound.resource_type())),
             )
         })?;
-        self.about_the_holder(&[inbound.document()]).await?;
+        // The mapping needs no patient, so it runs beside the question whose the number is. The CDR is
+        // sent nothing before the answer, no read either: it records each under the patient it is of.
+        let written = just_written();
+        let is_linking = matches!(linking, Linking::Commit);
+        let resources = [inbound.document()];
+        let (is_theirs, first) = tokio::join!(
+            Box::pin(self.about_the_holder(&resources)),
+            Box::pin(self.first_run(
+                program,
+                inbound,
+                provenance,
+                (None, &written, is_linking),
+                &engine_refusal,
+            )),
+        );
+        is_theirs?;
         let Named {
             person: subject,
             number,
@@ -319,28 +335,16 @@ impl Ingest<'_> {
             .await
             .map_err(|error| ehr_refusal(&error))?
             .id;
-        let built = match linking {
-            Linking::Commit => {
-                self.build_linked(
-                    program,
-                    inbound,
-                    provenance,
-                    (None, &just_written()),
-                    &engine_refusal,
-                )
-                .await?
-            }
-            Linking::Refuse => {
-                let engined = self.build_offering(program, inbound, provenance).await?;
-                Built {
-                    composition: engined.composition,
-                    committed: Vec::new(),
-                    subject: engined.subject,
-                    losses: engined.losses,
-                    arrived: engined.arrived,
-                }
-            }
-        };
+        let built = self
+            .build_linked(
+                first?,
+                program,
+                inbound,
+                provenance,
+                (None, &written),
+                &engine_refusal,
+            )
+            .await?;
         let came = (inbound, number.as_ref());
         self.create(program, came, &ehr_id, built.composition, &built.subject)
             .await
@@ -450,15 +454,21 @@ impl Ingest<'_> {
         let (fitted, told) = fitted.unzip();
         let inbound = fitted.as_ref().unwrap_or(inbound);
         let order = self.order_under(&program, revision).await?;
+        let refuse = |error: &EngineError| {
+            left_out(&program, revision, error).unwrap_or_else(|| engine_refusal(error))
+        };
+        let of_a_part = (part.as_ref(), &order, true);
+        let first = self
+            .first_run(&program, inbound, provenance, of_a_part, &refuse)
+            .await?;
         let mut linked = self
             .build_linked(
+                first,
                 &program,
                 inbound,
                 provenance,
                 (part.as_ref(), &order),
-                &|error| {
-                    left_out(&program, revision, error).unwrap_or_else(|| engine_refusal(error))
-                },
+                &refuse,
             )
             .await?;
         linked.losses.extend(told.unwrap_or_default());

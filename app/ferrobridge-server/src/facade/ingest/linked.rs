@@ -129,9 +129,48 @@ pub(super) struct Built {
     pub(super) arrived: Vec<Arrival>,
 }
 
+/// What the first run over a resource built, before anything was committed for it.
+///
+/// The run needs no patient, so it can stand before the identity source said whose the number is.
+#[derive(Debug)]
+pub(super) struct FirstRun {
+    /// The linked resources the run met, `None` when it was to follow no `link` mapping.
+    linker: Option<Linker>,
+    /// What the run built.
+    engined: Engined,
+}
+
 impl Ingest<'_> {
-    /// Runs the engine over `inbound`, committing each linked composition its
-    /// `link` mappings name before the final run writes their URIs.
+    /// Runs the engine once over `inbound`, and commits nothing. `part` is the one of a standing
+    /// composition that `inbound` updates, when it is no entry of its own; `is_linking` says whether
+    /// the `link` mappings are followed.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`Refused`] of a run that the engine refused, as `refuse` renders it, and of what
+    /// the composition has no place for.
+    pub(super) async fn first_run(
+        &self,
+        program: &Loaded,
+        inbound: &Inbound,
+        provenance: &Provenance,
+        (part, order, is_linking): (Option<&Part>, &Standing, bool),
+        refuse: &(dyn Fn(&EngineError) -> Refused + Sync),
+    ) -> Result<FirstRun, Refused> {
+        let linker = is_linking.then(Linker::default);
+        let met = linker
+            .as_ref()
+            .map(|one| -> &dyn LinkedCompositions { one });
+        let engined = self
+            .run_linking(program, inbound, provenance, (met, part, order))
+            .await
+            .map_err(|error| refuse(&error))?;
+        super::meaning::kept(&engined.missing, part.is_some())?;
+        Ok(FirstRun { linker, engined })
+    }
+
+    /// Returns what the engine builds of `inbound`, of which `first` is the first run, committing
+    /// each linked composition its `link` mappings name before the final run writes their URIs.
     ///
     /// A linked resource this server already serves is linked where it
     /// stands; any other is selected by its `meta.profile` and committed as a
@@ -147,12 +186,12 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the [`Refused`] of the probe or the final run, of a linked
-    /// resource that cannot be read, selected or committed, a `409` for a
+    /// Returns the [`Refused`] of the final run, of a linked resource that cannot be read, selected or committed, a `409` for a
     /// linked resource the map consumed with other content, and a `500` when
     /// the final run meets a linked resource the probe did not.
     pub(super) async fn build_linked(
         &self,
+        first: FirstRun,
         program: &Loaded,
         inbound: &Inbound,
         provenance: &Provenance,
@@ -161,20 +200,15 @@ impl Ingest<'_> {
     ) -> Result<Built, Refused> {
         // NOTE: ITS-REST 1.1.0 `UpdateVersion` carries no `uid`, so a linked composition's
         // id exists only after its commit, and the linking run waits for it (our own design).
-        let probe = Linker::default();
+        let FirstRun { linker, engined } = first;
         let Engined {
             composition: probed,
             subject: offered,
             losses: probed_losses,
-            missing,
             arrived,
             ..
-        } = self
-            .run_linking(program, inbound, provenance, (Some(&probe), part, order))
-            .await
-            .map_err(|error| refuse(&error))?;
-        super::meaning::kept(&missing, part.is_some())?;
-        let asked = probe.asked();
+        } = engined;
+        let asked = linker.map_or_else(Vec::new, Linker::asked);
         if asked.is_empty() {
             return Ok(Built {
                 composition: probed,

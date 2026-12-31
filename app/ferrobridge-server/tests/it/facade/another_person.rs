@@ -499,3 +499,58 @@ async fn a_write_by_the_number_alone_is_refused_while_the_index_does_not_answer(
     }
     Ok(())
 }
+
+/// Returns what the CDR was asked, in order, without the questions to the patient index.
+async fn asked_of_the_cdr(harness: &Harness) -> Vec<String> {
+    let requests = harness.cdr.received_requests().await.unwrap_or_default();
+    let of_the_cdr = requests.iter().filter(|request| {
+        let path = request.url.path();
+        path != PDQ_PATH && path != PIX_PATH
+    });
+    of_the_cdr
+        .map(|request| format!("{} {}", request.method, request.url))
+        .collect()
+}
+
+/// The CDR records each read under the patient it is of, so it is asked nothing about the one
+/// whose number it was: neither before the index answered nor when it does not.
+#[tokio::test]
+async fn a_write_by_the_number_alone_asks_the_cdr_nothing_of_the_one_before()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    for (named, path, body) in numbered() {
+        for is_answered in [true, false] {
+            let bed = confirmed::started().await?;
+            let harness = harness_remembering(bed.cache().ok_or("a cache")?).await;
+            mount_ehr(&harness.cdr).await;
+            mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+            mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+            mount_holder(&harness.cdr, OTHER, 2).await;
+            let (status, answer) = call(harness.app(), post(path, &body)?).await?;
+            assert!(status.is_success(), "{named}: {status} {answer}");
+            let before = asked_of_the_cdr(&harness).await.len();
+            if is_answered {
+                hand_on(&harness).await;
+            } else {
+                Mock::given(matchers::method("POST"))
+                    .and(matchers::path(PDQ_PATH))
+                    .respond_with(ResponseTemplate::new(503))
+                    .with_priority(1)
+                    .mount(&harness.cdr)
+                    .await;
+            }
+            let (_, answer) = call(harness.app(), post(path, &another(&body)?)?).await?;
+            let asked = asked_of_the_cdr(&harness).await.split_off(before);
+            if is_answered {
+                assert!(!asked.is_empty(), "{named}: {answer}");
+                let of_the_one_before = asked.iter().find(|one| one.contains(EHR_ID));
+                assert_eq!(None, of_the_one_before, "{named}: {answer}");
+            } else {
+                assert_eq!(Vec::<String>::new(), asked, "{named}: {answer}");
+            }
+        }
+    }
+    Ok(())
+}
