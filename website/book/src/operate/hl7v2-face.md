@@ -1263,17 +1263,13 @@ These are not stored, and the sender is told which segment and why:
   stored.
 - An allergy the sender calls erroneous (IAM-17 `E`), also where another segment of the same
   message states it, and an `IAM` without a known action code.
-- An allergy whose template the CDR does not serve, and one of which the CDR refuses the
-  content (400 or 422).
 
 An allergy never refuses the visit it came with: the rest of the message is stored and
 answered `AA`, and the failures queue lists the allergy with its sender (MSH-3 and MSH-4),
 its fields and its MSH-10, which together find the message at the sender. The sender has to state it again in
-a new message, since the first one counts as received. The first one sent again is answered
-`AE` at MSH-10 when only the allergy is left to store, and Failures lists it as
-`message-stored-in-part`. An entry for a missing template (`allergy-without-template`) or a
-refused content (`allergy-refused`) closes by itself when a later message of the sender brings
-that allergy and it is stored, and one for an allergy that waited for a decision or was not
+a new message, since the first one counts as received. An [allergy the CDR does not
+take](#an-allergy-the-cdr-does-not-take) is another matter: its message is answered `AE`.
+An entry for an allergy that waited for a decision or was not
 changed when the record says what the sender says. The entry of another allergy that is not stored waits for a
 person. A CDR that does not answer is another matter: the message is answered `AR` and sent again whole.
 
@@ -1336,6 +1332,40 @@ statements, each with its source. HL7 leaves it to the two parties whether a lis
 the one before it. That a left-out allergy stays is FerroBRIDGE's own design, since a missing
 allergy is the more dangerous mistake.
 
+### An allergy the CDR does not take
+
+When the CDR refuses the content of an allergy (400 or 422), or does not serve its template, the
+allergy is in no record until a person acts. So the message is answered `AE`, although the rest of
+it is stored:
+
+- **Stored:** the visit, and every other allergy of the message that the CDR takes.
+- **The answer** is `AE`. The first `ERR` has the severity `E` and names the allergy by its place
+  (`AL1^2^3`) and its set id (AL1-1), then why, and never what it says.
+- **The failures queue** lists it as `allergy-refused` or `allergy-without-template`, with the
+  sender, the fields and the MSH-10. The bridge keeps no copy of the allergy.
+- **What to do:** put the cause right, then have the sender's engine send **the same message**
+  again, with its MSH-10 as it was. The bridge stores what is missing and nothing twice, and answers
+  `AA`. While the cause stands, it is `AE` again. An allergy that is wrong itself has to come
+  corrected, in a new message.
+- **The entry closes** by itself once that allergy is stored, from this message or a later one. A
+  later list without the allergy does not close it, since nothing says that it was a mistake: ask
+  the sender, and close the entry by hand.
+
+**The record does not show that an allergy is missing.** A doctor who opens it sees the other
+allergies, or none, and nothing says that one more arrived
+([#3860](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3860)). Until the entry is closed, tell
+the doctor.
+
+A commit is taken or refused as a whole, so the bridge commits again without the allergy the CDR
+names. FerroEHR names it by its place in the request (`versions[1]`). For a CDR that names none, the
+bridge leaves out one allergy at a time, for a message of two to eight. It commits a message ten
+times at most. When it names more than eight allergies one after the other, or names none and
+several are at fault or the message has more than eight, every new or changed allergy
+of the message is left out and named, also those it might have taken. The visit is stored.
+
+No specification says which code a message gets of which one part cannot be stored: this is
+FerroBRIDGE's own design.
+
 ### An allergy that names no clinician
 
 An `AL1` and the `IAM` fields that FerroBRIDGE reads name nobody who recorded the allergy. When the
@@ -1353,8 +1383,8 @@ author. The version before keeps the author it has, since that person did not sa
 A CDR that asks for a professional needs the same two settings as for a visit: the
 `commit_composition` grant with the origin `device` in FerroEHR first, and then
 `device_identifier_issuer` in the source with the issuer of that grant. When such a CDR refuses the
-allergy for its content (400 or 422), the visit is stored and the queue lists the allergy as
-`allergy-refused`. When the grant is missing (403), the message is answered `AE` and listed as
+allergy for its content (400 or 422), the visit is stored, the message is answered `AE` and the queue
+lists the allergy as `allergy-refused` ([what to do](#an-allergy-the-cdr-does-not-take)). When the grant is missing (403), the message is answered `AE` and listed as
 `clinician-not-named`. That holds for a changed allergy too: the old one then still stands.
 
 ## Devices without TLS
@@ -1745,7 +1775,9 @@ ERR-8.
 | One result needs a person, and the message has others ([a message stored in part](#a-message-stored-in-part)) | `AA` | `207` as a warning (`W`) at that OBX, first of all: "only a part of this message is stored, and this result is not in it", with the reason. The failures queue lists the result. Each row below that says "nothing is committed" for one result (OBX) holds when the message has no other |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
-| The same message again, of which a part [was not stored](#allergies) the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
+| An allergy the CDR refuses for its content (`400`, `422`) or has no template for ([what to do](#an-allergy-the-cdr-does-not-take)) | `AE` | `207` at that AL1-3 or IAM-3, first of all. **The rest of the message is stored** |
+| The same message again, with an allergy that was not stored the first time and is now | `AA` | none, and nothing else is stored again |
+| The same message again, of which another part was not stored the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
 | The number of a document (TXA-12) again, with other content and [no status that makes it a new version](#a-letter-that-is-signed-later) | `AE` | `205` at TXA-12, and nothing is committed |
@@ -2260,10 +2292,10 @@ recognises a repeat: our own design.
   answered `AE` at MSH-10, and the failures queue lists the message as
   `message-number-reused`. A sender whose counter starts again meets this
   too, so give it the longest counter it has.
-- A message of which a part was not stored, such as an [allergy](#allergies) without its
-  template, stays a message that was received. Sent again once that part could be stored, it
-  is answered `AE` at MSH-10 and listed as `message-stored-in-part`: the part has to come in a
-  new message.
+- A message stored without an [allergy the CDR did not take](#an-allergy-the-cdr-does-not-take)
+  stores that allergy when it comes again. One of which another part was not stored and could be
+  now is answered `AE` at MSH-10 and listed as `message-stored-in-part`: the part has to come in
+  a new message.
 - The identity map keeps a digest of the content under the
   `[state.seal] lookup_key`, never the content.
 
