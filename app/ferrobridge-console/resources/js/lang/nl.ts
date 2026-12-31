@@ -499,8 +499,7 @@ export const nl: ConsoleMessages = {
                 'needs-a-number-of-their-own': 'Deze persoon heeft een eigen nummer nodig',
                 'refused-as-another-patient': 'De patiëntenindex weigerde dit als een andere patiënt',
                 'death-before-its-correction': 'De patiënt is overleden, en de patiëntenindex nam het niet aan',
-                'number-decided-in-the-patient-index':
-                    'Vastgehouden tot de patiëntenindex zegt van wie het nummer is',
+                'number-decided-in-the-patient-index': 'Vastgehouden tot de patiëntenindex zegt van wie het nummer is',
             },
             fix: {
                 'waits-for-the-patient-index':

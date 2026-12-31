@@ -124,7 +124,9 @@ export default function FailuresShow({
         ? t.allergy.title
         : index
           ? (t.index.title[failure.reason_code] ?? failure.reason)
-          : merge && failure.reason_code !== 'parked' ? t.merge.title : failure.reason;
+          : merge && failure.reason_code !== 'parked'
+            ? t.merge.title
+            : failure.reason;
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -270,8 +272,8 @@ export default function FailuresShow({
                               : live && index
                                 ? index
                                 : live && held
-                                ? `${held} ${t.merge.fix}`
-                                : t.fix[failure.state]}
+                                  ? `${held} ${t.merge.fix}`
+                                  : t.fix[failure.state]}
                 </AlertDescription>
             </Alert>
             {failure.not_seen ? (
