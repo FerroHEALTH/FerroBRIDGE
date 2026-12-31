@@ -81,7 +81,11 @@ async fn both(hospital: &Hospital, number: &str, died: &str) -> Result<(), Box<d
     let first = pid(number, FIRST, "");
     let registered = registration("A28", &format!("ONE-{number}"), &first);
     taken(hospital, &registered).await?;
-    assert_eq!(FIRST.2, hospital.person(&first, FIRST.2).await?);
+    assert_eq!(
+        FIRST.2,
+        hospital.person(&first, FIRST.2).await?,
+        "the index has the first"
+    );
     let second = pid(number, SECOND, died);
     let next = registration("A31", &format!("TWO-{number}"), &second);
     let ack = hospital.exchange(next.as_bytes()).await?;
@@ -149,7 +153,11 @@ async fn is_the_second(hospital: &Hospital, number: &str) -> Result<(), Box<dyn 
     let gone = listed(hospital, number, "").await?;
     assert_eq!(Value::Null, gone, "nobody is asked any more");
     let second = pid(number, SECOND, "");
-    assert_eq!(SECOND.2, hospital.person(&second, SECOND.2).await?);
+    assert_eq!(
+        SECOND.2,
+        hospital.person(&second, SECOND.2).await?,
+        "the index has the second"
+    );
     taken(hospital, &report(&second, number)).await
 }
 

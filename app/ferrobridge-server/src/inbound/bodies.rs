@@ -24,8 +24,6 @@ pub struct Body {
     pub(super) bytes: Vec<u8>,
     /// Whether an operator said that its patient is the one who has the number.
     pub(super) is_said_the_same: bool,
-    /// Whether its message was refused, and the event only has it asked whose the number is.
-    pub(super) asks_only: bool,
     /// The number of the patient the event merges its own into, kept beside the seal.
     pub(super) survivor: Option<String>,
 }
@@ -37,7 +35,6 @@ impl Body {
         Self {
             bytes,
             is_said_the_same: false,
-            asks_only: false,
             survivor: None,
         }
     }
@@ -50,13 +47,6 @@ impl Body {
             is_said_the_same: is_said,
             ..self
         }
-    }
-
-    /// Returns this body as the one of a refused message, which only has it asked whose the number
-    /// is, when `asks_only` says so.
-    #[must_use]
-    pub fn asking(self, asks_only: bool) -> Self {
-        Self { asks_only, ..self }
     }
 
     /// Returns this body as the one of an event that merges its patient into `survivor`.

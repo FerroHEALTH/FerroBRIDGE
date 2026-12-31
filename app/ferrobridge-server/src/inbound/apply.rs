@@ -36,7 +36,7 @@ use super::event::Change;
 use super::notices::warned;
 use super::question::{Merge, Turn};
 use super::store::{Claimed, InboxStore, WorkKey};
-use super::told::{Told, is_merge, is_replaced_by, named_survivor};
+use super::told::{Told, is_merge, is_replaced_by, named_survivor, says_death};
 use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
@@ -771,12 +771,6 @@ fn survivor_of(patient: &Value, tenant: &Tenant) -> Result<Option<SourceIdentifi
         }
         _ => Err(refused("merge-survivor-unidentified")),
     }
-}
-
-/// Whether `patient`, a FHIR `Patient`, states that they died.
-fn says_death(patient: &Value) -> bool {
-    patient.get("deceasedDateTime").is_some()
-        || matches!(patient.get("deceasedBoolean"), Some(Value::Bool(true)))
 }
 
 /// Returns how an update of `patient` fails the item when the identity source refused it with

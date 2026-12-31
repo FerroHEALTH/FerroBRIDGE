@@ -22,23 +22,34 @@ pub(super) struct Told<'a> {
 
 impl Told<'_> {
     /// Returns whether the updates among `later`, up to the next merge, say all that this update
-    /// says: there is one, and each names the same person in the same way, states no less and is
-    /// not older. A corrected name or birth date is applied by itself, since the next message is
+    /// says: there is one, and each names the same person in the same way, states no less, a death
+    /// among it, and is not older. A corrected name or birth date is applied by itself, since the next message is
     /// compared with whom the identity source has by then.
     pub(super) fn is_said_again<'b>(&self, later: impl Iterator<Item = &'b Told<'b>>) -> bool {
         if is_merge(&self.patient) {
             return false;
         }
         let stated = Stated::of(&self.patient);
+        let is_dead = says_death(&self.patient);
         let is_again = |next: &Told<'_>| {
             let is_older =
                 matches!((next.one.stamp, self.one.stamp), (Some(next), Some(this)) if next < this);
+            let is_lost = is_dead && !says_death(&next.patient);
             let next = Stated::of(&next.patient);
-            !is_older && next.says_no_less_than(&stated) && next.compared(&stated) == Compared::Same
+            !is_older
+                && !is_lost
+                && next.says_no_less_than(&stated)
+                && next.compared(&stated) == Compared::Same
         };
         let mut later = later.take_while(|next| !is_merge(&next.patient)).peekable();
         later.peek().is_some() && later.all(is_again)
     }
+}
+
+/// Whether `patient`, a FHIR `Patient`, states that they died.
+pub(super) fn says_death(patient: &Value) -> bool {
+    patient.get("deceasedDateTime").is_some()
+        || matches!(patient.get("deceasedBoolean"), Some(Value::Bool(true)))
 }
 
 /// Returns whether `patient` is the statement that it was merged into another one.

@@ -49,7 +49,7 @@ pub(super) struct Desk {
 
 /// One message about the patient, recorded at a minute after 14:00.
 #[derive(Clone, Copy)]
-struct Adt<'a> {
+pub(super) struct Adt<'a> {
     /// The trigger.
     event: &'a str,
     /// The minute, which is also its number.
@@ -158,7 +158,7 @@ impl Desk {
 }
 
 /// An update that names everything but the death.
-const UPDATE: Adt<'static> = Adt {
+pub(super) const UPDATE: Adt<'static> = Adt {
     event: "A08",
     minute: 20,
     born: "19800101|M",
@@ -476,7 +476,7 @@ async fn a_death_older_than_its_denial_is_told_and_not_taken() -> Result<(), Box
 
 impl Adt<'_> {
     /// Returns the message.
-    fn message(self) -> String {
+    pub(super) fn message(self) -> String {
         let Self {
             event,
             minute,

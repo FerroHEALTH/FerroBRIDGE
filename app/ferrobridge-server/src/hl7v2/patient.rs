@@ -284,8 +284,8 @@ impl Face {
     }
 
     /// Hands the registration in `message`, whose maps wrote `bundle` and which is refused, on to the
-    /// patient index, which asks a data steward whose its number is. What else it says is stored when
-    /// it comes again after the answer.
+    /// patient index, which asks a data steward whose its number is. It is no delivery of the message,
+    /// which is stored whole when it comes again after the answer.
     ///
     /// Nothing is noted under the number, since that is of the patient who has it: a death of the one
     /// would else go with the next message of the other. One that leaves out what the index holds, and
@@ -314,8 +314,8 @@ impl Face {
         let named = (intake::Trigger::Upsert, &domains);
         let mut events =
             intake::events(message, bundle, named, key).map_err(Settled::Unidentified)?;
-        for event in &mut events {
-            event.asks_only = true;
+        for (index, patient) in events.iter_mut().enumerate() {
+            patient.event.dedupe_key = intake::known_by("hl7v2-asks", key, index);
         }
         let zone = routed.mllp().zone();
         let recorded = times::recorded(message, &Zones::of(message, local(zone.as_ref())));

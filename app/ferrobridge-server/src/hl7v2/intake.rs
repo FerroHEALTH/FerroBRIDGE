@@ -97,8 +97,6 @@ pub struct PatientEvent {
     pub patient: Value,
     /// Whether an operator said of its message that the patient is the one who has the number.
     pub is_said_the_same: bool,
-    /// Whether its message was refused, and it only has it asked whose the number is.
-    pub asks_only: bool,
 }
 
 /// What a message says of one detail of its patient.
@@ -134,7 +132,6 @@ impl PatientEvent {
             .and_then(Value::as_str);
         Body::new(written(&self.patient))
             .said_the_same(self.is_said_the_same)
-            .asking(self.asks_only)
             .into_merge(survivor.map(str::to_owned))
     }
 
@@ -244,18 +241,12 @@ pub fn events(
             change: Change::Upsert,
             tenant: Some(tenant.clone()),
             entity,
-            dedupe_key: DedupeKey::of(vec![
-                serde_json::Value::from("hl7v2"),
-                serde_json::Value::from(key.id()),
-                serde_json::Value::from(key.digest()),
-                serde_json::Value::from(index),
-            ]),
+            dedupe_key: known_by("hl7v2", key, index),
             stamp: stamp.clone(),
         },
         tenant,
         patient,
         is_said_the_same: false,
-        asks_only: false,
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {
@@ -286,6 +277,16 @@ pub fn events(
                 .collect()
         }
     }
+}
+
+/// Returns what the event at `index` of the message `key` is known by when it comes again `as_what`.
+pub(super) fn known_by(as_what: &str, key: &MessageKey, index: usize) -> DedupeKey {
+    DedupeKey::of(vec![
+        serde_json::Value::from(as_what),
+        serde_json::Value::from(key.id()),
+        serde_json::Value::from(key.digest()),
+        serde_json::Value::from(index),
+    ])
 }
 
 /// The numbers one MRG merges, both of one authority.

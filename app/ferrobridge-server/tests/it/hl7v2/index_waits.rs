@@ -19,17 +19,17 @@ use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
 use ferrobridge_testkit::containers;
 use http::StatusCode;
 use serde_json::{Value, json};
-use wiremock::{Mock, ResponseTemplate, matchers};
+use wiremock::ResponseTemplate;
 
 use super::another_person::code;
 use super::backlog::Backlog;
 use super::correction_record::disputed;
 use super::doubt::{BRAM, HOLDER, waits};
 use super::index_decides::{
-    Steward, WAITS, asked, entry, is_due, mount_statement, statement, whole,
+    Says, Statement, Steward, WAITS, asked, entry, is_due, mount_statement, whole,
 };
-use super::patient_index::Desk;
-use super::{CONTROL_ID, Running, adt_a01, face_settings, oru_r01, segments};
+use super::patient_index::{Desk, UPDATE};
+use super::{CONTROL_ID, Running, face_settings, oru_r01, segments};
 use crate::inbound::apply::TENANT;
 use crate::inbound::store::{create, webhook};
 use crate::support::mount_holder;
@@ -110,11 +110,11 @@ async fn an_older_index_is_sent_nothing_of_what_waits() -> Result<(), Box<dyn Er
         return Ok(());
     };
     steward.says(KEPT);
-    let newer = statement().mount_as_scoped(&backlog.upstreams.cdr).await;
+    let statement = Statement::mount(&backlog.upstreams.cdr, Says::Never).await;
     backlog.send("A31", "one", None).await?;
     backlog.work().await?;
     assert_eq!(vec![waits("one", WAITS)], backlog.parked().await?);
-    drop(newer);
+    statement.says(Says::Nothing);
     steward.says(None);
     is_due(&backlog).await?;
     backlog.work().await?;
@@ -284,16 +284,10 @@ async fn what_was_said_of_a_result_before_the_upgrade_stores_nothing() -> Result
     let said = same_patient_at(&running, &queue).await?;
     assert_eq!(json!(["sender-resends"]), said);
 
-    let outage = Mock::given(matchers::method("GET"))
-        .and(matchers::path("/pix/metadata"))
-        .respond_with(ResponseTemplate::new(503))
-        .with_priority(1)
-        .mount_as_scoped(&running.cdr)
-        .await;
+    let statement = Statement::mount(&running.cdr, Says::Outage).await;
     let later = running.send(&oru_r01(CONTROL_ID)).await?;
     assert_eq!(Some("AR"), code(&later), "it is sent again: {later}");
-    drop(outage);
-    let newer = statement().mount_as_scoped(&running.cdr).await;
+    statement.says(Says::Never);
     let held = running.send(&oru_r01(CONTROL_ID)).await?;
     assert_eq!(Some("AE"), code(&held), "{held}");
     let is_told_where = segments(&held, "ERR")
@@ -301,9 +295,9 @@ async fn what_was_said_of_a_result_before_the_upgrade_stores_nothing() -> Result
         .any(|error| error.contains("Same patient?"));
     assert!(is_told_where, "{held}");
     assert_eq!(0, running.contributions().await);
-    drop(newer);
 
     // The same message over an index that states nothing: what was said holds, as before.
+    statement.says(Says::Nothing);
     let taken = running.send(&oru_r01(CONTROL_ID)).await?;
     assert_eq!(Some("AA"), code(&taken), "{taken}");
     assert_eq!(1, running.contributions().await);
@@ -318,8 +312,9 @@ async fn the_registration_of_a_refused_visit_is_handed_on() -> Result<(), Box<dy
     let Some(desk) = Desk::open().await? else {
         return Ok(());
     };
+    let visit = UPDATE.message();
     desk.running.number_is_of(("Bo", "1951-07-23"), 1).await;
-    let refused = desk.running.send(&adt_a01("MSG-VISIT")).await?;
+    let refused = desk.running.send(visit.as_bytes()).await?;
     assert_eq!(Some("AE"), code(&refused), "{refused}");
     assert!(desk.handed().await.is_err(), "the operator here is asked");
 
@@ -329,9 +324,8 @@ async fn the_registration_of_a_refused_visit_is_handed_on() -> Result<(), Box<dy
     assert_eq!(Some("AE"), code(&refused), "{refused}");
     assert!(desk.handed().await.is_err(), "a result registers nobody");
 
-    let refused = desk.running.send(&adt_a01("MSG-VISIT")).await?;
+    let refused = desk.running.send(visit.as_bytes()).await?;
     assert_eq!(Some("AE"), code(&refused), "{refused}");
-    assert_eq!(0, desk.running.contributions().await);
     let (events, patient) = desk.handed().await?;
     assert_eq!(1, events, "{patient}");
     assert_eq!(json!("Sam"), patient["name"][0]["given"][0], "{patient}");
@@ -339,10 +333,9 @@ async fn the_registration_of_a_refused_visit_is_handed_on() -> Result<(), Box<dy
 
     // The data steward said one patient, and the sender sends the visit again.
     desk.running.number_is_of(("Sam", "1980-01-01"), 2).await;
-    let taken = desk.running.send(&adt_a01("MSG-VISIT")).await?;
+    let taken = desk.running.send(visit.as_bytes()).await?;
     assert_eq!(Some("AA"), code(&taken), "{taken}");
-    assert_eq!(1, desk.running.contributions().await);
     let (events, _) = desk.handed().await?;
-    assert_eq!(1, events, "it is registered once");
+    assert_eq!(2, events, "the question was no delivery of it");
     desk.running.stop().await
 }

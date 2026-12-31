@@ -320,14 +320,13 @@ impl InboxStore {
         Ok(accepted)
     }
 
-    /// Whether `event` of `source_id` is stored already. One of a refused message is not.
+    /// Whether `event` of `source_id` is stored already.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
     pub async fn holds(&self, source_id: Uuid, event: &Event) -> Result<bool, sqlx::Error> {
         sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM inbound_event \
-               WHERE source_id = $1 AND dedupe_key = $2 AND NOT asks_only)",
+            "SELECT EXISTS (SELECT 1 FROM inbound_event WHERE source_id = $1 AND dedupe_key = $2)",
         )
         .bind(source_id)
         .bind(event.dedupe_key.as_bytes().as_slice())
@@ -366,15 +365,13 @@ impl InboxStore {
             }),
         )
         .await?;
-        if body.is_said_the_same || body.asks_only {
+        if body.is_said_the_same {
             sqlx::query(
-                "UPDATE inbound_event SET same_patient = $3, asks_only = $4 \
+                "UPDATE inbound_event SET same_patient = true \
                  WHERE source_id = $1 AND dedupe_key = $2",
             )
             .bind(source_id)
             .bind(event.dedupe_key.as_bytes().as_slice())
-            .bind(body.is_said_the_same)
-            .bind(body.asks_only)
             .execute(&mut *tx)
             .await?;
         }

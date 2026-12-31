@@ -113,14 +113,14 @@ pub(super) async fn open_as(
             ("http://localhost:8070", &origin),
             ("http://localhost:8180/quickstart", &issuer),
             ("kind = \"local\"", &format!("kind = {kind:?}")),
-            // The harness writes the table of the database itself.
+            // The harness writes the table of the database itself. A data steward answers over the
+            // operator API.
             (
                 "[db]\nurl_file = \"/run/ferropix/db-url\"\ndata_key_file = \"/run/ferropix/data-key\"\n",
-                "",
+                "[operator]\nenabled = true\n",
             ),
         ],
     )?;
-    let index = format!("{index}\n[operator]\nenabled = true\n");
     let pix = ferropix::start(port, &index).await?;
     let mllp = format!("127.0.0.1:{}", free_port()?);
     let text = replaced(

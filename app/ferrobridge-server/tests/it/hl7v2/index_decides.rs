@@ -37,8 +37,52 @@ pub(super) const WAITS: &str = "waits-for-the-patient-index";
 /// The reason code of a message that is held meanwhile.
 const HELD: &str = "number-decided-in-the-patient-index";
 
+/// What an index answers who asks whether it writes one person over another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Says {
+    /// That it never does.
+    Never,
+    /// Nothing, as an older index.
+    Nothing,
+    /// An outage.
+    Outage,
+}
+
+/// The statement of an index, which a case changes as it goes.
+#[derive(Clone)]
+pub(super) struct Statement(Arc<Mutex<Says>>);
+
+impl Statement {
+    /// Mounts on `server` an index that `says` so.
+    pub(super) async fn mount(server: &MockServer, says: Says) -> Self {
+        let statement = Self(Arc::new(Mutex::new(says)));
+        Mock::given(matchers::method("GET"))
+            .and(matchers::path("/pix/metadata"))
+            .respond_with(statement.clone())
+            .with_priority(1)
+            .mount(server)
+            .await;
+        statement
+    }
+
+    /// Has the index say so from now on.
+    pub(super) fn says(&self, says: Says) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = says;
+    }
+}
+
+impl Respond for Statement {
+    fn respond(&self, _: &Request) -> ResponseTemplate {
+        match *self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+            Says::Never => stated(),
+            Says::Nothing => ResponseTemplate::new(404),
+            Says::Outage => ResponseTemplate::new(503),
+        }
+    }
+}
+
 /// The answer of an index that states that it never writes one person over another.
-pub(super) fn statement() -> Mock {
+fn stated() -> ResponseTemplate {
     let statement = json!({
         "resourceType": "CapabilityStatement", "status": "active", "date": "2026-12-31",
         "kind": "instance", "fhirVersion": "4.0.1", "format": ["application/fhir+json"],
@@ -48,17 +92,12 @@ pub(super) fn statement() -> Mock {
             "valueBoolean": true
         }]
     });
-    Mock::given(matchers::method("GET"))
-        .and(matchers::path("/pix/metadata"))
-        .respond_with(
-            ResponseTemplate::new(200).set_body_raw(statement.to_string(), "application/fhir+json"),
-        )
-        .with_priority(1)
+    ResponseTemplate::new(200).set_body_raw(statement.to_string(), "application/fhir+json")
 }
 
 /// Has the index on `server` state that from now on.
 pub(crate) async fn mount_statement(server: &MockServer) {
-    statement().mount(server).await;
+    Statement::mount(server, Says::Never).await;
 }
 
 /// What the index answers each registration with: `None` takes it, a code refuses it, and an empty
@@ -201,13 +240,15 @@ async fn one_patient_in_the_index_is_stored_once() -> Result<(), Box<dyn Error>>
     later(&backlog).await?;
     assert_eq!(vec![waits("one", WAITS)], backlog.parked().await?);
 
+    // The client asks an index in an outage more than once.
+    let before = steward.sent().len();
     steward.says(None);
     later(&backlog).await?;
-    assert_eq!(vec![whole(); 4], steward.sent());
+    assert_eq!(vec![whole(); before + 1], steward.sent());
     assert_eq!(0, backlog.parked().await?.len());
     assert_eq!(0, backlog.open_entries().await?);
     later(&backlog).await?;
-    assert_eq!(4, steward.sent().len(), "it is stored once");
+    assert_eq!(before + 1, steward.sent().len(), "it is stored once");
     Ok(())
 }
 
