@@ -114,6 +114,10 @@ test('the patients to look at, and those of one kind', async ({ page }) => {
     await page.goto('/failures/patients?kind=number');
     await expect(page.getByText('northhosp-adt: 41,872')).toBeVisible();
     await capture(page, 'failures-patients-number');
+    await page.goto('/failures/patients?kind=last-day');
+    await expect(page.getByText('The last day of the number is over, and the index finds nobody by it')).toBeVisible();
+    await expect(page.getByText('SYN-0046127')).toBeVisible();
+    await capture(page, 'failures-patients-last-day');
 });
 
 test('a retry of the selected failures tells how many it reached', async ({ page }) => {

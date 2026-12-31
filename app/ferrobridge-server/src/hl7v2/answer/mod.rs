@@ -20,7 +20,7 @@ use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
-use crate::facade::ingest::whose::{DECIDED_THERE, NUMBER_PASSED_ON};
+use crate::facade::ingest::whose::{BEFORE_THEIRS, DECIDED_THERE, NUMBER_PASSED_ON, TWO_PATIENTS};
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
@@ -31,11 +31,8 @@ use crate::hl7v2::holder::{ANOTHER_PERSON, IN_DOUBT};
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
-use crate::hl7v2::status;
-use crate::hl7v2::times;
-use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
-use crate::hl7v2::{correction, document, file, known};
+use crate::hl7v2::{correction, document, file, known, status, times, vaccination};
 use crate::misfiled::PASSED_ON;
 
 pub mod authority;
@@ -398,6 +395,8 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::AnotherPerson => Some(("number-of-another-person", ANOTHER_PERSON)),
         Cause::DecidedInTheIndex => Some((DECIDED_IN_THE_INDEX, DECIDED_THERE)),
         Cause::NumberInDoubt => Some(("number-of-another-person", IN_DOUBT)),
+        Cause::TwoPatients => Some(("number-of-two-patients", TWO_PATIENTS)),
+        Cause::BeforeTheirs => Some(("number-of-another-person", BEFORE_THEIRS)),
         Cause::AwaitsDecision => Some(("awaits-a-decision", unstored::AWAITS_DECISION)),
         Cause::NumberPassedOn => Some((PASSED_ON, NUMBER_PASSED_ON)),
         Cause::MergedWithoutRecord => Some((
@@ -616,6 +615,8 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         Some(Cause::DecidedInTheIndex) => Some(DECIDED_THERE),
         Some(Cause::AnotherRecord) => Some(known::allergy_words::ANOTHER_RECORD.1),
         Some(Cause::NumberInDoubt) => Some(IN_DOUBT),
+        Some(Cause::TwoPatients) => Some(TWO_PATIENTS),
+        Some(Cause::BeforeTheirs) => Some(BEFORE_THEIRS),
         _ => None,
     };
     if let Some(text) = unknown {

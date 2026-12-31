@@ -156,7 +156,7 @@ async fn the_result_of_the_next_holder_goes_to_their_own_record() -> Result<(), 
 }
 
 #[tokio::test]
-async fn a_result_without_a_name_or_a_birth_date_asks_for_the_pseudonym_once_more()
+async fn a_result_without_a_name_or_a_birth_date_asks_who_has_the_number()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -172,7 +172,8 @@ async fn a_result_without_a_name_or_a_birth_date_asks_for_the_pseudonym_once_mor
         .enumerate()
     {
         assert_eq!(Some("AA"), keeping.answers(count, named).await?.as_deref());
-        let asked = (who, pseudonym + more + 1);
+        // The pseudonym is of whom the index names, so it is not asked for once more.
+        let asked = (who + more + 1, pseudonym);
         assert_eq!(asked, keeping.asked().await, "one question for {count}");
     }
     let asked = keeping.asked().await;

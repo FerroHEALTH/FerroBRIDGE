@@ -224,6 +224,23 @@ From 0.0.52 on, a move is offered only where the bridge knows that the two were 
 A registration that an earlier release sent to the patient index is not noted as a change of who has the number. So when a
 merge waits across the upgrade, look whether the number it goes into is still the same patient's before you retry it.
 
+### A number with two active patients (0.0.52)
+
+A message under a number for which the patient index names two active patients is answered `AE` and listed as `number-of-two-patients`, unless the two are one
+patient who stands there twice and the message differs from them in nothing. Before, one that shared the name or the birth date with each of them, or stated only one of the two, was stored in the record of one of them.
+A message without a given name or a birth date now costs one ITI-78 question, so the bridge's client needs its right to that question for these messages too.
+Set your interface engine so that one `AE` does not stop the messages behind it, and look at your index before the upgrade for patients who
+stand there twice under one number: merge them ([a number of another person](hl7v2-face.md#a-number-of-another-person)).
+The same holds for a FHIR write that carries its `Patient` (`409`). One that names its patient by a number alone is not looked at: send the patient with it.
+With an index without ITI-78 the rule does nothing.
+
+### A result from before the first day of a number (0.0.52)
+
+When your index states the first day of a patient number, a result that was taken before that day is answered `AE` unless its name, birth date and sex are those of the patient who has the
+number now ([a number of another person](hl7v2-face.md#a-number-of-another-person)). A source that states the day of registration as the first day has late results without a name or a birth date held: look at the
+failures queue for `number-of-another-person` on the first day.
+The same holds for a FHIR write that carries its `Patient` (`409`), and not for one that names its patient by a number alone. With an index without ITI-78 the rule does nothing.
+
 ### Allergies that are missing in a record (0.0.52)
 
 From 0.0.52 on, an entry of the failures queue about an allergy that is not stored names the record of its patient, so the

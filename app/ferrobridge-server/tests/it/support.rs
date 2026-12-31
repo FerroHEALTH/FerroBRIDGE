@@ -346,6 +346,29 @@ pub(crate) async fn mount_holders(
     mount_matches(server, &patients, priority).await;
 }
 
+/// Mounts on `server` at `priority` the identity source's answer to who has `number` of the domain
+/// `system` (ITI-78): a patient named `given`, born on `birth`, who has it from the day `first` on.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) async fn mount_holder_from(
+    server: &MockServer,
+    (given, birth): (&str, &str),
+    ((system, number), first): ((&str, &str), &str),
+    priority: u8,
+) {
+    let patient = serde_json::json!({
+        "resourceType": "Patient",
+        "id": "holder-0",
+        "active": true,
+        "identifier": [{"system": system, "value": number, "period": {"start": first}}],
+        "name": [{"family": "Synthetic", "given": [given]}],
+        "birthDate": birth
+    });
+    mount_matches(server, &[patient], priority).await;
+}
+
 /// Mounts on `server` at `priority` that the identity source names one patient for every number,
 /// the resource `id`, and states nothing else of them (ITI-78).
 #[expect(
@@ -368,7 +391,11 @@ pub(crate) async fn mount_unnamed(server: &MockServer, id: &str, priority: u8) {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn mount_matches(server: &MockServer, patients: &[serde_json::Value], priority: u8) {
+pub(crate) async fn mount_matches(
+    server: &MockServer,
+    patients: &[serde_json::Value],
+    priority: u8,
+) {
     let entries: Vec<serde_json::Value> = patients
         .iter()
         .map(|patient| {

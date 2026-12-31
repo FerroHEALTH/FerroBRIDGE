@@ -56,6 +56,8 @@ pub struct Tally {
     pub(in crate::hl7v2) unsure: Option<Refused>,
     /// How many resources of each kind a message brings that is refused for its number.
     pub holds: Option<String>,
+    /// How many resources of each kind a message brings, for one whose patient nobody knows.
+    pub brings: Option<String>,
     /// What an operator said of a refused message: that both are one patient.
     pub(crate) said: Option<Decision>,
     /// The places of the amounts that are not known, and of the units beside them.

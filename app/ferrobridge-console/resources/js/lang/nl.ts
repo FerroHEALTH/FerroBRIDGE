@@ -340,6 +340,7 @@ export const nl: ConsoleMessages = {
                 patient: 'De index waarschuwde over de patiënt',
                 number: 'Niet te vinden met een nummer',
                 link: 'Een koppeling is niet bewaard',
+                'last-day': 'Het nummer is verlopen',
             },
             meaning: {
                 another: {
@@ -365,6 +366,10 @@ export const nl: ConsoleMessages = {
                 link: {
                     title: 'De index bewaart een koppeling die de bron stuurde niet',
                     todo: 'Een koppeling zegt dat twee records van één patiënt zijn. Klopt dat, voeg dan de twee patiënten samen in de index.',
+                },
+                'last-day': {
+                    title: 'De laatste dag van het nummer is voorbij, en de index vindt er niemand mee',
+                    todo: 'Gewoon als het nummer is geëindigd. Nieuwe uitslagen onder dit nummer worden geweigerd. Is de laatste dag verkeerd ingetypt, verbeter die dan bij de bron en laat de patiënt opnieuw sturen.',
                 },
             },
             ofSource: (source: string, count: string) => `${source}: ${count}`,

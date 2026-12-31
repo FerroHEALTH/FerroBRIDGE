@@ -403,7 +403,8 @@ impl Apply {
             return Ok(());
         }
         self.hold_on(item).await?;
-        self.ensure_ehr(source, tenant, (entity, resolved)).await
+        self.ensure_ehr(source, (tenant, key), (entity, resolved))
+            .await
     }
 
     /// Returns how the update of `patient` fails the item `key`, which the index answered with
@@ -457,7 +458,9 @@ impl Apply {
             .survivor_compared(survivor, named, &OnBehalfOf::System);
         match held_by(compared.await)? {
             Compared::Same => Ok(()),
-            Compared::Another => Err(refused(INTO_ANOTHER_PERSON)),
+            Compared::Another | Compared::TwoPatients | Compared::BeforeTheirs => {
+                Err(refused(INTO_ANOTHER_PERSON))
+            }
             _ if is_changed => Err(refused(NUMBER_CHANGED_SINCE)),
             Compared::OtherName | Compared::OtherBirth | Compared::InDoubt => Ok(()),
         }
@@ -552,7 +555,8 @@ impl Apply {
         } else {
             Compared::Same
         };
-        if compared == Compared::Another && stated.tells() && !is_merge {
+        let is_another = matches!(compared, Compared::Another | Compared::TwoPatients);
+        if is_another && stated.tells() && !is_merge {
             match (self.identity.keeps_holder().await, item.kept_for) {
                 (Keeps::Stated, None) => {
                     return Ok(&[NoticeKind::GivenName, NoticeKind::BirthDate]);
@@ -569,10 +573,19 @@ impl Apply {
             }
         }
         match compared {
-            Compared::Another | Compared::InDoubt if !self.is_said_the_same(key).await? => {
+            Compared::Another
+            | Compared::InDoubt
+            | Compared::TwoPatients
+            | Compared::BeforeTheirs
+                if !self.is_said_the_same(key).await? =>
+            {
                 Err(refused(NUMBER_OF_ANOTHER_PERSON))
             }
-            Compared::Another | Compared::InDoubt | Compared::Same => Ok(&[]),
+            Compared::Another
+            | Compared::InDoubt
+            | Compared::TwoPatients
+            | Compared::BeforeTheirs
+            | Compared::Same => Ok(&[]),
             Compared::OtherName => Ok(&[NoticeKind::GivenName]),
             Compared::OtherBirth => Ok(&[NoticeKind::BirthDate]),
         }
@@ -597,7 +610,7 @@ impl Apply {
     async fn ensure_ehr(
         &self,
         source: &Source,
-        tenant: &Tenant,
+        (tenant, key): (&Tenant, &WorkKey),
         (entity, fed): (&str, &Value),
     ) -> Result<(), Failed> {
         let number = (tenant.identifier_system.as_str(), entity);
@@ -609,6 +622,11 @@ impl Apply {
             Err(PseudonymError::NotFound { .. })
                 if ended::is_over(fed, number, jiff::Timestamp::now()) =>
             {
+                // A mistyped last day is seen here first: nothing is parked.
+                if let Some(inbox) = self.inbox.as_ref() {
+                    let listed = inbox.changed(key, NoticeKind::LastDay).await;
+                    listed.map_err(|error| unlisted(&error))?;
+                }
                 let Some(person) = self.by_another_number(fed, number).await? else {
                     tracing::info!(
                         source = %source.name,

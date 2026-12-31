@@ -32,6 +32,7 @@ use crate::hl7v2::checked::{Checked, checked};
 use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::correction::held::{Fault, HeldBack};
 use crate::hl7v2::correction::marker;
+use crate::hl7v2::holder::holds;
 use crate::hl7v2::kept::{attributed, sender_of};
 use crate::hl7v2::known::open::Open;
 use crate::hl7v2::known::underway::{Ended, Held};
@@ -412,7 +413,13 @@ impl Face {
                 used: of_another.map(|said| said.record_key.clone()),
                 patient: tally.patient.clone(),
                 people: tally.people.clone(),
-                holds: tally.holds.clone(),
+                holds: tally.holds.clone().or_else(|| {
+                    let Settled::Refused(refused) = settled else {
+                        return None;
+                    };
+                    let is_nobodys = refused.cause() == Some(Cause::PatientUnknown);
+                    tally.brings.clone().filter(|_| is_nobodys)
+                }),
                 reason,
                 standing,
             }),
@@ -564,6 +571,7 @@ impl Face {
             patient.death.tell(patient.key.as_deref(), tally);
         }
         let (responsible, beside, places) = edited?;
+        tally.brings = holds(&checked.bundle);
         tally.beside = beside.told();
         tally.places = places;
         tally.unknown_amounts = vaccination::unknown_amounts(message, &checked.bundle);
@@ -581,6 +589,7 @@ impl Face {
             patient.death.tell(patient.key.as_deref(), tally);
         }
         let visit = visit.map_err(Settled::Visit)?;
+        tally.brings = holds(&bundle);
         let brought = (message, &bundle, &key);
         let judged = self.brings_to_the_holder(brought, (routed, run), tally);
         let judged = judged.await;

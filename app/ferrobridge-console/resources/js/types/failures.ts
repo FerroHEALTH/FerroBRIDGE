@@ -109,7 +109,7 @@ export type FailuresPage = {
 };
 
 /** Why a registered patient is one to look at (`ferrobridge_operator_api::inbound::NoticeKind`). */
-export type NoticeKind = 'given-name' | 'birth-date' | 'patient' | 'number' | 'link';
+export type NoticeKind = 'given-name' | 'birth-date' | 'patient' | 'number' | 'link' | 'last-day';
 
 /** One patient to look at (`ferrobridge_operator_api::inbound::NoticedPatient`). */
 export type NoticedPatient = {

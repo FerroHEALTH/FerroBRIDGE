@@ -23,7 +23,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 
 use super::cache::{PseudonymCache, Since};
 use super::demographics::DemographicsError;
-use super::{IdentitySource, PseudonymError};
+use super::{IdentitySource, PseudonymError, day};
 
 /// The messages and events whose patient differs from the patient index, by what differs: it
 /// names no patient, no number and no sender.
@@ -86,6 +86,12 @@ pub enum Compared {
     /// While a registration under the number is open: something that both state is not the same,
     /// or nothing of either tells who it is.
     InDoubt,
+    /// The number has two active patients, and nothing says which of them this is and whose the
+    /// pseudonym is.
+    TwoPatients,
+    /// What is said was done before the first day on which the patient has the number, and not all
+    /// that is stated of the two is the same.
+    BeforeTheirs,
 }
 
 /// What a comparison found.
@@ -102,6 +108,9 @@ pub struct Found {
     /// Whether no given name is shared and the birth date is another one, however strictly it was
     /// compared.
     pub is_another: bool,
+    /// Whether the number has two active patients and this is not surely both, so that nobody can
+    /// say that it is of the one whose pseudonym is used.
+    pub is_of_two: bool,
 }
 
 impl From<Compared> for Found {
@@ -111,6 +120,7 @@ impl From<Compared> for Found {
             people: None,
             is_blind: false,
             is_another: compared == Compared::Another,
+            is_of_two: compared == Compared::TwoPatients,
         }
     }
 }
@@ -124,6 +134,8 @@ pub struct Stated {
     birth: Option<String>,
     /// The sex, `None` when it is unknown.
     sex: Option<String>,
+    /// When what is said of them was done.
+    done: Vec<String>,
 }
 
 impl std::fmt::Debug for Stated {
@@ -194,6 +206,15 @@ impl Stated {
         }
     }
 
+    /// Returns this about something that was `done` then, as it is stated.
+    #[must_use]
+    pub fn done_at(self, done: &[String]) -> Self {
+        Self {
+            done: done.to_vec(),
+            ..self
+        }
+    }
+
     /// Returns the given names `given` and the birth date `birth` as they are compared: each
     /// part of a name by itself, since a source writes two names in one field or in two.
     fn from_parts<'a>(given: impl Iterator<Item = &'a str>, birth: Option<&str>) -> Self {
@@ -204,7 +225,7 @@ impl Stated {
                 .filter(|name| !name.is_empty())
                 .collect(),
             birth: birth.map(str::to_owned),
-            sex: None,
+            ..Self::default()
         }
     }
 
@@ -295,6 +316,22 @@ impl Stated {
             && !is_other_sex
     }
 
+    /// Whether this and `other`, two patients under one number, are one patient who stands there
+    /// twice: both state a whole birth date and a given name, and neither those nor the sex differ.
+    ///
+    /// An initial or a birth year is the same for many, so neither makes two people one.
+    fn stands_twice_as(&self, other: &Self) -> bool {
+        let is_whole = |one: &Self| one.birth.as_ref().is_some_and(|birth| birth.len() == 10);
+        let are_in = |few: &Self, all: &Self| {
+            few.given.iter().all(|one| all.given.contains(one))
+                && few.given.iter().any(|one| one.chars().count() > 1)
+        };
+        is_whole(self)
+            && self.is_the_same_as(other)
+            && self.birth == other.birth
+            && (are_in(self, other) || are_in(other, self))
+    }
+
     /// Compares this with each of `held`, whom the number names or named, and returns what the
     /// nearest of them says: a merged patient is still who they were.
     fn nearest<'a>(&self, held: impl Iterator<Item = &'a Self>) -> Compared {
@@ -319,17 +356,20 @@ struct Named {
     is_active: bool,
     /// What it states of them.
     stated: Stated,
+    /// The first day on which they have the number, when it states one.
+    first_day: Option<String>,
 }
 
 impl Named {
-    /// Returns what the identity source answered of `patient`.
+    /// Returns what the identity source answered of `patient`, who has or had the `number`.
     // NOTE: PIXm 3.1.0 §2:3.104.4.2: the subsumed patient is the one with `active` `false`.
-    fn of(patient: &Patient) -> Self {
+    fn of(patient: &Patient, number: &SourceIdentifier) -> Self {
         let active = patient.active.as_ref().and_then(|active| active.value);
         Self {
             id: patient.id.clone().unwrap_or_default(),
             is_active: active != Some(false),
             stated: Stated::of_typed(patient),
+            first_day: day::first_of(patient, number),
         }
     }
 }
@@ -337,25 +377,45 @@ impl Named {
 /// Compares `stated` with everybody `held` names for one number.
 ///
 /// Of two active patients nothing says whose the pseudonym is, as around the day a number is
-/// handed on, so whoever is another person than one of them is another person. A merged patient
-/// of whom too little is stated to tell two persons apart vouches for nobody.
+/// handed on, so only what is stated of one patient who stands there twice is surely about the right
+/// one. A merged patient
+/// of whom too little is stated to tell two persons apart vouches for nobody. What was done before
+/// the first day of who has the number can be of the one before, so it has to be surely theirs.
 fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
-    let active: Vec<&Named> = held.iter().filter(|one| one.is_active).collect();
-    let is_another = |one: &&Named| stated.compared(&one.stated) == Compared::Another;
-    if active.len() > 1 && active.iter().any(is_another) {
-        return Compared::Another;
-    }
     let counts = |one: &&Named| one.is_active || one.stated.tells();
-    stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
+    let nearest = stated.nearest(held.iter().filter(counts).map(|one| &one.stated));
+    if nearest == Compared::Another || is_surely_held_by(stated, held) {
+        return nearest;
+    }
+    if are_several(held) {
+        return Compared::TwoPatients;
+    }
+    let first_day = held.iter().find(|one| one.is_active);
+    let first_day = first_day.and_then(|one| one.first_day.as_deref());
+    match first_day {
+        Some(first) if stated.done.iter().any(|one| day::is_before(one, first)) => {
+            Compared::BeforeTheirs
+        }
+        _ => nearest,
+    }
 }
 
-/// Whether nothing that is `stated` differs from what `held` says of who has the number, while a
-/// registration under it is open: from none of several active patients, and otherwise from the
-/// holder or from a patient merged into them.
+/// Whether `held` names more than one active patient.
+fn are_several(held: &[Named]) -> bool {
+    held.iter().filter(|one| one.is_active).count() > 1
+}
+
+/// Whether nothing that is `stated` differs from what `held` says of who has the number: from the
+/// holder or from a patient merged into them. Several active patients have to be one who stands
+/// there several times, since what is not stated can be what tells them apart.
 fn is_surely_held_by(stated: &Stated, held: &[Named]) -> bool {
-    let mut active = held.iter().filter(|one| one.is_active);
-    if active.clone().count() > 1 {
-        return active.all(|one| stated.is_the_same_as(&one.stated));
+    if are_several(held) {
+        let active = held.iter().filter(|one| one.is_active);
+        let active: Vec<&Stated> = active.map(|one| &one.stated).collect();
+        let is_one = |one: &Stated| active.iter().all(|other| one.stands_twice_as(other));
+        return active
+            .iter()
+            .all(|one| stated.is_the_same_as(one) && is_one(one));
     }
     held.iter()
         .filter(|one| one.is_active || one.stated.tells())
@@ -425,7 +485,8 @@ impl IdentitySource {
     /// Asks who has the `number`, on behalf of `on_behalf`, for [`IdentitySource::judged`].
     ///
     /// A pseudonym that is kept without its holder is dropped first, so whoever needs it asks for
-    /// it beside this question.
+    /// it beside this question. An identity source that does not offer the question names no
+    /// holder, so the pseudonym is then asked for each time.
     ///
     /// # Errors
     /// Returns the errors of [`IdentitySource::holder_compared`].
@@ -434,13 +495,17 @@ impl IdentitySource {
         number: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
     ) -> Result<Held, DemographicsError> {
-        if let Some(cache) = self.cache.as_ref().filter(|_| self.offers_patient_search) {
+        if let Some(cache) = &self.cache {
             cache.drop_unnamed(number);
         }
         let since = self.cache.as_ref().map(PseudonymCache::since);
         let named = match self.having(number, on_behalf).await {
             Err(error) if !self.offers_patient_search && error.is_not_offered() => None,
-            held => Some(held?.iter().map(|one| Named::of(one.patient())).collect()),
+            held => {
+                let held = held?;
+                let named = held.iter().map(|one| Named::of(one.patient(), number));
+                Some(named.collect())
+            }
         };
         Ok(Held { since, named })
     }
@@ -457,43 +522,52 @@ impl IdentitySource {
     }
 
     /// Compares what is `stated` of the patient of the `number` with whom the identity source
-    /// `held` it to be.
+    /// `held` it to be. One without a given name or a birth date is another person than nobody, but
+    /// can be either of two active patients, or the one who had the number before.
     pub async fn judged(
         &self,
         (number, stated): (&SourceIdentifier, &Stated),
         held: Held,
     ) -> Found {
-        if !stated.tells() {
-            return Compared::Same.into();
-        }
         let since = held.since;
         let Some(held) = held.named else {
-            uncompared();
+            if stated.tells() {
+                uncompared();
+            }
             return Compared::Same.into();
         };
         let compared = self.nearest_holder((number, stated), &held, since).await;
+        let is_held = matches!(compared, Compared::TwoPatients | Compared::BeforeTheirs);
+        if !stated.tells() && !is_held {
+            return Compared::Same.into();
+        }
         if let (Some(cache), Some(since)) = (&self.cache, since)
             && compared == Compared::Same
             && matches!(held.as_slice(), [one] if one.stated.tells())
         {
             cache.confirm(since, number, &stated.written());
         }
-        let people = (compared == Compared::Another).then(|| {
+        let is_told_apart = matches!(compared, Compared::Another | Compared::BeforeTheirs);
+        let people = is_told_apart.then(|| {
             let held = held.iter().map(|one| one.stated.written()).collect();
             people_of((number, stated.written()), held)
         });
         Found {
             compared,
             people,
-            is_blind: false,
+            is_blind: compared == Compared::BeforeTheirs
+                && !held.iter().any(|one| stated.can_be_told_from(&one.stated)),
             is_another: compared == Compared::Another,
+            is_of_two: compared != Compared::Same && are_several(&held),
         }
     }
 
     /// Compares as [`IdentitySource::judged`] does while a registration under the `number` is open,
     /// so that the identity source may name the wrong one for it: one difference in the given name,
     /// the birth date or the sex is [`Compared::InDoubt`], and so is a patient of whom neither a
-    /// name nor a birth date can be compared.
+    /// name nor a birth date can be compared. Two active patients are
+    /// [`Compared::TwoPatients`] all the same, and `people` is then `None`: a person who says that
+    /// this is one of them does not say whose the pseudonym is.
     ///
     /// A number nobody has is nobody else's.
     pub async fn judged_while_open(
@@ -501,11 +575,15 @@ impl IdentitySource {
         (number, stated): (&SourceIdentifier, &Stated),
         Held { since, named }: Held,
     ) -> Found {
+        let mut compared = Compared::InDoubt;
         let mut is_another = false;
         if let Some(held) = &named {
             // It forgets a pseudonym that is kept of somebody else, for one who is the holder too.
             let nearest = self.nearest_holder((number, stated), held, since).await;
             is_another = nearest == Compared::Another;
+            if nearest == Compared::TwoPatients {
+                compared = nearest;
+            }
             if held.is_empty() || is_surely_held_by(stated, held) {
                 return Compared::Same.into();
             }
@@ -518,11 +596,13 @@ impl IdentitySource {
             format!("{}\u{1f}{sex}", one.written())
         };
         let all = held.iter().map(|one| with_sex(&one.stated)).collect();
+        let is_of_two = are_several(&held);
         Found {
-            compared: Compared::InDoubt,
-            people: Some(people_of((number, with_sex(stated)), all)),
+            compared,
+            people: (!is_of_two).then(|| people_of((number, with_sex(stated)), all)),
             is_blind: !held.iter().any(|one| stated.can_be_told_from(&one.stated)),
             is_another,
+            is_of_two,
         }
     }
 
@@ -683,6 +763,13 @@ impl IdentitySource {
 }
 
 impl Compared {
+    /// Whether a registration that is on its way can settle it: it corrects who has the number, or
+    /// ends the number of one of the two.
+    #[must_use]
+    pub const fn can_be_settled(self) -> bool {
+        matches!(self, Self::InDoubt | Self::TwoPatients)
+    }
+
     /// Returns what differs, as the log names it.
     const fn differs(self) -> &'static str {
         match self {
@@ -691,6 +778,8 @@ impl Compared {
             Self::OtherBirth => "birth-date",
             Self::Another => "given-name-and-birth-date",
             Self::InDoubt => "in-doubt",
+            Self::TwoPatients => "two-patients",
+            Self::BeforeTheirs => "before-their-first-day",
         }
     }
 }

@@ -330,6 +330,7 @@ export const en = {
                 patient: 'The index warned about the patient',
                 number: 'Not found by a number',
                 link: 'A link is not kept',
+                'last-day': 'The number is over',
             },
             meaning: {
                 another: {
@@ -355,6 +356,10 @@ export const en = {
                 link: {
                     title: 'The index does not keep a link the source sent',
                     todo: 'A link says that two records are of one patient. When they are, join the two patients in the index.',
+                },
+                'last-day': {
+                    title: 'The last day of the number is over, and the index finds nobody by it',
+                    todo: 'Normal when the number has ended. New results under it are refused. When the last day was mistyped, correct it at the source and let it send the patient again.',
                 },
             },
             ofSource: (source: string, count: string) => `${source}: ${count}`,
