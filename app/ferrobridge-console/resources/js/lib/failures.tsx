@@ -18,6 +18,7 @@ import {
     type Tone,
 } from '@ferrohealth/ui';
 import { router } from '@inertiajs/react';
+import { TriangleAlertIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -110,6 +111,7 @@ function TwoNumbers({
             />
             {merge.into_applied_since ? (
                 <Alert>
+                    <TriangleAlertIcon aria-hidden="true" className="text-warn" />
                     <AlertTitle>{failure.merge.since}</AlertTitle>
                     <AlertDescription>{failure.merge.sinceLine}</AlertDescription>
                 </Alert>
@@ -169,7 +171,7 @@ export function SettleDialog({
             onOpenChange={change}
             title={merge ? t.confirming.title : words.title(ids.length)}
             description={merge ? t.confirming.line : words.line}
-            confirmLabel={words.confirm}
+            confirmLabel={merge ? t.confirming.confirm : words.confirm}
             destructive={action === 'dismiss'}
             processing={processing || !isReady || reason.trim() === ''}
             onConfirm={() =>

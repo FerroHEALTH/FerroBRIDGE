@@ -422,7 +422,8 @@ export const en = {
         assignTo: 'Assign to',
         confirming: {
             title: 'Put these two patients together?',
-            line: 'The bridge cannot tell whose these two numbers are. Look in the source system before you retry.',
+            line: 'The bridge cannot tell whose these two numbers are. Look in the source system first.',
+            confirm: 'Put together',
             compared: 'I looked: both numbers are of one patient',
             unread: 'This entry could not be read',
             unreadLine: 'Close this and try again, or open the entry.',

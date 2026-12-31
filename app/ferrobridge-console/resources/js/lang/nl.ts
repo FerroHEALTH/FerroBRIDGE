@@ -432,7 +432,8 @@ export const nl: ConsoleMessages = {
         assignTo: 'Toewijzen aan',
         confirming: {
             title: 'Deze twee patiënten samenvoegen?',
-            line: 'De bridge weet niet van wie deze twee nummers zijn. Kijk in het bronsysteem voordat je opnieuw probeert.',
+            line: 'De bridge weet niet van wie deze twee nummers zijn. Kijk eerst in het bronsysteem.',
+            confirm: 'Samenvoegen',
             compared: 'Ik heb gekeken: beide nummers zijn van één patiënt',
             unread: 'Deze fout kon niet worden gelezen',
             unreadLine: 'Sluit dit en probeer het nog eens, of open de fout.',

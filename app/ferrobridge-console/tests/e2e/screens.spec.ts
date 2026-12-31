@@ -197,9 +197,9 @@ test('a merge that waits for an operator', async ({ page }) => {
     const dialog = page.getByRole('alertdialog');
     await expect(dialog.getByText('4711010', { exact: true })).toBeVisible();
     await dialog.getByLabel('Reason').fill('Both numbers looked up in the source');
-    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Put together' })).toBeDisabled();
     await dialog.getByRole('checkbox').click();
-    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    await expect(dialog.getByRole('button', { name: 'Put together' })).toBeEnabled();
 });
 
 test('a retry from the list asks to compare the two numbers of a merge', async ({ page }) => {
@@ -213,11 +213,11 @@ test('a retry from the list asks to compare the two numbers of a merge', async (
     await expect(dialog.getByText('4711010', { exact: true })).toBeVisible();
     await expect(dialog.getByText('4711009', { exact: true })).toBeVisible();
     await dialog.getByLabel('Reason').fill('Both numbers looked up in the source');
-    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Put together' })).toBeDisabled();
     await capture(page, 'failures-merge-confirm');
     await dialog.getByRole('checkbox', { name: 'I looked: both numbers are of one patient' }).click();
     const sent = page.waitForRequest((request) => request.url().endsWith('/failures/retry'));
-    await dialog.getByRole('button', { name: 'Retry' }).click();
+    await dialog.getByRole('button', { name: 'Put together' }).click();
     expect((await sent).postDataJSON().confirmed).toMatchObject({ from: '4711010', into: '4711009', changes: 2 });
     await expect(page.getByText('Retry asked for 1 failure', { exact: true })).toBeVisible();
 });
