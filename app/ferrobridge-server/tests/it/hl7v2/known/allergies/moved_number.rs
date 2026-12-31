@@ -36,7 +36,8 @@ async fn stored_without_its_allergy(
     let refused = refused_for_now(&running, "1001").await;
     let (code, errors) = send(&running, &first_message()).await?;
     assert_eq!("AE", code, "{errors:?}");
-    assert!(!last(&running).await?.to_string().contains("\"1001\""));
+    let sent = last(&running).await?.to_string();
+    assert!(!sent.contains("\"1001\""), "the visit alone: {sent}");
     drop(refused);
     Ok((running, names))
 }
@@ -63,7 +64,8 @@ async fn another_record(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error>>
         );
         assert!(!first.contains(PATIENT), "no value is told: {first}");
     }
-    assert!(in_the_other_record(&running).await.is_empty());
+    let others = in_the_other_record(&running).await.len();
+    assert_eq!(0, others, "nothing in the record of the other one");
     assert_eq!(before, stored(&running).await?, "nor in the first record");
     if let Some(queue) = &queue {
         let one = entry(queue, "number-names-another-record").await?;
@@ -73,7 +75,8 @@ async fn another_record(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error>>
     moved.store(false, Ordering::SeqCst);
     let (code, errors) = send(&running, &first_message()).await?;
     assert_eq!("AA", code, "{errors:?}");
-    assert!(last(&running).await?.to_string().contains("\"1001\""));
+    let sent = last(&running).await?.to_string();
+    assert!(sent.contains("\"1001\""), "{sent}");
     running.stop().await
 }
 
@@ -101,7 +104,8 @@ async fn a_message_stored_whole_is_taken_again_whatever_record_the_number_names(
     moved.store(true, Ordering::SeqCst);
     let (code, errors) = send(&running, &first_message()).await?;
     assert_eq!("AA", code, "{errors:?}");
-    assert!(in_the_other_record(&running).await.is_empty());
+    let others = in_the_other_record(&running).await.len();
+    assert_eq!(0, others, "nothing in the record of the other one");
     assert_eq!(before, stored(&running).await?);
     running.stop().await
 }
