@@ -27,16 +27,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: compile check
+  lint:
+    name: lint
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     permissions:
       contents: read # the checkout
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       # The check-mode cache main's clippy shards save (ci.yml, #2484).
       - uses: ./.github/actions/setup-rust
         with:
@@ -45,6 +46,9 @@ jobs:
           cache-save-if: "false"
       # `CARGO_BUILD_WARNINGS=deny` denies the warnings at the end, so one run
       # names every finding (https://doc.rust-lang.org/cargo/reference/config.html#buildwarnings).
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
       - name: clippy over the named packages
         env:
           CARGO_BUILD_WARNINGS: deny
@@ -57,4 +61,204 @@ jobs:
             [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
             args+=(-p "$name")
           done
-          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bad=0
+          echo "== guards"
+          for g in "comment-style.sh --all" file-length.sh "duplication.sh --pull" duplication.sh forwarders.sh versions.sh post-quantum.sh "family-scripts.sh --check" changelog-released.sh changelog-structure.sh release-window.sh favicon-sync.sh usage-report-off.sh todo-issues.sh conflict-markers.sh exec-bits.sh "changelog-guard.sh origin/main HEAD" "crate-version-guard.sh origin/main HEAD"; do
+            if bash scripts/checks/$g >/tmp/g.txt 2>&1 </dev/null; then echo "guard ok: $g"; else echo "GUARD RED: $g"; tail -25 /tmp/g.txt; fi
+          done
+          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going -- -D warnings || bad=1
+          ( cd app/ferrobridge-console; npm ci --ignore-scripts --no-audit --no-fund >/dev/null; npm run check && npm run types:check && npm test ) || { echo "CONSOLE RED"; bad=1; }
+          cargo test --locked --no-fail-fast -p ferrobridge-console || bad=1
+          exit $bad
+
+
+  suite:
+    name: suite ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read # the checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The check-mode cache main's clippy shards save (ci.yml, #2484).
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: clippy
+          cache-shared-key: check
+          cache-save-if: "false"
+      # `CARGO_BUILD_WARNINGS=deny` denies the warnings at the end, so one run
+      # names every finding (https://doc.rust-lang.org/cargo/reference/config.html#buildwarnings).
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
+      - name: clippy over the named packages
+        env:
+          CARGO_BUILD_WARNINGS: deny
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          read -ra names <<<"$PACKAGES"
+          args=()
+          for name in "${names[@]}"; do
+            [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
+            args+=(-p "$name")
+          done
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bad=0
+          echo "== whole suite, part ${{ matrix.part }} of 2"; cargo nextest run --locked --no-fail-fast -p ferrobridge-server --all-features --partition count:${{ matrix.part }}/2 || bad=1
+          exit $bad
+
+
+  cases:
+    name: cases on 19, ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read # the checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The check-mode cache main's clippy shards save (ci.yml, #2484).
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: clippy
+          cache-shared-key: check
+          cache-save-if: "false"
+      # `CARGO_BUILD_WARNINGS=deny` denies the warnings at the end, so one run
+      # names every finding (https://doc.rust-lang.org/cargo/reference/config.html#buildwarnings).
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
+      - name: clippy over the named packages
+        env:
+          CARGO_BUILD_WARNINGS: deny
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          read -ra names <<<"$PACKAGES"
+          args=()
+          for name in "${names[@]}"; do
+            [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
+            args+=(-p "$name")
+          done
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bad=0
+          echo "== PostgreSQL 19, part ${{ matrix.part }} of 2"; FERROBRIDGE_E2E=1 cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-fail-fast --partition count:${{ matrix.part }}/2 -- misfiled:: visit_record:: correction_record:: known:: store:: merged_into:: another_person:: in_doubt:: confirmed:: || bad=1
+          exit $bad
+
+
+  red:
+    name: red without the rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      contents: read # the checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # The check-mode cache main's clippy shards save (ci.yml, #2484).
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: clippy
+          cache-shared-key: check
+          cache-save-if: "false"
+      # `CARGO_BUILD_WARNINGS=deny` denies the warnings at the end, so one run
+      # names every finding (https://doc.rust-lang.org/cargo/reference/config.html#buildwarnings).
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
+      - name: clippy over the named packages
+        env:
+          CARGO_BUILD_WARNINGS: deny
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          read -ra names <<<"$PACKAGES"
+          args=()
+          for name in "${names[@]}"; do
+            [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
+            args+=(-p "$name")
+          done
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bad=0
+          sed -i "s/if !is_first {/if false {/" app/ferrobridge-server/src/misfiled/halfway.rs
+          git diff --stat | cat; test "$(git diff --name-only | wc -l)" = 1 || exit 1
+          export CARGO_BUILD_WARNINGS=warn; cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-run || exit 1
+          echo "== before the change"; if FERROBRIDGE_E2E=1 cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-fail-fast -- a_half_way_move_of; then echo "NOT RED"; bad=1; fi
+          exit $bad
+
+
+  console:
+    name: console
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: app/ferrobridge-console
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferrobridge-console/.node-version
+          package-manager-cache: false
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
+      - name: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: format, as a diff
+        run: npx vp check --fix; echo "== DIFF"; git diff; echo "== END"
+        shell: bash {0}
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npm run types:check
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: npm test
+      - name: Build the bundle
+        if: ${{ !cancelled() }}
+        run: npm run build
+      - name: npm audit
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: x86_64-unknown-linux-musl
+          cache-shared-key: dev
+          cache-save-if: "false"
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # Built ahead so the 10-minute server timeout covers the start alone.
+      - name: Build the screens example
+        run: cargo build --locked -p ferrobridge-console --example screens
+      - name: The screens, with axe
+        run: npm run test:e2e
+      - name: the console suite, one process a case
+        if: always()
+        run: cargo nextest run --locked --no-fail-fast -p ferrobridge-console
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: console-screens
+          path: |
+            app/ferrobridge-console/screens
+            app/ferrobridge-console/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
+
