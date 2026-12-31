@@ -315,7 +315,8 @@ async fn a_lost_visit_without_an_allergy_is_told_beside_the_one_opened_meanwhile
 }
 
 /// A-2 says something graver of the same allergy, and both answers are lost. The one of
-/// A-1 is known first, and A-2 changes nothing when it comes again.
+/// A-1 is known first, and A-2 changes nothing when it comes again, so it is not taken
+/// until it comes once more.
 async fn other_words_lost(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error>> {
     let (running, _names) = start_losing(2, queue.clone()).await?;
     let first = adt(("A-1", 10, PATIENT), &[PENICILLIN]);
@@ -324,13 +325,17 @@ async fn other_words_lost(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error
     lost(&running, &first).await?;
     lost(&running, &second).await?;
     taken(&running, &first).await?;
-    let told = taken(&running, &second).await?;
+    let (code, told) = send(&running, &second).await?;
+    assert_eq!("AE", code, "{told:?}");
     assert!(is_apart(&told), "{told:?}");
     assert!(
         (told.iter()).any(|one| one.contains("AL1^1^3") && one.contains("is unchanged")),
         "{told:?}"
     );
     twice(queue.as_deref(), &CONTAINERS[1..2]).await?;
+    taken(&running, &second).await?;
+    let sent = last(&running).await?.to_string();
+    assert!(sent.contains("Anaphylaxis"), "it is changed now: {sent}");
     running.stop().await
 }
 

@@ -731,7 +731,7 @@ async fn an_allergy_changed_after_it_was_judged_is_not_replaced() -> Result<(), 
     refuse(&running, 412, &superseded).await;
     let hives = PENICILLIN.replace("Rash", "Hives");
     let (code, errors) = send(&running, &admission("M-2", &[&hives, PEANUT])).await?;
-    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!("AE", code, "{errors:?}");
     assert!(
         (errors.iter()).any(|one| one.contains("AL1^1^3") && one.contains("somebody else")),
         "{errors:?}"

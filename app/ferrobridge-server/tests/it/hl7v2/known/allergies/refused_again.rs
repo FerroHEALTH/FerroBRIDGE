@@ -45,7 +45,8 @@ async fn an_outdated_one(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error>
         assert!(first.contains(part), "{part}: {first}");
     }
     assert!(!first.contains("this allergy is not stored"), "{first}");
-    assert!(!last(&running).await?.to_string().contains(ALLERGY));
+    let sent = last(&running).await?.to_string();
+    assert!(!sent.contains(ALLERGY), "the visit alone is stored: {sent}");
     if let Some(queue) = &queue {
         let one = entry(queue, "allergy-refused").await?;
         assert!(one.reason.contains("is out of date"), "{}", one.reason);
