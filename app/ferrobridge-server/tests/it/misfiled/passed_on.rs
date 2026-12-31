@@ -12,20 +12,22 @@ use ferrobridge_server::misfiled::carry::CarryError;
 use ferrobridge_server::misfiled::{MISFILED, PASSED_ON, Scope};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
-use super::{A, Case, DECIDED};
+use super::{A, Case, DECIDED, Index};
 
 /// Asserts that the check lists `container` for a person to look at, and that nothing moves it.
 async fn is_looked_at(case: &Case, container: &str) -> Result<(), Box<dyn Error>> {
     let (id, key) = case.entry(PASSED_ON).await?;
     let entry = case.queue.one(id).await?.ok_or("the entry")?;
-    assert_eq!(Some(container), entry.composition.as_deref());
+    assert_eq!(Some(container), entry.composition.as_deref(), "it is named");
     let open = case.open().await?;
     assert_eq!(1, open.len(), "one entry, not one beside it: {open:?}");
-    assert!(matches!(
-        case.misfiled.carry(&key, DECIDED).await,
-        Err(CarryError::NotMovable)
-    ));
-    assert!(case.stub.standing(A.1).iter().any(|one| one == container));
+    let moved = case.misfiled.carry(&key, DECIDED).await;
+    assert!(matches!(moved, Err(CarryError::NotMovable)), "{moved:?}");
+    let standing = case.stub.standing(A.1);
+    assert!(
+        standing.iter().any(|one| one == container),
+        "it stays: {standing:?}"
+    );
     Ok(())
 }
 
@@ -35,7 +37,7 @@ async fn what_came_in_before_a_number_was_given_away_is_not_the_next_ones()
     let Some(case) = Case::start().await? else {
         return Ok(());
     };
-    case.stub.world().tells_no_merge = true;
+    case.stub.world().index = Index::WithoutMerges;
     let of_the_first = case.undone().await?;
     is_looked_at(&case, &of_the_first).await?;
     let checked = case.misfiled.check(Scope::Reached(&[])).await?;

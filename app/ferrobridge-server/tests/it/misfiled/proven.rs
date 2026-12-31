@@ -10,14 +10,14 @@ use ferrobridge_operator_api::failures::FailureSummary;
 use ferrobridge_server::misfiled::{MISFILED, Scope};
 use ihe_iti::pixm::identifier::SourceIdentifier;
 
-use super::{A, B, Case, DOMAIN};
+use super::{A, B, Case, DOMAIN, Index};
 
 #[tokio::test]
 async fn a_person_who_never_had_a_result_is_proven_by_their_number() -> Result<(), Box<dyn Error>> {
     let Some(case) = Case::start().await? else {
         return Ok(());
     };
-    case.stub.world().by_number_alone = true;
+    case.stub.world().index = Index::ByNumberAlone;
     case.result(B.0, "B-0").await?;
     case.merge(true);
     case.result(B.0, "B-1").await?;

@@ -166,8 +166,9 @@ impl Misfiled {
     /// # Errors
     ///
     /// Returns [`CarryError`] naming the step that failed, which the entry
-    /// keeps in its history. The composition stands in at least one record
-    /// after each of them.
+    /// keeps in its history. A refusal of a composition that is not to be moved
+    /// tried nothing, so the entry keeps the words that say what to do. The composition
+    /// stands in at least one record after each of them.
     pub async fn carry(
         &self,
         record_key: &str,
@@ -189,6 +190,7 @@ impl Misfiled {
                     .await?;
                 Err(CarryError::Gone)
             }
+            Err(CarryError::NotMovable) => Err(CarryError::NotMovable),
             Err(error) => {
                 let told = ferrohealth_server::run::chain(&error);
                 let mut connection = self.queue.pool().acquire().await?;

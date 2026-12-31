@@ -447,7 +447,7 @@ with a move that stopped. The body names the `reason`, which the CDR keeps in bo
 audits. The answer names the version it moved (`from`) and the one the composition
 has now (`to`). It answers `409` ([`not-movable`](problems.md#not-movable)) when it
 cannot be moved, and `502` ([`move-stopped`](problems.md#move-stopped)) when it
-stopped halfway.
+stopped halfway. An entry that is not to be moved keeps its reason.
 
 ### `POST /operator/failures/{id}/answer`
 

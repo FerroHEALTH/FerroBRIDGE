@@ -77,18 +77,28 @@ enum Second {
     Deleted,
 }
 
+/// How the patient index answers who a number is.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Index {
+    /// Every question, and it tells of a merge.
+    #[default]
+    Whole,
+    /// Every question, and it tells of no merge: its answer for the second number names the first
+    /// person alone, as it does while that is a number of theirs.
+    WithoutMerges,
+    /// No question by pseudonym.
+    ByNumberAlone,
+    /// Nothing.
+    Off,
+}
+
 /// What the patient index and the CDR hold.
 #[derive(Debug, Default)]
 struct World {
     /// Who the second number is in the index.
     second: Second,
-    /// Whether the index tells of no merge: its answer for the second number names the first person
-    /// alone, as it does while that is a number of theirs.
-    tells_no_merge: bool,
-    /// Whether the index answers nothing.
-    index_is_off: bool,
-    /// Whether the index refuses a question by pseudonym.
-    by_number_alone: bool,
+    /// How the index answers.
+    index: Index,
     /// The record and the versions of each composition, by container.
     compositions: BTreeMap<String, (String, Versions)>,
     /// The record and the version of each contribution, by its uid.
@@ -293,11 +303,11 @@ impl Stub {
 
     /// Answers who the number of an ITI-83 query is.
     fn person(&self, body: &Value) -> ResponseTemplate {
-        if self.world().index_is_off {
+        if self.world().index == Index::Off {
             return ResponseTemplate::new(503);
         }
         let by_pseudonym = body.to_string().contains(&format!("\"{PSEUDONYMS}|"));
-        if by_pseudonym && self.world().by_number_alone {
+        if by_pseudonym && self.world().index == Index::ByNumberAlone {
             return ResponseTemplate::new(400)
                 .insert_header("Content-Type", "application/fhir+json")
                 .set_body_raw(
@@ -337,7 +347,7 @@ impl Stub {
             return ResponseTemplate::new(200)
                 .set_body_raw(r#"{"resourceType":"Parameters"}"#, "application/fhir+json");
         }
-        if second == Second::Merged && !self.world().tells_no_merge {
+        if second == Second::Merged && self.world().index != Index::WithoutMerges {
             return crate::support::merged_answer(PSEUDONYMS, (A.0, B.0));
         }
         crate::support::pseudonym_answer(PSEUDONYMS, person)

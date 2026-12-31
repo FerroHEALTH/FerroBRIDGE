@@ -191,8 +191,7 @@ pub enum Cause {
     AwaitsDecision,
     /// The number a composition came in under is another patient's now.
     NumberPassedOn,
-    /// The patient was merged, has a record under the old number alone, and
-    /// none is created.
+    /// The patient was merged, has a record under the old number alone, and none is created.
     MergedWithoutRecord,
     /// The number names another person at the identity source than the message does.
     AnotherPerson,
@@ -206,8 +205,7 @@ pub enum Cause {
     AnotherRecord,
     /// A registration under the number is open, and the message is not surely about who has it.
     NumberInDoubt,
-    /// The Bundle changes something in each of the two records a merged patient
-    /// has.
+    /// The Bundle changes something in each of the two records a merged patient has.
     TwoRecords,
     /// The author of the composition is still writing its latest version.
     BeingWritten,
