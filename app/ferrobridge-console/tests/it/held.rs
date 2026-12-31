@@ -97,7 +97,7 @@ async fn a_confirmed_merge_goes_to_the_bridge_as_it_was_read() {
                 .await;
             let retried = console
                 .app
-                .post(&format!("/failures/{to}"))
+                .post(format!("/failures/{to}"))
                 .json(&retry)
                 .cookie(SESSION_COOKIE, &session)
                 .await;
@@ -150,7 +150,7 @@ async fn the_list_reads_the_merge_of_an_entry() {
             .await;
         let read = console
             .app
-            .get(&format!("/failures/{id}/merge"))
+            .get(format!("/failures/{id}/merge"))
             .cookie(SESSION_COOKIE, &session)
             .await;
         read.assert_ok();

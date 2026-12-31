@@ -714,6 +714,17 @@ fn held_merge() -> Failure {
     held
 }
 
+/// Mounts the list of the inbound work, which holds the merge alone.
+async fn mount_inbound(bridge: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path("/operator/failures"))
+        .and(query_param("lane", "inbound"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(tab(&[HELD_MERGE])))
+        .with_priority(1)
+        .mount(bridge)
+        .await;
+}
+
 /// Mounts the failures queue on `bridge`: each tab, the newest failure and its writes.
 pub(super) async fn mount(bridge: &MockServer) {
     mount_patients(bridge).await;
@@ -788,14 +799,7 @@ pub(super) async fn mount(bridge: &MockServer) {
         .respond_with(StillStands)
         .mount(bridge)
         .await;
-    // The lane of the inbound work lists the merge alone.
-    Mock::given(method("GET"))
-        .and(path("/operator/failures"))
-        .and(query_param("lane", "inbound"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(tab(&[HELD_MERGE])))
-        .with_priority(1)
-        .mount(bridge)
-        .await;
+    mount_inbound(bridge).await;
     for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {
         Mock::given(method("GET"))
             .and(path("/operator/failures"))

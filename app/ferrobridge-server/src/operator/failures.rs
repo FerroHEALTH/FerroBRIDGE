@@ -284,7 +284,7 @@ async fn each_said_the_same(
             }
             Some(target) => {
                 let confirmed = settle.confirmed.as_ref();
-                said_the_same((queue, facade), target, (&decided, confirmed)).await?
+                said_the_same(target, (&decided, confirmed), (queue, facade)).await?
             }
         };
         outcomes.push(Outcome { id: *id, outcome });
@@ -319,9 +319,9 @@ fn is_open_question(code: &str) -> bool {
 /// # Errors
 /// Returns the refusal of a store that could not be written.
 async fn said_the_same(
-    (queue, facade): (&Queue, Option<&Facade>),
     target: &Target,
     (decided, confirmed): (&Decided, Option<&failures::Merge>),
+    (queue, facade): (&Queue, Option<&Facade>),
 ) -> Result<OutcomeKind, Refused> {
     if is_answered_in_the_index(target, facade).await {
         return Ok(OutcomeKind::AnsweredInTheIndex);
