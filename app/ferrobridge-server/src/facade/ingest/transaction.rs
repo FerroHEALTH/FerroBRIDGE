@@ -539,7 +539,10 @@ impl Ingest<'_> {
         if seen.contains(&true) {
             return Err(partly_consumed(mapped, &seen));
         }
-        if let Provenance::Message { key, .. } = provenance {
+        if let Provenance::Message { key, .. } = provenance
+            && !key.is_of_the_rest()
+        {
+            // The number of a rest is its own, since a part of it is stored under it.
             self.unused_number(key).await?;
         }
         self.refuse_the_unsure()

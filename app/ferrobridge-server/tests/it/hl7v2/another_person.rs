@@ -487,7 +487,7 @@ async fn a_registration_of_another_person_replaces_nobody_until_a_person_said_so
     };
     let worker = uuid::Uuid::from_u128(7);
     let claimed = async || -> Result<Claimed, Box<dyn Error>> {
-        let claimed = inbox.claim(worker, Duration::from_secs(60), 1).await?;
+        let claimed = inbox.claim(worker, Duration::from_secs(60), 1).await?.items;
         Ok(claimed.into_iter().next().ok_or("one item waits")?)
     };
     let running = Running::start(true, Duration::ZERO).await?;

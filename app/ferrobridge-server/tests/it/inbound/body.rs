@@ -108,7 +108,7 @@ async fn the_body_of_the_applied_generation_is_read_and_cleared_once_applied()
             .await?
     );
     let worker = Uuid::new_v4();
-    let claimed = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let claimed = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     let newer = event("PAT-1", "MSG-2", "2026-11-25T10:05:00Z");
     inbox
         .accept_with_body(source, SYSTEM, &newer, &body("Smith"))
@@ -119,7 +119,7 @@ async fn the_body_of_the_applied_generation_is_read_and_cleared_once_applied()
         "the claimed generation moved on, so its worker reads no other event's body"
     );
     inbox.give_back(&claimed, worker, Returned::Done).await?;
-    let rerun = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let rerun = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     let read = inbox
         .waiting(&rerun.key, rerun.generation)
         .await?
@@ -165,7 +165,7 @@ async fn a_repeated_control_id_changes_nothing_and_an_older_stamp_is_superseded(
             .accept_with_body(source, SYSTEM, &older, &body("Old"))
             .await?
     );
-    let claimed = inbox.claim(Uuid::new_v4(), LEASE, 10).await?;
+    let claimed = inbox.claim(Uuid::new_v4(), LEASE, 10).await?.items;
     assert_eq!(1, claimed.len());
     assert_eq!(
         1, claimed[0].generation,
@@ -198,7 +198,7 @@ async fn a_discarded_park_clears_its_bodies() -> Result<(), Box<dyn Error>> {
         )
         .await?;
     let worker = Uuid::new_v4();
-    let claimed = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let claimed = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     inbox
         .give_back(&claimed, worker, Returned::Park("feed-refused".into()))
         .await?;
@@ -236,7 +236,7 @@ async fn a_body_parked_past_its_retention_is_cleared() -> Result<(), Box<dyn Err
         )
         .await?;
     let worker = Uuid::new_v4();
-    let claimed = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let claimed = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     inbox
         .give_back(&claimed, worker, Returned::Park("feed-refused".into()))
         .await?;
@@ -276,7 +276,7 @@ async fn an_entry_says_what_waits_behind_it_and_what_is_gone() -> Result<(), Box
             .await?;
     }
     let worker = Uuid::new_v4();
-    let claimed = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let claimed = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     inbox
         .give_back(&claimed, worker, Returned::Park("feed-refused".into()))
         .await?;

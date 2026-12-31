@@ -157,6 +157,8 @@ pub struct Refused {
     earlier: Option<Arc<finish::Earlier>>,
     /// The entry that was refused for what stands, with the version it was compared with.
     standing: Option<Box<(String, String)>>,
+    /// The `fullUrl` of each entry the CDR names in its refusal.
+    named: Vec<String>,
 }
 
 /// A cause of a refusal that a lane names in words of its own.
@@ -195,6 +197,8 @@ pub enum Cause {
     /// It is decided at the identity source whose the number is, and what is sent differs from the
     /// one who has it.
     DecidedInTheIndex,
+    /// The number names another record than the one an earlier delivery was stored in.
+    AnotherRecord,
     /// A registration under the number is open, and the message is not surely about who has it.
     NumberInDoubt,
     /// The Bundle changes something in each of the two records a merged patient
@@ -244,6 +248,7 @@ impl Refused {
             cause: None,
             earlier: None,
             standing: None,
+            named: Vec::new(),
         }
     }
 
@@ -259,6 +264,7 @@ impl Refused {
             cause: None,
             earlier: None,
             standing: None,
+            named: Vec::new(),
         }
     }
 
@@ -673,6 +679,8 @@ pub struct Ingest<'a> {
     withdrawn_for: Option<&'static str>,
     /// The EHR the withdrawn compositions are in.
     withdrawn_from: Option<EhrId>,
+    /// The EHRs an earlier delivery of a part of it was stored in, none for a first one.
+    stored_in: Vec<EhrId>,
 }
 
 /// The translator of an ingest built with none: no server, so a
@@ -726,15 +734,8 @@ impl<'a> Ingest<'a> {
             withdrawn_at: Vec::new(),
             withdrawn_for: None,
             withdrawn_from: None,
+            stored_in: Vec::new(),
         }
-    }
-
-    /// Returns this ingest asking the identity source on behalf of
-    /// `on_behalf`; the default asks for the bridge itself.
-    #[must_use]
-    pub fn with_on_behalf(mut self, on_behalf: ihe_atna::user::OnBehalfOf) -> Self {
-        self.on_behalf = on_behalf;
-        self
     }
 
     /// Returns this ingest making each change under a number of the person whose record it

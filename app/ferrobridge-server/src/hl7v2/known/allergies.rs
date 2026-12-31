@@ -220,6 +220,8 @@ pub(super) enum Act {
 /// What a message says of one allergy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Said {
+    /// Its set id, when it has one.
+    pub(super) set_id: Option<u16>,
     /// What it does, or why nothing can be done.
     pub(super) act: Result<Act, Word>,
     /// What tells it from another, with nothing of where it is stored.
@@ -293,7 +295,11 @@ pub(super) fn said(
     };
     let fields = named(segment).map(|(position, _)| position);
     let fields = fields.filter(|position| *position != 1).collect();
+    // A set id is a number of up to four digits (HL7 v2.5.1, data type SI).
+    let set_id = segment.field(1).map(Field::written);
+    let set_id = set_id.and_then(|written| written.parse().ok());
     Some(Said {
+        set_id,
         act,
         allergy,
         fields,

@@ -418,6 +418,8 @@ What to do with an entry `number-of-another-person`:
    patient index hands numbers on by period: in FerroPIX a domain of the kind `authoritative`. State the last day of the first patient
    first, and then the first day of the second. In a `local` domain a period does not help.
    Until the last day of the first patient is over, the registration of the second waits in the failures queue: retry it then.
+   Once it is over nobody has the number until the second is registered, and results under it are refused until then. A registration of the first patient
+   that still states the last day is applied, and holds up nothing.
 3. **One patient,** for example when a name and a birth date were both corrected: correct the patient index
    first, and then have the message sent again. No other decision is needed. Only when the index cannot be corrected now, say
    so in the failures queue ([`POST /operator/failures/same-patient`](operator-api.md#post-operatorfailuressame-patient)) and
@@ -1330,8 +1332,8 @@ time, and `IAM` a change of one (§2.10.4, §3.4.7):
 | A change or an IAM-6 `D` of one that stands in the other record of a merged patient, in a message that also brings something for the current one, such as the visit | That allergy stays as it is, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-in-other-record`: correct it by hand. A message of allergies alone makes the change where the allergy stands |
 | One that stands in a composition a person still has to decide about after an [undone merge](undone-merge.md) | Nothing is stored, changed or deleted, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-awaits-decision` |
 | A new one whose allergen, or number, an earlier message without an answer brought too, and nobody knows whether that message is stored | It is stored. The sender is told, and the failures queue lists it as `may-stand-twice` for a person to compare |
-| The same, and the CDR holds that earlier message | It is not stored, since the record may hold it already, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-awaits-earlier-message` until the record says what this message says |
-| A change or an IAM-6 `D` that is refused, for example since somebody else wrote the allergy meanwhile | That allergy stays as it is, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-not-changed` |
+| The same, and the CDR holds that earlier message | It is not stored, since the record may hold it already, and the rest is stored. The message is answered `AE`, and the failures queue lists it as `allergy-awaits-earlier-message` until the record says what this message says: have that message sent again first, then this one |
+| A change or an IAM-6 `D` that is refused, for example since somebody else wrote the allergy meanwhile | That allergy stays as it is and may be out of date, and the rest is stored. The message is answered `AE`, and the failures queue lists it as `allergy-not-changed`. When it comes back after the same message was sent again, correct the record by hand. After that, do not send the message again: take it off the error list of the sender, and close the entry |
 
 These are not stored, and the sender is told which segment and why:
 
@@ -1351,17 +1353,13 @@ These are not stored, and the sender is told which segment and why:
   stored.
 - An allergy the sender calls erroneous (IAM-17 `E`), also where another segment of the same
   message states it, and an `IAM` without a known action code.
-- An allergy whose template the CDR does not serve, and one of which the CDR refuses the
-  content (400 or 422).
 
 An allergy never refuses the visit it came with: the rest of the message is stored and
 answered `AA`, and the failures queue lists the allergy with its sender (MSH-3 and MSH-4),
 its fields and its MSH-10, which together find the message at the sender. The sender has to state it again in
-a new message, since the first one counts as received. The first one sent again is answered
-`AE` at MSH-10 when only the allergy is left to store, and Failures lists it as
-`message-stored-in-part`. An entry for a missing template (`allergy-without-template`) or a
-refused content (`allergy-refused`) closes by itself when a later message of the sender brings
-that allergy and it is stored, and one for an allergy that waited for a decision or was not
+a new message, since the first one counts as received. An [allergy the CDR does not
+take](#an-allergy-the-cdr-does-not-take) is another matter: its message is answered `AE`.
+An entry for an allergy that waited for a decision or was not
 changed when the record says what the sender says. The entry of another allergy that is not stored waits for a
 person. A CDR that does not answer is another matter: the message is answered `AR` and sent again whole.
 
@@ -1424,6 +1422,48 @@ statements, each with its source. HL7 leaves it to the two parties whether a lis
 the one before it. That a left-out allergy stays is FerroBRIDGE's own design, since a missing
 allergy is the more dangerous mistake.
 
+### An allergy the CDR does not take
+
+When the CDR refuses the content of an allergy (400 or 422), or does not serve its template, the
+allergy, or the change of one, is in no record until a person acts. So the message is answered `AE`,
+although the rest of it is stored:
+
+- **Stored:** the visit, and every other allergy of the message that the CDR takes.
+- **The answer** is `AE`. The first `ERR` has the severity `E` and names the allergy by its place
+  (`AL1^2^3`) and its set id (AL1-1), then why, and never what it says.
+- **A change that is refused** leaves the earlier entry in the record, and that one is out of date: a
+  doctor reads its old severity, reaction or status. The `ERR` and the queue say so.
+- **The failures queue** lists it as `allergy-refused` or `allergy-without-template`, with the
+  sender, the fields and the MSH-10. The bridge keeps no copy of the allergy. For a CDR that names what
+  it refuses, the log has the path in the composition, never the value.
+- **Ask the sender first** whether the allergy still holds: a list sent since may leave it out, and the
+  old message would bring it back. When several messages about it were refused, send them all, the
+  oldest first. Only a deletion (IAM-6 `D`) sent since keeps the old message from storing it, when
+  both messages have a time (EVN-2 or MSH-7) and name the same number or allergen.
+- **What to do then:** put the cause right, and have the sender's engine send **the same message**
+  again, with its MSH-10 as it was. The bridge stores what is missing and nothing twice, and answers
+  `AA`. While the cause stands, it is `AE` again. An allergy that is wrong itself has to come
+  corrected, in a new message.
+- **The entry closes** by itself once that allergy is stored, from this message or a later one. A
+  later list without the allergy does not close it, since nothing says that it was a mistake: ask
+  the sender, and close the entry by hand.
+
+**The record does not show that an allergy is missing.** A doctor who opens it sees the other
+allergies, or none, and nothing says that one more arrived
+([#3860](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3860)). Until the entry is closed, tell
+the doctor.
+
+A commit is taken or refused as a whole, so the bridge commits again without the allergy the CDR
+names. FerroEHR names it by its place in the request (`versions[1]`). For a CDR that names none, the
+bridge leaves out one allergy at a time, for a message of two to eight. It commits a message ten
+times at most. When it names more than eight allergies one after the other, or names none and
+several are at fault or the message has more than eight, every new or changed allergy
+of the message is left out and named, also those it might have taken. The `ERR` of such an allergy says
+that the CDR did not say of it whether it refuses it. The visit is stored.
+
+No specification says which code a message gets of which one part cannot be stored: this is
+FerroBRIDGE's own design.
+
 ### An allergy that names no clinician
 
 An `AL1` and the `IAM` fields that FerroBRIDGE reads name nobody who recorded the allergy. When the
@@ -1441,8 +1481,8 @@ author. The version before keeps the author it has, since that person did not sa
 A CDR that asks for a professional needs the same two settings as for a visit: the
 `commit_composition` grant with the origin `device` in FerroEHR first, and then
 `device_identifier_issuer` in the source with the issuer of that grant. When such a CDR refuses the
-allergy for its content (400 or 422), the visit is stored and the queue lists the allergy as
-`allergy-refused`. When the grant is missing (403), the message is answered `AE` and listed as
+allergy for its content (400 or 422), the visit is stored, the message is answered `AE` and the queue
+lists the allergy as `allergy-refused` ([what to do](#an-allergy-the-cdr-does-not-take)). When the grant is missing (403), the message is answered `AE` and listed as
 `clinician-not-named`. That holds for a changed allergy too: the old one then still stands.
 
 ## Devices without TLS
@@ -1833,7 +1873,10 @@ ERR-8.
 | One result needs a person, and the message has others ([a message stored in part](#a-message-stored-in-part)) | `AA` | `207` as a warning (`W`) at that OBX, first of all: "only a part of this message is stored, and this result is not in it", with the reason. The failures queue lists the result. Each row below that says "nothing is committed" for one result (OBX) holds when the message has no other |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
-| The same message again, of which a part [was not stored](#allergies) the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
+| An allergy the CDR refuses for its content (`400`, `422`) or has no template for, or one that is not changed or waits for an earlier message ([what to do](#an-allergy-the-cdr-does-not-take)) | `AE` | `207` at that AL1-3 or IAM-3, first of all. **The rest of the message is stored** |
+| The same message again, with an allergy that was not stored the first time and is now | `AA` | none, and nothing else is stored again |
+| The same message again, with an allergy that is missing, after its patient number went to another record | `AE` | `204` at PID-3, and nothing is committed. The queue lists the message as `number-names-another-record` |
+| The same message again, of which another part was not stored the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
 | The number of a document (TXA-12) again, with other content and [no status that makes it a new version](#a-letter-that-is-signed-later) | `AE` | `205` at TXA-12, and nothing is committed |
@@ -2252,8 +2295,8 @@ stored, and what becomes of the allergy depends on what is known of that message
   lists its composition as `may-stand-twice`: compare the two in the record of the patient, and
   delete one by hand if they are the same.
 - **The CDR holds it:** the allergy is not stored, since the record holds what that message
-  said of it. The sender is told, and the queue lists it as `allergy-awaits-earlier-message`
-  until the record says what this message says.
+  said of it. The message is answered `AE`, and the queue lists it as `allergy-awaits-earlier-message`
+  until the record says what this message says. Have that message sent again first, then this one.
 
 One replica takes the messages with allergies of one patient one after the other, whatever the
 allergen is. One that still waits after ten seconds is answered `AR` with its visit, as
@@ -2348,10 +2391,10 @@ recognises a repeat: our own design.
   answered `AE` at MSH-10, and the failures queue lists the message as
   `message-number-reused`. A sender whose counter starts again meets this
   too, so give it the longest counter it has.
-- A message of which a part was not stored, such as an [allergy](#allergies) without its
-  template, stays a message that was received. Sent again once that part could be stored, it
-  is answered `AE` at MSH-10 and listed as `message-stored-in-part`: the part has to come in a
-  new message.
+- A message stored without an [allergy the CDR did not take](#an-allergy-the-cdr-does-not-take)
+  stores that allergy when it comes again. One of which another part was not stored and could be
+  now is answered `AE` at MSH-10 and listed as `message-stored-in-part`: the part has to come in
+  a new message.
 - The identity map keeps a digest of the content under the
   `[state.seal] lookup_key`, never the content.
 
@@ -2888,6 +2931,7 @@ record, so act on each of these:
 | `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand |
 | `correction-ambiguous` | The order number names several results of this test. When two devices (OBX-18) measured it, let the laboratory send the message with the device it is about. Otherwise correct the record by hand |
 | `correction-other-patient` | The result is in the record of another patient than the message names, and the patient index does not say that the two are one person. Ask the laboratory whose it is. Nothing is changed in either record |
+| `number-names-another-record` | The message came again for an allergy that was missing. Its first part is in the record the patient number named then, and the number names another one now. Find out whom the message is about. When the patient index is wrong, correct it and send the same message again. When the first part is in the record of somebody else, [move it](undone-merge.md) to the right record first and send the same message again. When it is in the right record and the number was given to somebody else since, do not send the message again: take it off the error list of the sender, enter the allergy by hand in the record of the patient the message is about, and close the entry. A record the first one was merged into is no other one |
 | `patient-with-two-records` | The patient was merged and the message changes something in both records. Ask the laboratory to send each order in a message of its own |
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
 | `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
@@ -2947,7 +2991,7 @@ on. When there is a newer one, the bridge judges it again, up to two times more,
 When the record changed each time, the answer is `AE`, nothing of the message is stored, and the failures queue lists
 `changed-while-stored`: look at what stands there, and let the sender send the message again. The same holds for
 a message about a visit, which is not judged again. An allergy that somebody changed meanwhile stays as it is, with the rest of
-the message stored and `allergy-not-changed` in the queue.
+the message stored, an `AE` and `allergy-not-changed` in the queue.
 
 The bridge sees a change by holding the version that the laboratory last set against the one that stands.
 It knows a confirmed value by its number and unit alone, with the unit written as in the record: a final

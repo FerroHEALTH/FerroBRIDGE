@@ -344,7 +344,7 @@ impl Backlog {
     async fn held(&mut self, number: &str) -> Result<Held, Box<dyn Error>> {
         self.send("A28", number, None).await?;
         let holder = Uuid::new_v4();
-        let mut claimed = self.inbox.claim(holder, LEASE, 1).await?;
+        let mut claimed = self.inbox.claim(holder, LEASE, 1).await?.items;
         let item = claimed.pop().ok_or("the registration is claimed")?;
         assert_eq!(number, item.key.entity, "nothing else is due");
         Ok(Held(item, holder))
@@ -758,7 +758,7 @@ async fn a_merge_waits_for_the_registration_of_another_source() -> Result<(), Bo
         let other = create(&backlog.sources, &write).await?.id;
         let told = event(tenant, "CREATE", 7, "2026-09-25T06:00:00Z");
         backlog.inbox.accept(other, tenant, &told).await?;
-        let claimed = backlog.inbox.claim(Uuid::new_v4(), LEASE, 1).await?;
+        let claimed = backlog.inbox.claim(Uuid::new_v4(), LEASE, 1).await?.items;
         assert_eq!(1, claimed.len(), "a worker of another replica holds it");
         backlog.send("A40", "7", Some("old")).await?;
         backlog.work().await?;

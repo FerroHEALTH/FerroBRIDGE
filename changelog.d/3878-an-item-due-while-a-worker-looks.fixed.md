@@ -1,0 +1,1 @@
+- **An idle worker of the inbound intake takes an item that falls due while it looks for the next one.** The item could wait for the next look, up to `[inbound] idle` (5 seconds) later, so a result right behind the registration of its patient could still be answered `AR` where nothing was wrong (#3878).

@@ -74,6 +74,7 @@ impl Registering {
         let item = inbox
             .claim(worker, Duration::from_secs(60), 1)
             .await?
+            .items
             .pop()
             .ok_or("the registration is claimed")?;
         let mut lane = face_settings(true);
@@ -240,6 +241,7 @@ async fn a_refused_result_is_taken_once_its_registration_was_corrected()
     started.item = inbox
         .claim(started.worker, Duration::from_secs(60), 1)
         .await?
+        .items
         .pop()
         .ok_or("the correction is claimed")?;
     registered.store(true, Ordering::SeqCst);

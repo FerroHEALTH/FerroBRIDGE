@@ -106,7 +106,7 @@ async fn an_allergy_of_a_message_the_cdr_holds_is_told_and_holds_up_no_visit()
 
     let next = admission("A-2", &[PENICILLIN, PEANUT]);
     let (code, errors) = send(&running, &next).await?;
-    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!("AE", code, "{errors:?}");
     assert!(
         (errors.iter()).any(|one| one.contains("AL1^1^3")
             && one.contains("an earlier message with the same allergen")),
@@ -137,13 +137,14 @@ async fn an_allergy_left_out_stays_listed_until_the_record_says_the_same()
     readable(&running, 1).await;
 
     let worse = PENICILLIN.replace("Rash", "Anaphylaxis");
-    for (message, state) in [
-        (adt(("A-2", 11, PATIENT), &[&worse]), State::NeedsDecision),
-        (first, State::NeedsDecision),
-        (adt(("A-3", 12, PATIENT), &[&worse]), State::Resolved),
+    let second = adt(("A-2", 11, PATIENT), &[&worse]);
+    for (message, answer, state) in [
+        (&second, "AE", State::NeedsDecision),
+        (&first, "AA", State::NeedsDecision),
+        (&second, "AA", State::Resolved),
     ] {
-        let (code, errors) = send(&running, &message).await?;
-        assert_eq!("AA", code, "{errors:?}");
+        let (code, errors) = send(&running, message).await?;
+        assert_eq!(answer, code, "{errors:?}");
         let left_out = entry(&queue, "allergy-awaits-earlier-message").await?;
         assert_eq!(state, left_out.state, "{message}");
     }

@@ -401,6 +401,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
             Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
         }
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
+        Cause::AnotherRecord => Some(known::allergy_words::ANOTHER_RECORD),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
         Cause::OrganismUnclear => Some(("organism-unclear", correction::answer::ORGANISM_UNCLEAR)),
         Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
@@ -469,7 +470,7 @@ fn without_intake(at: Option<(&str, usize)>, text: &str) -> (Code, Vec<Error>) {
 }
 
 /// What a person has to do about a patient nobody knows.
-const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
+const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again; or its last day (CX-8) is over in the patient index: correct that day, or send this under the number the patient has now";
 
 /// What a sender has to do about a patient whose registration is on its way.
 const REGISTERING: &str = "the patient is being registered; send the message again";
@@ -621,14 +622,12 @@ fn one(
 
 /// Returns the answer to a refusal of the ingest.
 ///
-/// The status judged is the CDR's own when the CDR answered, since the status
-/// table may render a CDR's refusal of the content (`400`, `422`) as a
-/// gateway or server status of the facade. A status no content change can
-/// clear is `AR`: a `5xx` (the CDR failed or could not be reached), a `401`,
-/// `403` or `407` (the CDR refused the bridge's own credentials), a `408`
-/// and a `429`. Every other refusal is about the message and is `AE`, so a
-/// sender never resends a message the CDR refuses for its content (MSA-1,
-/// HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
+/// The status judged is the CDR's own when the CDR answered, since the status table may render a
+/// CDR's refusal of the content (`400`, `422`) as a gateway or server status of the facade. A status
+/// no content change can clear is `AR`: a `5xx` (the CDR failed or could not be reached), a `401`,
+/// `403` or `407` (the CDR refused the bridge's own credentials), a `408` and a `429`. Every other
+/// refusal is about the message and is `AE`, so a sender never resends a message the CDR refuses for
+/// its content (MSA-1, HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
 /// design over its two definitions).
 fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
     let unknown = match refused.cause() {
@@ -636,6 +635,7 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
         Some(Cause::AnotherPerson) => Some(ANOTHER_PERSON),
         Some(Cause::DecidedInTheIndex) => Some(DECIDED_THERE),
+        Some(Cause::AnotherRecord) => Some(known::allergy_words::ANOTHER_RECORD.1),
         Some(Cause::NumberInDoubt) => Some(IN_DOUBT),
         _ => None,
     };

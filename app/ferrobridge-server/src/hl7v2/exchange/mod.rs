@@ -171,6 +171,9 @@ pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
 pub(super) struct Answered {
     /// The acknowledgment code.
     pub(super) code: Code,
+    /// Whether the message is stored: each one answered `AA`, and one answered `AE` for an
+    /// allergy alone that is in no record.
+    pub(super) is_taken: bool,
     /// The acknowledgment's bytes.
     pub(super) reply: Vec<u8>,
     /// The reason code and the reason a refusal enters the failures queue
@@ -203,6 +206,7 @@ impl Answered {
     ) -> Self {
         Self {
             code,
+            is_taken: matches!(code, Code::Accept),
             reply,
             reason,
             standing: None,
@@ -336,7 +340,7 @@ impl Face {
             stamped,
             routed.mllp().log_outcomes,
         )?;
-        if answered.code == Code::Accept {
+        if answered.is_taken {
             let named = &routed.mllp().tests_without_unit;
             let tests = unitless::seen(inbound.parsed().message(), &tally, named);
             self.saw(routed, &tests).await;
@@ -388,18 +392,19 @@ impl Face {
         }
         let standing = refused_for(settled, tally);
         let standing = standing.map(|(order, version)| (order, version.to_owned()));
+        let is_taken = answer::acknowledgment(settled).0 == Code::Accept;
         let open = match settled {
             Settled::Known(refusal) => refusal.open.clone(),
-            _ if code == Code::Accept => tally.open.clone(),
+            _ if is_taken => tally.open.clone(),
             _ => Vec::new(),
         };
         let brought = &tally.listing.settled;
-        let is_taken = code == Code::Accept;
         let said = tally.said.as_ref();
         let of_another = said.filter(|said| is_taken && !said.is_of_this);
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
+                is_taken,
                 reply,
                 open,
                 is_listed: settled.disputed().is_some_and(Disputed::is_listed),
@@ -720,7 +725,8 @@ fn refused_for<'s>(settled: &'s Settled, tally: &Tally) -> Option<(Location, &'s
 /// reasons `tally` holds why the message's visit, a specimen or something it
 /// says of a report is not kept: a warning beside an `AA`, as for a time nobody
 /// states, and for a visit the first error of a message nothing takes. What is
-/// kept as text is named beside an `AA` too.
+/// kept as text is named beside an `AA` too. An allergy that is in no record makes the
+/// `AA` an `AE`, and is named first.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
     if let (Some((order, _)), Some(first)) = (refused_for(settled, tally), errors.first_mut()) {
@@ -799,6 +805,13 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     let left_out = tally.left_out.as_deref();
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {
         errors.push(answer::left_aside(vec![Location::segment("OBR", 1)], why));
+    }
+    if code == Code::Accept {
+        let missing = known::answer::missing(&tally.notes);
+        if !missing.is_empty() {
+            errors.splice(0..0, missing);
+            return (Code::Error, errors);
+        }
     }
     (code, errors)
 }

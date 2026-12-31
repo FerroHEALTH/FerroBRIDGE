@@ -173,27 +173,6 @@ pub struct InboxStore {
     seal: Option<SealKeys>,
 }
 
-/// The claim of due work items: pending items whose time has come, and
-/// running items whose lease ran out.
-static WORK: LazyLock<String> = LazyLock::new(|| {
-    Claim {
-        table: "inbound_work",
-        keys: &["source_id", "tenant", "entity_key"],
-        due: "(state = 'pending' AND next_at <= now()) \
-              OR (state = 'running' AND leased_until < now()) \
-              OR (state = 'parked' AND looks_again_at <= now())",
-        order: "next_at",
-        limit: "$3",
-        mark: "state = 'running', holder = $1, \
-               leased_until = now() + $2 * interval '1 millisecond', updated_at = now()",
-        returning: "claimed.source_id, claimed.tenant, claimed.entity_key, \
-                    claimed.generation, claimed.change, claimed.attempts, \
-                    claimed.event_id, \
-                    (extract(epoch FROM now() - claimed.index_asked_at) * 1000)::bigint",
-    }
-    .statement()
-});
-
 /// The claim of a free slot of one source and tenant among the first `$3`.
 static SLOT: LazyLock<String> = LazyLock::new(|| {
     Claim {
@@ -250,18 +229,6 @@ const GIVEN_BACK: &str = "UPDATE inbound_work w SET \
      WHERE w.source_id = kept.source_id AND w.tenant = kept.tenant \
        AND w.entity_key = kept.entity_key AND holder = $8 AND state = 'running' \
      RETURNING w.generation = $4, event_id";
-
-/// The columns of a claimed row.
-type ClaimedRow = (
-    Uuid,
-    String,
-    String,
-    i64,
-    String,
-    i32,
-    Option<Uuid>,
-    Option<i64>,
-);
 
 impl InboxStore {
     /// Returns the intake's rows in the store behind `pool`.
@@ -385,64 +352,6 @@ impl InboxStore {
     /// Returns [`sqlx::Error`] when no connection is free.
     pub async fn begin(&self) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
         self.pool.begin().await
-    }
-
-    /// Claims at most `limit` due items for `holder` until `lease` passes:
-    /// pending items whose time has come, and running items whose lease ran
-    /// out.
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when the statement fails.
-    pub async fn claim(
-        &self,
-        holder: Uuid,
-        lease: Duration,
-        limit: u32,
-    ) -> Result<Vec<Claimed>, sqlx::Error> {
-        let rows: Vec<ClaimedRow> = sqlx::query_as(WORK.as_str())
-            .bind(holder)
-            .bind(millis(lease))
-            .bind(i64::from(limit))
-            .fetch_all(&self.pool)
-            .await?;
-        Ok(rows
-            .into_iter()
-            .map(
-                |(source_id, tenant, entity, generation, change, attempts, event, kept)| Claimed {
-                    key: WorkKey {
-                        source_id,
-                        tenant,
-                        entity,
-                    },
-                    generation,
-                    change: if change == "remove" {
-                        Change::Remove
-                    } else {
-                        Change::Upsert
-                    },
-                    attempts: attempts.unsigned_abs(),
-                    event,
-                    kept_for: kept.map(|kept| Duration::from_millis(kept.max(0).unsigned_abs())),
-                    holder,
-                    lease,
-                },
-            )
-            .collect())
-    }
-
-    /// Returns how long it is until the next pending item is due, `None` when
-    /// none waits for its time.
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when the statement fails.
-    pub async fn next_due(&self) -> Result<Option<Duration>, sqlx::Error> {
-        let wait: Option<i64> = sqlx::query_scalar(
-            "SELECT ceil(extract(epoch FROM min(next_at) - now()) * 1000)::bigint \
-             FROM inbound_work WHERE state = 'pending' AND next_at > now()",
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(wait.map(|wait| Duration::from_millis(wait.unsigned_abs())))
     }
 
     /// Gives `item` back as `returned` says, while `holder` still holds it.

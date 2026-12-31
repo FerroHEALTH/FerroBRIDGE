@@ -352,7 +352,50 @@ fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value>
         .collect()
 }
 
+/// Returns the refusal of the rest of a message whose number names another record than the one
+/// an earlier delivery was stored in.
+fn another_record() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(
+            "a part of this was stored in another record than the one the patient number names now, so the rest is not stored",
+        ),
+    )
+    .with_cause(Cause::AnotherRecord)
+}
+
 impl Ingest<'_> {
+    /// Returns this ingest asking the identity source on behalf of
+    /// `on_behalf`; the default asks for the bridge itself.
+    #[must_use]
+    pub fn with_on_behalf(mut self, on_behalf: OnBehalfOf) -> Self {
+        self.on_behalf = on_behalf;
+        self
+    }
+
+    /// Returns this ingest storing only what is missing of a message of which a part is stored
+    /// in each of `ehrs`.
+    #[must_use]
+    pub(crate) fn beside_what_is_in(mut self, ehrs: Vec<EhrId>) -> Self {
+        self.stored_in = ehrs;
+        self
+    }
+
+    /// Refuses to store what is missing of a message when `person` has not each EHR a part of
+    /// it is stored in. The EHRs of who was merged into `person` are theirs.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` with [`Cause::AnotherRecord`], and the refusals of `Ingest::ehrs_of`.
+    async fn is_where_it_was(&self, person: &Person) -> Result<(), Refused> {
+        if self.stored_in.is_empty() {
+            return Ok(());
+        }
+        let own = self.ehrs_of(person).await?;
+        let is_theirs = self.stored_in.iter().all(|ehr| own.contains(ehr));
+        is_theirs.then_some(()).ok_or_else(another_record)
+    }
+
     /// Returns this ingest storing nothing for a patient who is not surely the one who has the
     /// number, but refusing with `unsure` when there is one. What stands already is found and
     /// answered as before.
@@ -732,12 +775,13 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns a `409` when it is no EHR of `person` and when it is two, and
-    /// the refusals of `Ingest::ehrs_of`.
+    /// the refusals of `Ingest::is_where_it_was`.
     pub(super) async fn changed_in(
         &self,
         person: &Person,
         mapped: &[Mapped],
     ) -> Result<Option<EhrId>, Refused> {
+        self.is_where_it_was(person).await?;
         let mut standing = Vec::new();
         for entry in mapped {
             if let Some(update) = self.updates.get(&entry.position) {

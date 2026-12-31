@@ -142,14 +142,16 @@ impl Pool {
     /// Returns [`sqlx::Error`] when the store fails; the item's lease then
     /// runs out and another worker claims it.
     pub async fn step(&self) -> Result<bool, sqlx::Error> {
-        let Some(item) = self
-            .store
+        Ok(self.idle_since().await?.is_none())
+    }
+
+    /// Claims one due item and applies it, or returns when the store found that none was due.
+    async fn idle_since(&self) -> Result<Option<jiff::Timestamp>, sqlx::Error> {
+        let taken = (self.store)
             .claim(self.holder, self.settings.lease, 1)
-            .await?
-            .into_iter()
-            .next()
-        else {
-            return Ok(false);
+            .await?;
+        let Some(item) = taken.items.into_iter().next() else {
+            return Ok(Some(taken.at));
         };
         let returned = self.attempt(&item).await?;
         if self.store.give_back(&item, self.holder, returned).await? == Outcome::Lost {
@@ -158,7 +160,7 @@ impl Pool {
                 "an inbound item's lease ran out before its worker gave it back"
             );
         }
-        Ok(true)
+        Ok(None)
     }
 
     /// Attempts `item` under a slot of its source and tenant.
@@ -225,11 +227,11 @@ impl Pool {
     /// # Errors
     /// Returns [`sqlx::Error`] when a claim, a release or the read fails.
     async fn turn(&self) -> Result<Option<Duration>, sqlx::Error> {
-        if self.step().await? {
+        let Some(claimed_at) = self.idle_since().await? else {
             return Ok(None);
-        }
+        };
         let idle = self.settings.idle;
-        let due = self.store.next_due().await?;
+        let due = self.store.next_due(claimed_at).await?;
         Ok(Some(due.map_or(idle, |due| due.min(idle))))
     }
 

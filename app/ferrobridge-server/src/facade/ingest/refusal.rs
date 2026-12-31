@@ -224,7 +224,58 @@ pub(super) fn of_contribution(error: &CdrError, mapped: &[Mapped]) -> Refused {
         ),
         _ => Refused::of_answer(&answer),
     };
-    naming_the_earlier(refused.with_upstream(error.upstream_status()), mapped)
+    let words = answer.issue().diagnostics().unwrap_or_default();
+    let refused = refused.with_upstream(error.upstream_status());
+    naming_the_earlier(refused.naming(words, mapped), mapped)
+}
+
+impl Refused {
+    /// Returns the `fullUrl` of each entry the CDR names in its refusal, none where it names
+    /// no version of the CONTRIBUTION.
+    #[must_use]
+    pub(crate) fn named(&self) -> &[String] {
+        &self.named
+    }
+
+    /// Returns this refusal of a CONTRIBUTION of `mapped` as one of the entries whose
+    /// versions `words`, those of the CDR, name.
+    // NOTE: ITS-REST 1.1.0, contribution_create, does not say how a refusal names a version;
+    // the reference CDR writes its place in the request, as `versions[1]`.
+    fn naming(mut self, words: &str, mapped: &[Mapped]) -> Self {
+        let places = words.split("versions[").skip(1);
+        let places = places.filter_map(|rest| rest.split_once(']')?.0.parse::<usize>().ok());
+        let named: BTreeSet<usize> = places.collect();
+        let named = named.into_iter().filter_map(|place| mapped.get(place));
+        self.named = named.map(|entry| entry.full_url.clone()).collect();
+        for (path, constraint) in broken(words) {
+            tracing::warn!(status = ?self.upstream(), path, constraint, "the CDR refuses a version of a contribution");
+        }
+        self
+    }
+}
+
+/// The words of a refusal that name the constraint a version breaks.
+const CONSTRAINTS: [&str; 6] = [
+    "occurrences",
+    "cardinality",
+    "existence",
+    "mandatory",
+    "invariant",
+    "no matching archetype constraint",
+];
+
+/// Returns the path of each version that `words`, those of the CDR, name, with the constraint
+/// it breaks where that is one of [`CONSTRAINTS`]. Neither shows a value.
+fn broken(words: &str) -> impl Iterator<Item = (&str, Option<&'static str>)> {
+    let places = words.match_indices("versions[").map(|(at, _)| at);
+    let ends = places.clone().skip(1).chain([words.len()]);
+    places.zip(ends).filter_map(|(start, end)| {
+        let said = words.get(start..end)?;
+        let is_of_path = |one: char| one.is_ascii_alphanumeric() || "[]/._-".contains(one);
+        let path = said.split(|one| !is_of_path(one)).next()?;
+        let constraint = CONSTRAINTS.into_iter().find(|one| said.contains(one));
+        Some((path, constraint))
+    })
 }
 
 /// Returns `refused`, what the CDR answered to a contribution of `mapped`, with why beside it for
@@ -477,7 +528,7 @@ mod tests {
     use openehr_mapping_core::composition::CanonicalComposition;
     use openehr_mapping_core::template::Generation;
 
-    use super::unprocessable;
+    use super::{broken, unprocessable};
 
     /// What is said when the CDR refuses an update of a record under `held`, over `v1.1.0`.
     fn said(held: &str) -> Vec<String> {
@@ -502,5 +553,20 @@ mod tests {
             assert!(earlier[1].contains(version), "{version}: {earlier:?}");
         }
         assert_eq!(1, said("synthetic.v1.1.0").len(), "the CDR's words alone");
+    }
+
+    #[test]
+    fn the_log_names_the_place_and_the_constraint_and_no_value() {
+        let words = "versions[1]/content[id2]/data[id3]/items: 'Hives' breaks the cardinality; versions[2]/composer 'Jansen' is wrong";
+        let found: Vec<_> = broken(words).collect();
+        let expected = [
+            (
+                "versions[1]/content[id2]/data[id3]/items",
+                Some("cardinality"),
+            ),
+            ("versions[2]/composer", None),
+        ];
+        assert_eq!(expected.as_slice(), found);
+        assert_eq!(0, broken("the composition is wrong").count());
     }
 }

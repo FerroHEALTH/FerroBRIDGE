@@ -359,7 +359,7 @@ async fn a_dismissed_removal_hides_nothing_that_comes_later() -> Result<(), Box<
     for (nth, (told, returned, state, reason, is_dismissed)) in steps.into_iter().enumerate() {
         let told = event("t1", told, 7, &format!("step-{nth}"));
         inbox.accept(source.id, "t1", &told).await?;
-        let claimed = inbox.claim(worker, LEASE, 1).await?;
+        let claimed = inbox.claim(worker, LEASE, 1).await?.items;
         let claimed = claimed.first().ok_or("the item runs")?;
         inbox.give_back(claimed, worker, returned).await?;
         let page = queue.page(&every()).await?;
