@@ -23,7 +23,14 @@ import {
     type Definition,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
-import { ArrowRightLeftIcon, CheckIcon, CircleAlertIcon, FileCode2Icon, RotateCcwIcon, UserCheckIcon } from 'lucide-react';
+import {
+    ArrowRightLeftIcon,
+    CheckIcon,
+    CircleAlertIcon,
+    FileCode2Icon,
+    RotateCcwIcon,
+    UserCheckIcon,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
