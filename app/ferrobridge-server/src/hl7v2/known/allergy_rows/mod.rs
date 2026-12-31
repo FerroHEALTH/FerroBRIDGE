@@ -79,6 +79,13 @@ fn told<'p>(
     told.collect()
 }
 
+/// Returns the digest of the numbers `message` has of its patient.
+fn numbers_of(message: &Message, store: &dyn Store) -> Digest {
+    let numbers = first(message, "PID").and_then(|segment| segment.field(3));
+    let numbers = numbers.map(ferrobridge_hl7v2::parse::Field::written);
+    digest(store, PATIENT, numbers)
+}
+
 /// What becomes of an allergy of the message.
 pub(super) enum Fate {
     /// It is stored: a new one, or the next version of the one that stands.
@@ -549,9 +556,7 @@ impl<'f> Settling<'f> {
         };
         self.brought
             .extend(told.iter().map(|(place, _)| place.position));
-        let patient = first(message, "PID").and_then(|segment| segment.field(3));
-        let patient = patient.map(ferrobridge_hl7v2::parse::Field::written);
-        let patient = digest(store, PATIENT, patient);
+        let patient = numbers_of(message, store);
         let ehrs = self
             .ehrs_of_allergies(facade, ingest, (bundle, provenance), run)
             .await?;

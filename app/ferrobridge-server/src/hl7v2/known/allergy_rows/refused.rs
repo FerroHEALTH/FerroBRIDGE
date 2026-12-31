@@ -10,20 +10,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fhir_types::codec::Value;
 use http::StatusCode;
 
 use super::Rows;
 use super::step::{NO_RECORD, Step};
 use crate::cdr::ids::EhrId;
+use crate::facade::Facade;
 use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, Update};
 use crate::facade::status::is_no_answer;
 use crate::hl7v2::correction::bundle::of_kind;
+use crate::hl7v2::exchange::Ready;
 use crate::hl7v2::known::Settling;
 use crate::hl7v2::known::allergy_words::Word;
 use crate::identity::allergy::Allergies;
 use crate::identity::placed::{Digest, Key};
-use crate::identity::store::Store;
 
 /// How many refusals of the content are looked into before every allergy is left out, so
 /// that a message is committed ten times at most.
@@ -107,17 +107,18 @@ impl Settling<'_> {
     }
 
     /// Lists each allergy of a patient who had no record when the message was read under the one
-    /// that `ingest` made for the patient of `bundle`, so that a later message about the same
+    /// that `ingest` made for the patient of what is `ready`, so that a later message about the same
     /// patient closes its entry.
     pub(in crate::hl7v2) async fn list_in_new_record(
         &mut self,
-        store: &dyn Store,
-        (ingest, bundle): (&Ingest<'_>, &Value),
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        ready: &Ready,
     ) {
         if !self.open.iter().any(|one| in_no_record(&one.key).is_some()) {
             return;
         }
-        let patients = of_kind(bundle, "Patient");
+        let patients = of_kind(&ready.bundle, "Patient");
         let Some((_, _, patient)) = patients.first() else {
             return;
         };
@@ -129,7 +130,7 @@ impl Settling<'_> {
                 return;
             }
         };
-        let record = Digest::of(Key::of_ehr::<Allergies>(store, &ehr).digest());
+        let record = Digest::of(Key::of_ehr::<Allergies>(facade.store(), &ehr).digest());
         for one in &mut self.open {
             if let Some((of_patient, of_allergen)) = in_no_record(&one.key) {
                 one.key = format!("{of_patient}/{record}/{of_allergen}");
