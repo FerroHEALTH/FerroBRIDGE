@@ -1,0 +1,1 @@
+- **A message of the inbound intake that is tried again after a second is taken after that second.** It waited for the next look of an idle worker, up to `[inbound] idle` (5 seconds) later, so a result right behind the registration of its patient could be answered `AR` where nothing was wrong (#3862).
