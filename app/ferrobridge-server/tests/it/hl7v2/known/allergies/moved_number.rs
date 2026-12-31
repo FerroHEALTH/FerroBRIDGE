@@ -110,6 +110,87 @@ async fn a_message_stored_whole_is_taken_again_whatever_record_the_number_names(
     running.stop().await
 }
 
+/// Has the number of the patient name the record of somebody else, who has the allergy of
+/// [`first_message`] from the same sender. The queue lists what is missing of the patient.
+async fn an_allergy_of_the_next_one(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error>> {
+    let (running, _names) = stored_without_its_allergy(queue.clone()).await?;
+    let before = stored(&running).await?;
+    the_other_one_has_it(&running).await?;
+    let moved = undoing(&running, PATIENT).await;
+    moved.store(true, Ordering::SeqCst);
+    for _ in 0..2 {
+        let (code, errors) = send(&running, &first_message()).await?;
+        assert_eq!("AE", code, "{errors:?}");
+        let first = errors.first().ok_or("told")?;
+        assert!(first.contains("names another record now"), "{first}");
+        let others = in_the_other_record(&running).await.len();
+        assert_eq!(1, others, "their own message alone");
+        assert_eq!(before, stored(&running).await?, "nor in the first record");
+        if let Some(queue) = &queue {
+            entry(queue, "allergy-refused").await?;
+            entry(queue, "number-names-another-record").await?;
+        }
+    }
+
+    moved.store(false, Ordering::SeqCst);
+    let (code, errors) = send(&running, &first_message()).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let sent = last(&running).await?.to_string();
+    assert!(sent.contains("\"1001\""), "{sent}");
+    if let Some(queue) = &queue {
+        let still = entry(queue, "allergy-refused").await;
+        assert!(still.is_err(), "it is stored now");
+    }
+    running.stop().await
+}
+
+/// Has the person of [`OWN_EHR`] admitted, under a number of their own, with the allergy of
+/// [`first_message`].
+async fn the_other_one_has_it(running: &Running) -> Result<(), Box<dyn Error>> {
+    let number = "synthetic-subject-0002";
+    let theirs = undoing(running, number).await;
+    theirs.store(true, Ordering::SeqCst);
+    let admitted = (first_message().replace(PATIENT, number))
+        .replace("M-1", "N-1")
+        .replace("VISIT-1", "VISIT-2");
+    let (code, errors) = send(running, &admitted).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let sent = in_the_other_record(running).await;
+    let sent = String::from_utf8_lossy(sent.first().ok_or("a contribution")?);
+    assert!(sent.contains("\"1001\""), "{sent}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_allergy_of_the_next_one_with_the_number_closes_no_entry() -> Result<(), Box<dyn Error>>
+{
+    an_allergy_of_the_next_one(None).await?;
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    an_allergy_of_the_next_one(Some(Arc::new(Queue::new(store.pool().clone())))).await
+}
+
+/// Both persons have the allergy, and the first message has nothing left to store.
+#[tokio::test]
+async fn a_message_stored_whole_is_taken_again_beside_the_allergy_of_the_next_one()
+-> Result<(), Box<dyn Error>> {
+    let (running, _names) = start_at_once(None).await?;
+    let (code, errors) = send(&running, &first_message()).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let before = stored(&running).await?;
+    the_other_one_has_it(&running).await?;
+    let moved = undoing(&running, PATIENT).await;
+    moved.store(true, Ordering::SeqCst);
+    let (code, errors) = send(&running, &first_message()).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(1, in_the_other_record(&running).await.len());
+    assert_eq!(before, stored(&running).await?);
+    running.stop().await
+}
+
 /// The CDR takes nothing here, so that the case sees where the allergy was to go.
 #[tokio::test]
 async fn what_is_missing_goes_into_the_record_the_first_one_was_merged_into()

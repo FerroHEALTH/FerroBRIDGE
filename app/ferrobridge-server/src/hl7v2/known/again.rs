@@ -24,7 +24,8 @@ use super::beside::Beside;
 use super::open::Open;
 use super::underway::Held;
 use super::{Note, Settling, Unsettled, ehrs_of};
-use crate::cdr::ids::ContributionUid;
+use crate::cdr::ids::{ContributionUid, EhrId};
+use crate::facade::Facade;
 use crate::facade::ingest::finish::{Earlier, is_refused_for_good};
 use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused, SkipReason};
 use crate::hl7v2::Face;
@@ -51,45 +52,60 @@ fn unread(error: &StoreError) -> Settled {
     Settled::Unstored
 }
 
-impl Face {
-    /// Has `known` pass over all but the allergies that are missing, for the message that is
-    /// `ready` where a part of it was stored before, and store them where that part is.
+/// What earlier deliveries of a message stored of it.
+#[derive(Debug, Default)]
+pub(super) struct Before {
+    /// How many entries the message has.
+    pub(super) count: usize,
+    /// The places of the entries that were stored.
+    pub(super) stored: BTreeSet<usize>,
+    /// The EHRs they were stored in.
+    pub(super) ehrs: Vec<EhrId>,
+}
+
+impl Before {
+    /// Reads what of the message whose maps wrote `bundle`, and which `provenance` names, was
+    /// stored before. That is nothing where a commit of it is not bound yet: it is finished
+    /// first, as one message.
     ///
     /// # Errors
     ///
-    /// Returns how the message settles when the identity map cannot be read.
-    pub(in crate::hl7v2) async fn only_what_is_missing(
-        &self,
-        ready: &Ready,
-        known: &mut Settling<'_>,
-    ) -> Result<(), Settled> {
-        let Provenance::Message { key, .. } = &ready.provenance else {
-            return Ok(());
+    /// Returns [`StoreError`] when the identity map cannot be read.
+    pub(super) async fn of(
+        facade: &Facade,
+        bundle: &Value,
+        provenance: &Provenance,
+    ) -> Result<Self, StoreError> {
+        let mut before = Self::default();
+        let Provenance::Message { key, .. } = provenance else {
+            return Ok(before);
         };
-        if !known.stores_an_allergy() {
-            return Ok(());
+        let entries = bundle.get("entry").and_then(Value::as_array);
+        before.count = entries.map_or(0, <[Value]>::len);
+        let keys: Vec<_> = (0..before.count).map(|place| key.entry(place)).collect();
+        let delivered = facade.store().delivered(&keys).await?;
+        if !delivered.is_bound || delivered.is_unfinished {
+            return Ok(before);
         }
-        let delivered = self.delivered(&ready.bundle, key).await?;
-        // What was committed and is not bound yet is finished first, as one message.
-        if delivered.is_bound && !delivered.is_unfinished {
-            let entries = ready.bundle.get("entry").and_then(Value::as_array);
-            let count = entries.map_or(0, <[Value]>::len);
-            let mut ehrs = Vec::new();
-            for position in 0..count {
-                let consumed = self.facade.store().consumed(&key.entry(position)).await;
-                let Some(consumed) = consumed.map_err(|error| unread(&error))? else {
-                    continue;
-                };
-                let ehr = consumed.ehr().map_err(|error| unread(&error))?;
-                if !ehrs.contains(&ehr) {
-                    ehrs.push(ehr);
+        for (place, key) in keys.iter().enumerate() {
+            if let Some(consumed) = facade.store().consumed(key).await? {
+                let ehr = consumed.ehr()?;
+                before.stored.insert(place);
+                if !before.ehrs.contains(&ehr) {
+                    before.ehrs.push(ehr);
                 }
             }
-            known.pass_all_but_allergies(count, ehrs);
         }
-        Ok(())
+        Ok(before)
     }
 
+    /// Whether the patient whose EHRs are `ehrs` has not each EHR a part was stored in.
+    pub(super) fn is_elsewhere(&self, ehrs: &[EhrId]) -> bool {
+        !self.ehrs.iter().all(|one| ehrs.contains(one))
+    }
+}
+
+impl Face {
     /// Returns the `fullUrl` of each entry of the message that is `ready` which is bound to
     /// what a delivery of it committed.
     ///
