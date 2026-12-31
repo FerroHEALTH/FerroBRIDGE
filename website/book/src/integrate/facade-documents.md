@@ -111,7 +111,7 @@ sequenceDiagram
 ## `Patient/$summary` writes the patient summary
 
 **The summary does not say when an allergy is missing.** An allergy of an HL7 v2 message that the CDR
-refused is not in the record, and neither the summary nor a FHIR search shows that it arrived
+refused is not in the record (of a refused change, the earlier entry stands and is out of date), and neither the summary nor a FHIR search shows that it arrived
 ([#3860](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3860)). Only the sender and the
 [failures queue](../operate/hl7v2-face.md#an-allergy-the-cdr-does-not-take) know of it.
 

@@ -1242,8 +1242,8 @@ time, and `IAM` a change of one (§2.10.4, §3.4.7):
 | A change or an IAM-6 `D` of one that stands in the other record of a merged patient, in a message that also brings something for the current one, such as the visit | That allergy stays as it is, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-in-other-record`: correct it by hand. A message of allergies alone makes the change where the allergy stands |
 | One that stands in a composition a person still has to decide about after an [undone merge](undone-merge.md) | Nothing is stored, changed or deleted, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-awaits-decision` |
 | A new one whose allergen, or number, an earlier message without an answer brought too, and nobody knows whether that message is stored | It is stored. The sender is told, and the failures queue lists it as `may-stand-twice` for a person to compare |
-| The same, and the CDR holds that earlier message | It is not stored, since the record may hold it already, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-awaits-earlier-message` until the record says what this message says |
-| A change or an IAM-6 `D` that is refused, for example since somebody else wrote the allergy meanwhile | That allergy stays as it is, and the rest is stored. The sender is told, and the failures queue lists it as `allergy-not-changed` |
+| The same, and the CDR holds that earlier message | It is not stored, since the record may hold it already, and the rest is stored. The message is answered `AE`, and the failures queue lists it as `allergy-awaits-earlier-message` until the record says what this message says: have that message sent again first, then this one |
+| A change or an IAM-6 `D` that is refused, for example since somebody else wrote the allergy meanwhile | That allergy stays as it is and may be out of date, and the rest is stored. The message is answered `AE`, and the failures queue lists it as `allergy-not-changed` |
 
 These are not stored, and the sender is told which segment and why:
 
@@ -1335,15 +1335,22 @@ allergy is the more dangerous mistake.
 ### An allergy the CDR does not take
 
 When the CDR refuses the content of an allergy (400 or 422), or does not serve its template, the
-allergy is in no record until a person acts. So the message is answered `AE`, although the rest of
-it is stored:
+allergy, or the change of one, is in no record until a person acts. So the message is answered `AE`,
+although the rest of it is stored:
 
 - **Stored:** the visit, and every other allergy of the message that the CDR takes.
 - **The answer** is `AE`. The first `ERR` has the severity `E` and names the allergy by its place
   (`AL1^2^3`) and its set id (AL1-1), then why, and never what it says.
+- **A change that is refused** leaves the earlier entry in the record, and that one is out of date: a
+  doctor reads its old severity, reaction or status. The `ERR` and the queue say so.
 - **The failures queue** lists it as `allergy-refused` or `allergy-without-template`, with the
-  sender, the fields and the MSH-10. The bridge keeps no copy of the allergy.
-- **What to do:** put the cause right, then have the sender's engine send **the same message**
+  sender, the fields and the MSH-10. The bridge keeps no copy of the allergy. For a CDR that names what
+  it refuses, the log has the path in the composition, never the value.
+- **Ask the sender first** whether the allergy still holds: a list sent since may leave it out, and the
+  old message would bring it back. When several messages about it were refused, send them all, the
+  oldest first. Only a deletion (IAM-6 `D`) sent since keeps the old message from storing it, when
+  both messages have a time (EVN-2 or MSH-7) and name the same number or allergen.
+- **What to do then:** put the cause right, and have the sender's engine send **the same message**
   again, with its MSH-10 as it was. The bridge stores what is missing and nothing twice, and answers
   `AA`. While the cause stands, it is `AE` again. An allergy that is wrong itself has to come
   corrected, in a new message.
@@ -1361,7 +1368,8 @@ names. FerroEHR names it by its place in the request (`versions[1]`). For a CDR 
 bridge leaves out one allergy at a time, for a message of two to eight. It commits a message ten
 times at most. When it names more than eight allergies one after the other, or names none and
 several are at fault or the message has more than eight, every new or changed allergy
-of the message is left out and named, also those it might have taken. The visit is stored.
+of the message is left out and named, also those it might have taken. The `ERR` of such an allergy says
+that the CDR did not say of it whether it refuses it. The visit is stored.
 
 No specification says which code a message gets of which one part cannot be stored: this is
 FerroBRIDGE's own design.
@@ -1775,7 +1783,7 @@ ERR-8.
 | One result needs a person, and the message has others ([a message stored in part](#a-message-stored-in-part)) | `AA` | `207` as a warning (`W`) at that OBX, first of all: "only a part of this message is stored, and this result is not in it", with the reason. The failures queue lists the result. Each row below that says "nothing is committed" for one result (OBX) holds when the message has no other |
 | The sender used the MSH-10 of a committed message for another one | `AE` | `205` at MSH^1^10, and nothing is committed |
 | A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
-| An allergy the CDR refuses for its content (`400`, `422`) or has no template for ([what to do](#an-allergy-the-cdr-does-not-take)) | `AE` | `207` at that AL1-3 or IAM-3, first of all. **The rest of the message is stored** |
+| An allergy the CDR refuses for its content (`400`, `422`) or has no template for, or one that is not changed or waits for an earlier message ([what to do](#an-allergy-the-cdr-does-not-take)) | `AE` | `207` at that AL1-3 or IAM-3, first of all. **The rest of the message is stored** |
 | The same message again, with an allergy that was not stored the first time and is now | `AA` | none, and nothing else is stored again |
 | The same message again, of which another part was not stored the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
@@ -2196,8 +2204,8 @@ stored, and what becomes of the allergy depends on what is known of that message
   lists its composition as `may-stand-twice`: compare the two in the record of the patient, and
   delete one by hand if they are the same.
 - **The CDR holds it:** the allergy is not stored, since the record holds what that message
-  said of it. The sender is told, and the queue lists it as `allergy-awaits-earlier-message`
-  until the record says what this message says.
+  said of it. The message is answered `AE`, and the queue lists it as `allergy-awaits-earlier-message`
+  until the record says what this message says. Have that message sent again first, then this one.
 
 One replica takes the messages with allergies of one patient one after the other, whatever the
 allergen is. One that still waits after ten seconds is answered `AR` with its visit, as
@@ -2891,7 +2899,7 @@ on. When there is a newer one, the bridge judges it again, up to two times more,
 When the record changed each time, the answer is `AE`, nothing of the message is stored, and the failures queue lists
 `changed-while-stored`: look at what stands there, and let the sender send the message again. The same holds for
 a message about a visit, which is not judged again. An allergy that somebody changed meanwhile stays as it is, with the rest of
-the message stored and `allergy-not-changed` in the queue.
+the message stored, an `AE` and `allergy-not-changed` in the queue.
 
 The bridge sees a change by holding the version that the laboratory last set against the one that stands.
 It knows a confirmed value by its number and unit alone, with the unit written as in the record: a final

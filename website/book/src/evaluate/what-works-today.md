@@ -108,7 +108,8 @@ your own files ([`[mappings]`](../operate/configuration.md#mappings)).
   ([allergies](../operate/hl7v2-face.md#allergies)).
 - **The record does not show that an allergy is missing.** When the CDR refuses an allergy of an
   HL7 v2 message, the sender is answered `AE` and Failures lists it. A doctor who reads the record
-  or the patient summary sees nothing of it
+  or the patient summary sees nothing of it, and of a refused change only the earlier entry, which is
+  out of date
   ([#3860](https://github.com/FerroHEALTH/FerroBRIDGE/issues/3860),
   [what to do](../operate/hl7v2-face.md#an-allergy-the-cdr-does-not-take)).
 - **Parts of two dosages can stand as one in the record.** Up to v0.0.43, a

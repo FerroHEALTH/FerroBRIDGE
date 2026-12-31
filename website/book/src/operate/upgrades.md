@@ -66,20 +66,25 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 ## Release-specific notes
 
 **From 0.0.51 on, an `AE` can mean that a part of the message is stored.** An HL7 v2 message with an
-allergy the CDR refuses, or has no template for, was answered `AA` with a warning. It is `AE` now, so
-that a person at the sender learns of it. Before you upgrade:
+allergy the CDR refuses, or has no template for, was answered `AA` with a warning. So was one whose
+change was refused, or that waits for an earlier message. It is `AE` now, so that a person at the
+sender learns of it. Before you upgrade:
 
 1. Set your interface engine so that one `AE` does not stop the messages behind it, as 0.0.50 asks:
    it puts the message on its error list, tells somebody and sends the next one.
 2. Tell those who read that list that the visit and the other allergies of such a message **are
    stored**. The first `ERR` names the allergy that is not.
-3. They put the cause right and send **the same message** again, with the same MSH-10. It stores the
+3. They ask first whether the allergy still holds. When several messages about it were refused, they
+   send them all, the oldest first.
+4. They put the cause right and send **the same message** again, with the same MSH-10. It stores the
    missing allergy alone and is answered `AA`
    ([an allergy the CDR does not take](hl7v2-face.md#an-allergy-the-cdr-does-not-take)).
 
 Look through the open `allergy-refused` and `allergy-without-template` entries of the failures queue
-after the upgrade: these allergies are in no record, and their senders were told `AA`. The same message
-sent again now stores them too.
+after the upgrade: these allergies are in no record, or stand there out of date, and their senders were
+told `AA`. The same message sent again now stores them too. So ask the sender first whether each still
+holds, since an old message can bring back an allergy that was withdrawn since, and send all the
+refused messages about it, the oldest first.
 
 0.0.45 was tagged and never published. What these notes say of it comes to you with 0.0.46.
 
