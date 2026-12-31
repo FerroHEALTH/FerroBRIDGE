@@ -21,7 +21,7 @@ use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Meter};
 use secrecy::{ExposeSecret as _, SecretString};
 
-use super::cache::PseudonymCache;
+use super::cache::{PseudonymCache, Since};
 use super::demographics::DemographicsError;
 use super::{IdentitySource, PseudonymError};
 
@@ -241,6 +241,8 @@ impl Stated {
 
 /// Somebody the identity source names for a number.
 struct Named {
+    /// The id of the resource they are, empty when it has none.
+    id: String,
     /// Whether they are not merged into another.
     is_active: bool,
     /// What it states of them.
@@ -253,6 +255,7 @@ impl Named {
     fn of(patient: &Patient) -> Self {
         let active = patient.active.as_ref().and_then(|active| active.value);
         Self {
+            id: patient.id.clone().unwrap_or_default(),
             is_active: active != Some(false),
             stated: Stated::of_typed(patient),
         }
@@ -274,10 +277,24 @@ fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
     stated.nearest(held.iter().filter(counts).map(|one| &one.stated))
 }
 
+/// Returns everybody `held` names as one text, the same one whatever their order. Two persons of
+/// whom nothing is stated are told apart by the id of their resource.
+fn everybody(held: &[Named]) -> String {
+    let mut all: Vec<String> = held
+        .iter()
+        .map(|one| {
+            let stated = one.stated.written();
+            format!("{}\u{1f}{}\u{1f}{stated}", one.id, one.is_active)
+        })
+        .collect();
+    all.sort_unstable();
+    all.join("\u{1e}")
+}
+
 /// Whom the identity source names for a number.
 pub struct Held {
-    /// The changes of the cache counted before it was asked.
-    changes: Option<u64>,
+    /// Where the cache stood before it was asked.
+    since: Option<Since>,
     /// Everybody it names, `None` when it does not offer the question.
     named: Option<Vec<Named>>,
 }
@@ -313,6 +330,9 @@ impl IdentitySource {
 
     /// Asks who has the `number`, on behalf of `on_behalf`, for [`IdentitySource::judged`].
     ///
+    /// A pseudonym that is kept without its holder is dropped first, so whoever needs it asks for
+    /// it beside this question.
+    ///
     /// # Errors
     /// Returns the errors of [`IdentitySource::holder_compared`].
     pub async fn held(
@@ -320,12 +340,15 @@ impl IdentitySource {
         number: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
     ) -> Result<Held, DemographicsError> {
-        let changes = self.cache.as_ref().map(PseudonymCache::changes);
+        if let Some(cache) = self.cache.as_ref().filter(|_| self.offers_patient_search) {
+            cache.drop_unnamed(number);
+        }
+        let since = self.cache.as_ref().map(PseudonymCache::since);
         let named = match self.having(number, on_behalf).await {
             Err(error) if !self.offers_patient_search && error.is_not_offered() => None,
             held => Some(held?.iter().map(|one| Named::of(one.patient())).collect()),
         };
-        Ok(Held { changes, named })
+        Ok(Held { since, named })
     }
 
     /// Whether what the identity source said when it was asked ahead can still be used: it names
@@ -335,7 +358,8 @@ impl IdentitySource {
     #[must_use]
     pub fn stands(&self, held: &Held) -> bool {
         let is_nobodys = held.named.as_ref().is_some_and(Vec::is_empty);
-        !is_nobodys && held.changes == self.cache.as_ref().map(PseudonymCache::changes)
+        let changes = held.since.map(|since| since.changes);
+        !is_nobodys && changes == self.cache.as_ref().map(PseudonymCache::changes)
     }
 
     /// Compares what is `stated` of the patient of the `number` with whom the identity source
@@ -348,17 +372,17 @@ impl IdentitySource {
         if !stated.tells() {
             return Compared::Same.into();
         }
-        let changes = held.changes;
+        let since = held.since;
         let Some(held) = held.named else {
             uncompared();
             return Compared::Same.into();
         };
-        let compared = self.nearest_holder(number, stated, &held).await;
-        if let (Some(cache), Some(changes)) = (&self.cache, changes)
+        let compared = self.nearest_holder((number, stated), &held, since).await;
+        if let (Some(cache), Some(since)) = (&self.cache, since)
             && compared == Compared::Same
             && matches!(held.as_slice(), [one] if one.stated.tells())
         {
-            cache.confirm(changes, number, &stated.written());
+            cache.confirm(since, number, &stated.written());
         }
         let people = (compared == Compared::Another).then(|| {
             let mut held: Vec<String> = held.iter().map(|one| one.stated.written()).collect();
@@ -385,24 +409,30 @@ impl IdentitySource {
         if named.given.is_empty() && named.birth.is_none() {
             return Ok(true);
         }
-        let Some(held) = self.held(number, on_behalf).await?.named else {
+        let Held { since, named: held } = self.held(number, on_behalf).await?;
+        let Some(held) = held else {
             uncompared();
             return Ok(true);
         };
-        let compared = self.nearest_holder(number, named, &held).await;
+        let compared = self.nearest_holder((number, named), &held, since).await;
         Ok(compared == Compared::Same || named.tells() && compared != Compared::Another)
     }
 
-    /// Compares `stated` with everybody `held` names for the `number`, counts a difference and
-    /// forgets a number that is of another person.
+    /// Compares `stated` with everybody `held` names for the `number`, asked at `since`, counts a
+    /// difference and forgets a number that is of another person, or whose pseudonym is kept of
+    /// another one than it names now.
     async fn nearest_holder(
         &self,
-        number: &SourceIdentifier,
-        stated: &Stated,
+        (number, stated): (&SourceIdentifier, &Stated),
         held: &[Named],
+        since: Option<Since>,
     ) -> Compared {
         let compared = compared_with(stated, held);
-        if compared == Compared::Another {
+        let is_kept_of_them = match (&self.cache, since) {
+            (Some(cache), Some(since)) => cache.is_of(since, number, &everybody(held)),
+            _ => true,
+        };
+        if compared == Compared::Another || !is_kept_of_them {
             self.forget_number(number).await;
         }
         if compared != Compared::Same {
@@ -427,16 +457,43 @@ impl IdentitySource {
     }
 
     /// Asks for the pseudonym of the `number` ahead of whoever needs it, when the answer would be
-    /// kept and none is. It asks for no new pseudonym.
+    /// kept and none is, and once more when the holder of the kept one was named once
+    /// ([`IdentitySource::ask_again`]). It asks for no new pseudonym.
     pub async fn look_ahead(&self, number: &SourceIdentifier, on_behalf: &OnBehalfOf) {
-        let is_wanted = |cache: &PseudonymCache| cache.serving() && cache.get(number).is_none();
-        if !self.cache.as_ref().is_some_and(is_wanted) {
+        let Some(cache) = self.cache.as_ref().filter(|cache| cache.serving()) else {
+            return;
+        };
+        if cache.get(number).is_some() {
+            if cache.is_named_once(number) {
+                self.ask_again(number, on_behalf).await;
+            }
             return;
         }
         // NOTE: no specification governs this: our own design; whoever needs the pseudonym asks
         // again, and is told then.
         if let Err(error) = self.recorded(number, on_behalf).await {
             tracing::debug!(error = %ferrohealth_server::run::chain(&error), "a pseudonym could not be asked ahead");
+        }
+    }
+
+    /// Asks for the pseudonym of the `number` again when one is kept, for a message that nothing
+    /// else shows to be of the same patient.
+    ///
+    /// The same one stays, with what is noted beside it. Another one is forgotten on every replica,
+    /// and after a failure this replica drops it, so whoever needs it asks for it and is told.
+    pub async fn ask_again(&self, number: &SourceIdentifier, on_behalf: &OnBehalfOf) {
+        let is_kept = |cache: &&PseudonymCache| cache.get(number).is_some();
+        let Some(cache) = self.cache.as_ref().filter(is_kept) else {
+            return;
+        };
+        let since = cache.since();
+        match self.asked(number, &[], on_behalf).await {
+            Ok(Some(person)) if cache.is_same_again(since, number, &person) => {}
+            Err(error) if error.transient() => {
+                tracing::debug!(error = %ferrohealth_server::run::chain(&error), "a kept pseudonym could not be asked again");
+                cache.drop_here(number);
+            }
+            Ok(_) | Err(_) => self.forget_number(number).await,
         }
     }
 

@@ -131,7 +131,8 @@ pub(crate) async fn asked_ahead(
 
 /// Compares `patient`, a FHIR `Patient`, with the one who has their number at the identity
 /// source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number
-/// when that answer still stands. One without a number is compared with nobody.
+/// when that answer still stands. One without a number is compared with nobody. Neither is one
+/// without a given name or a birth date, and a pseudonym that is kept is then asked for again.
 ///
 /// # Errors
 ///
@@ -147,6 +148,10 @@ pub(crate) async fn compared(
     };
     let identity = settings.subject.identity();
     let stated = Stated::of(patient);
+    if !stated.tells() {
+        identity.ask_again(&number, on_behalf).await;
+        return Ok(Compared::Same.into());
+    }
     if identity.is_confirmed(&number, &stated) {
         return Ok(Compared::Same.into());
     }
@@ -155,19 +160,17 @@ pub(crate) async fn compared(
             && ahead.number.value().expose_secret() == number.value().expose_secret()
             && !matches!(&ahead.held, Ok(held) if !identity.stands(held))
     };
-    let compared = if let Some(ahead) = ahead.filter(is_of) {
-        match ahead.held {
-            Ok(held) => Ok(identity.judged((&number, &stated), held).await),
-            Err(error) => Err(error),
-        }
+    let held = if let Some(ahead) = ahead.filter(is_of) {
+        ahead.held
     } else {
-        let (compared, ()) = tokio::join!(
-            identity.holder_compared(&number, &stated, on_behalf),
+        // Both answers are in before they are judged, so the pseudonym is known to be of the holder.
+        let (held, ()) = tokio::join!(
+            identity.held(&number, on_behalf),
             identity.look_ahead(&number, on_behalf),
         );
-        compared
+        held
     };
-    compared.map_err(|error| {
+    let held = held.map_err(|error| {
         if let DemographicsError::DomainUnknown(unknown) = &error {
             return refused(unknown);
         }
@@ -178,7 +181,8 @@ pub(crate) async fn compared(
         };
         let text = ferrohealth_server::run::chain(&error);
         Refused::new(status, Issue::error(kind).diagnosing(text))
-    })
+    })?;
+    Ok(identity.judged((&number, &stated), held).await)
 }
 
 /// Returns each `Patient` among `resources` and contained in one of them.

@@ -20,8 +20,13 @@ use serde_json::{Value, json};
 use wiremock::{Mock, ResponseTemplate, matchers};
 
 use super::stub::{ECHOED, Echo, mount_echo, mount_ehr, mount_read, mount_version_two};
-use super::{EHR_ID, VERSION_ONE, call, condition, create_one, harness, named, revised_condition};
-use crate::support::{PATIENT_SYSTEM, PDQ_PATH, mount_holder};
+use super::{
+    EHR_ID, VERSION_ONE, call, condition, create_one, ehr_body, harness, harness_remembering,
+    named, revised_condition,
+};
+use crate::pseudonym_cache::confirmed;
+use crate::support::{PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, mount_holder, pseudonym_answer};
+use ferrobridge_testkit::containers;
 
 /// The patient the write names.
 const NAMED: (&str, &str) = ("Sam", "1980-01-01");
@@ -169,5 +174,61 @@ async fn the_index_says_at_the_start_whether_it_tells_who_has_a_number()
         });
         assert_eq!(said, answered, "{status}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before()
+-> Result<(), Box<dyn Error>> {
+    const NEXT: &str = "synthetic-pseudonym-2";
+    const NEXT_EHR: &str = "0c1d2e3f-0000-4000-8000-00000000000e";
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let bed = confirmed::started().await?;
+    let harness = harness_remembering(bed.cache().ok_or("a cache")?).await;
+    mount_ehr(&harness.cdr).await;
+    mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+    mount_holder(&harness.cdr, OTHER, 2).await;
+    let write = |(given, birth): (&str, &str)| -> Result<Request<Body>, Box<dyn Error>> {
+        let mut patient = patient();
+        patient["name"][0]["given"] = json!([given]);
+        patient["birthDate"] = json!(birth);
+        let mut holding = condition();
+        patient["identifier"] = json!([holding["subject"]["identifier"]]);
+        holding["contained"] = json!([patient]);
+        let body = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
+            {"resource": holding, "request": {"method": "POST", "url": "Condition"}}
+        ]});
+        let to = Request::post("/fhir").header(header::CONTENT_TYPE, "application/fhir+json");
+        Ok(to.body(Body::from(body.to_string()))?)
+    };
+    let first = format!("/ehr/{EHR_ID}/contribution");
+    let (status, answer) = call(harness.app(), write(OTHER)?).await?;
+    assert!(status.is_success(), "the one before: {status} {answer}");
+    assert_eq!(1, harness.received("POST", &first).await);
+
+    // The index gives the number to somebody else, and its announcement is lost.
+    mount_holder(&harness.cdr, NAMED, 1).await;
+    let domain = harness.facade.settings().subject.namespace().to_owned();
+    Mock::given(matchers::method("POST"))
+        .and(matchers::path(PIX_PATH))
+        .respond_with(pseudonym_answer(&domain, NEXT))
+        .with_priority(1)
+        .mount(&harness.cdr)
+        .await;
+    Mock::given(matchers::method("GET"))
+        .and(matchers::path("/ehr"))
+        .and(matchers::query_param("subject_id", NEXT))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_string(ehr_body().replace(EHR_ID, NEXT_EHR)),
+        )
+        .with_priority(1)
+        .mount(&harness.cdr)
+        .await;
+    let (_, answer) = call(harness.app(), write(NAMED)?).await?;
+    assert_eq!(1, harness.received("POST", &first).await, "{answer}");
+    let next = format!("/ehr/{NEXT_EHR}/contribution");
+    assert_eq!(1, harness.received("POST", &next).await, "{answer}");
     Ok(())
 }
