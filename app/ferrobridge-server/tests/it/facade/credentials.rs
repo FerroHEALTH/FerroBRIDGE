@@ -150,6 +150,7 @@ async fn a_cdr_401_whose_token_renewal_is_refused_answers_502_naming_the_oauth_e
         .mount(&authorization)
         .await;
     let app = app_over(&cdr, &authorization.uri()).await?;
+    crate::support::mount_holder(&cdr, ("Synthetic", "1980-01-01"), 1).await;
     Mock::given(matchers::any())
         .respond_with(ResponseTemplate::new(401))
         .with_priority(10)

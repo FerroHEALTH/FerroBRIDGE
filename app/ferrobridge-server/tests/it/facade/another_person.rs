@@ -30,7 +30,8 @@ use super::{
 };
 use crate::pseudonym_cache::confirmed;
 use crate::support::{
-    PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, mount_holder, mount_holders, pseudonym_answer,
+    PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, is_of_the_index, mount_holder, mount_holders,
+    pseudonym_answer,
 };
 use ferrobridge_testkit::containers;
 
@@ -146,7 +147,9 @@ async fn a_write_for_the_patient_who_has_the_number_is_not_refused_for_that()
         for (named, path, body) in writes() {
             let (status, answer, _, asked) = posted((path, &body), holder).await?;
             assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
-            assert_eq!(1, asked, "{named}");
+            // The entry names its patient by a number of its own, so the index is asked of both.
+            let numbers = if named == "an entry" { 2 } else { 1 };
+            assert_eq!(numbers, asked, "{named}");
         }
     }
     Ok(())
@@ -503,10 +506,7 @@ async fn a_write_by_the_number_alone_is_refused_while_the_index_does_not_answer(
 /// Returns what the CDR was asked, in order, without the questions to the patient index.
 async fn asked_of_the_cdr(harness: &Harness) -> Vec<String> {
     let requests = harness.cdr.received_requests().await.unwrap_or_default();
-    let of_the_cdr = requests.iter().filter(|request| {
-        let path = request.url.path();
-        path != PDQ_PATH && path != PIX_PATH
-    });
+    let of_the_cdr = requests.iter().filter(|request| !is_of_the_index(request));
     of_the_cdr
         .map(|request| format!("{} {}", request.method, request.url))
         .collect()

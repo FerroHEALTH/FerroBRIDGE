@@ -306,6 +306,11 @@ pub(crate) async fn mount_nobody_once(server: &MockServer) {
         .await;
 }
 
+/// Whether `request` is one to the patient index, which the cases serve on the stub of the CDR.
+pub(crate) fn is_of_the_index(request: &wiremock::Request) -> bool {
+    [PIX_PATH, PDQ_PATH].contains(&request.url.path())
+}
+
 /// Mounts on `server` at `priority` the identity source's answer to who has a number (ITI-78):
 /// one patient with the given name `given`, born on `birth`.
 pub(crate) async fn mount_holder(server: &MockServer, named: (&str, &str), priority: u8) {

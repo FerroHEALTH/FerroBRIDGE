@@ -155,7 +155,7 @@ async fn an_anonymous_ehr_status_takes_the_subject_before_the_composition()
     let post = requests
         .iter()
         .position(|request| {
-            request.method.as_str() == "POST" && request.url.path() != crate::support::PIX_PATH
+            request.method.as_str() == "POST" && !crate::support::is_of_the_index(request)
         })
         .ok_or("a POST was sent")?;
     assert!(

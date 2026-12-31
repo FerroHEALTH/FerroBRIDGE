@@ -157,10 +157,11 @@ async fn a_report_whose_volumes_would_share_a_note_is_refused_by_name() -> Resul
         );
     }
     let asked = cdr.received_requests().await.unwrap_or_default();
-    // The patient is looked up at the PIX manager with a POST, on the same stub.
+    // The patient index is asked with a POST, on the same stub.
     assert!(
-        asked.iter().all(|request| request.method == Method::GET
-            || request.url.path() == "/pix/Patient/$ihe-pix"),
+        asked.iter().all(
+            |request| request.method == Method::GET || crate::support::is_of_the_index(request)
+        ),
         "nothing is written: {asked:?}"
     );
     Ok(())
