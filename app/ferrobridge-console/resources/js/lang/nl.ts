@@ -470,6 +470,8 @@ export const nl: ConsoleMessages = {
             title: 'Een samenvoeging van twee patiënten wacht',
             from: 'Nummer dat vervalt',
             into: 'Gaat verder onder',
+            since: 'Kijk van wie het nummer nu is waar deze in opgaat',
+            sinceLine: 'Na het versturen van deze samenvoeging is er iets toegepast op dat nummer. Het kan nu van iemand anders zijn.',
             held: {
                 'merge-awaits-registration':
                     'Een van de twee patiënten is niet op tijd geregistreerd. Kijk of beiden geregistreerd zijn.',

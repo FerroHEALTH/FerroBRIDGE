@@ -283,6 +283,13 @@ export default function FailuresShow({
                     <AlertDescription>{t.notSeenLine}</AlertDescription>
                 </Alert>
             ) : null}
+            {live && merge?.into_applied_since ? (
+                <Alert>
+                    <CircleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{t.merge.since}</AlertTitle>
+                    <AlertDescription>{t.merge.sinceLine}</AlertDescription>
+                </Alert>
+            ) : null}
             {live && index && failure.sent_again_at ? (
                 <Alert>
                     <CircleAlertIcon aria-hidden="true" />

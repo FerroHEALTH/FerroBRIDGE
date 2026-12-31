@@ -18,7 +18,7 @@ use opentelemetry::metrics::{
     Counter, InstrumentBuilder, InstrumentProvider, Meter, SyncInstrument,
 };
 
-use super::backlog::Backlog;
+use super::backlog::{Backlog, FIRST};
 use super::doubt::{BRAM, HOLDER, waits};
 use crate::support::{mount_holder, mount_holders, mount_no_search};
 
@@ -126,5 +126,81 @@ async fn a_merge_into_a_refused_registration_waits_where_the_index_offers_no_sea
     assert_eq!(vec!["!new", "old"], sent, "a dismissal lets nothing go");
     let left = vec![waits("old", "merge-behind-discarded")];
     assert_eq!(left, backlog.parked().await?, "a person is asked");
+    Ok(())
+}
+
+/// Whether the one open entry, which is about a merge, says that something about the number it goes
+/// into was applied since.
+async fn says_applied_since(backlog: &Backlog) -> Result<bool, Box<dyn Error>> {
+    let open = "SELECT id FROM failure WHERE state NOT IN ('resolved', 'dismissed')";
+    let id: i64 = sqlx::query_scalar(open)
+        .fetch_one(backlog.inbox.pool())
+        .await?;
+    let queue = Queue::new(backlog.inbox.pool().clone());
+    let one = queue.one(id.unsigned_abs()).await?.ok_or("the entry")?;
+    Ok(one.merge.ok_or("the merge")?.into_applied_since)
+}
+
+/// A merge without the birth date (PID-7) waits for an operator, and the number it goes into is
+/// given to somebody else: its entry says so before the retry. The retry merges into nobody with
+/// another given name than the merge states.
+#[tokio::test]
+async fn a_held_merge_says_that_its_number_was_given_away() -> Result<(), Box<dyn Error>> {
+    for (next, is_merged) in [(("Anna", "19850615"), true), (BRAM, false)] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        backlog.minute = 10;
+        backlog.send("A28", "new", None).await?;
+        backlog.minute = 59;
+        backlog.send("A28", "old", None).await?;
+        backlog.work().await?;
+        backlog.person = (FIRST.0, "");
+        backlog.send_late_merge("new", "old").await?;
+        backlog.work().await?;
+        let held = waits("old", "merge-older-than-applied");
+        assert_eq!(vec![held], backlog.parked().await?, "{next:?}");
+        assert!(!says_applied_since(&backlog).await?, "{next:?}: not yet");
+
+        mount_holder(&backlog.upstreams.cdr, (next.0, IN_THE_INDEX.1), 1).await;
+        backlog.person = next;
+        backlog.send("A31", "new", None).await?;
+        backlog.work().await?;
+        assert_eq!(vec!["new", "old", "new"], backlog.index.sent(), "{next:?}");
+        assert!(says_applied_since(&backlog).await?, "{next:?}");
+
+        backlog.settle("old", Decision::Retry).await?;
+        backlog.work().await?;
+        let merged = backlog.index.sent().contains(&String::from("old>new"));
+        assert_eq!(is_merged, merged, "{next:?}");
+        if is_merged {
+            assert_eq!(0, backlog.open_entries().await?, "{next:?}");
+        } else {
+            let another = waits("old", "merge-into-another-person");
+            assert_eq!(vec![another], backlog.parked().await?, "{next:?}");
+            assert!(says_applied_since(&backlog).await?, "{next:?}: still");
+        }
+    }
+    Ok(())
+}
+
+/// The number a merge goes into was registered after the sender recorded the merge, which came
+/// late, and an earlier release applied it.
+#[tokio::test]
+async fn a_merge_that_came_late_says_what_was_recorded_since() -> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    for number in ["new", "old"] {
+        backlog.send("A28", number, None).await?;
+    }
+    backlog.work().await?;
+    sqlx::query("UPDATE inbound_work SET applied_event_id = NULL")
+        .execute(backlog.inbox.pool())
+        .await?;
+    backlog.person = ("", "");
+    backlog.send_late_merge("new", "old").await?;
+    backlog.work().await?;
+    assert!(says_applied_since(&backlog).await?);
     Ok(())
 }

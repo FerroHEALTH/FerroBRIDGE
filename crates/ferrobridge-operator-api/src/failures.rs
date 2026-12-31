@@ -162,6 +162,10 @@ pub struct Merge {
     pub from: String,
     /// The number that goes on.
     pub into: String,
+    /// Whether something about the number that goes on was applied after the merge was sent, so
+    /// that it can be somebody else's by now.
+    #[serde(default)]
+    pub into_applied_since: bool,
 }
 
 impl std::fmt::Debug for Merge {

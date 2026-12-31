@@ -61,7 +61,7 @@ export type Says = 'names-an-allergen' | 'says-there-is-none';
 export type Behind = { messages: number; merges: number };
 
 /** The two numbers of the merge a failure is about (`ferrobridge_operator_api::failures::Merge`). */
-export type Merge = { from: string; into: string };
+export type Merge = { from: string; into: string; into_applied_since: boolean };
 
 /** One failure whole (`ferrobridge_operator_api::failures::Failure`). */
 export type Failure = FailureSummary & {

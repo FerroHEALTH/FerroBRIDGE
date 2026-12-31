@@ -377,7 +377,12 @@ impl Queue {
                 .cast_unsigned(),
         });
         let from = key.entity;
-        Ok((waiting.into.map(|into| Merge { from, into }), behind))
+        let merge = waiting.into.map(|into| Merge {
+            from,
+            into,
+            into_applied_since: waiting.into_applied_since,
+        });
+        Ok((merge, behind))
     }
 
     /// Returns the failures among `ids` there are, newest seen first, with

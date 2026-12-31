@@ -736,6 +736,7 @@ pub(super) async fn mount(bridge: &MockServer) {
     held.merge = Some(Merge {
         from: String::from("4711010"),
         into: String::from("4711009"),
+        into_applied_since: true,
     });
     for (fixture, one) in [
         (HOLDS_A_MERGE, holds),

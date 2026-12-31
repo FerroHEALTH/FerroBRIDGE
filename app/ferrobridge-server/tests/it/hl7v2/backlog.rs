@@ -310,7 +310,11 @@ impl Backlog {
     }
 
     /// Stores the merge of `old` into `new` that the sender recorded before all it sent so far.
-    async fn send_late_merge(&mut self, new: &str, old: &str) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn send_late_merge(
+        &mut self,
+        new: &str,
+        old: &str,
+    ) -> Result<(), Box<dyn Error>> {
         (self.minute, self.became) = (30, Accepted::Held);
         let sent = self.send("A40", new, Some(old)).await;
         (self.minute, self.became) = (59, Accepted::Stored);

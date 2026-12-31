@@ -23,6 +23,7 @@ use super::asks::NUMBER_IN_QUESTION;
 use super::bodies::Body;
 use super::bodies::{body_context, clear_bodies};
 use super::event::{Change, Event};
+use super::order::note_applied;
 use super::question::{LOOKS_AGAIN, answered};
 use crate::failures::same_patient::asks_of;
 use crate::failures::{Failed, Link, REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
@@ -402,6 +403,9 @@ impl InboxStore {
         let same = kept.map(|(same, _)| same);
         if is_applied && same.is_some() {
             answered(&mut tx, &item.key, true).await?;
+            if let Some(event) = item.event {
+                note_applied(&mut tx, &item.key, event).await?;
+            }
         }
         if same == Some(true) && how == "done" {
             applied(&mut tx, &item.key).await?;

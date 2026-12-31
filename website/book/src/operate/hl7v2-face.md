@@ -872,7 +872,8 @@ faster than the bridge applies them, as when an interface engine sends what it k
 - A merge states the patient it goes into (PID-5 and PID-7). When the patient index has another person under that number, by the rule of
   [another person](#a-number-of-another-person), nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
   again. When the message names only one of the two, a given name or a birth date, that one has to agree. A merge that names neither is
-  not compared.
+  not compared. The number can be given to somebody else while a merge waits for you. The entry says when something about the number it
+  goes into was applied after the merge was sent: look whose that number is now, before you retry.
 - A merge recorded before the last message about its old number is not applied by itself, since the number can be
   somebody else's by now. The answer is `AA` with a warning at MRG-1, and the merge is parked with the reason
   `merge-older-than-applied`. Look in the source system whether both numbers are of one patient. Retry the entry to have the

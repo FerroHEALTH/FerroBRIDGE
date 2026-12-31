@@ -463,6 +463,8 @@ export const en = {
             title: 'A merge of two patients waits',
             from: 'Number that ends',
             into: 'Goes on under',
+            since: 'Look whose the number it goes into is now',
+            sinceLine: 'Something about that number was applied after this merge was sent, so it can be of somebody else by now.',
             held: {
                 'merge-awaits-registration':
                     'One of the two patients was not registered in time. Look whether both are registered.',
