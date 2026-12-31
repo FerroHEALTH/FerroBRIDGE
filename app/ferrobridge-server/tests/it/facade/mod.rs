@@ -322,7 +322,7 @@ async fn harness_remembering(
 ) -> Harness {
     let store = Arc::new(MemoryStore::default());
     let translator = Translator::default();
-    let built = facade_over(
+    let built = facade_serving(
         FIXTURES,
         (settings(), Some(cache)),
         None,
@@ -344,7 +344,7 @@ async fn harness_built(
     let store = Arc::new(MemoryStore::default());
     let (cdr, facade) = facade_over(
         fixtures,
-        (facade_settings, None),
+        facade_settings,
         search,
         handle(&store),
         Translator::default(),
@@ -364,7 +364,7 @@ async fn harness_translating(
     let store = Arc::new(MemoryStore::default());
     let (cdr, facade) = facade_over(
         fixtures,
-        (settings(), None),
+        settings(),
         Some(limits),
         handle(&store),
         translator,
@@ -374,9 +374,21 @@ async fn harness_translating(
 }
 
 /// Returns the stub CDR and a facade over it whose identity map is `store`,
-/// running the mapping set under `fixtures` as [`harness_built`] does, with the cache of its
-/// identity source when there is one.
+/// running the mapping set under `fixtures` as [`harness_built`] does.
 async fn facade_over(
+    fixtures: &str,
+    facade_settings: Settings,
+    search: Option<ferrobridge_server::facade::search::Limits>,
+    store: Arc<dyn Store>,
+    translator: Translator,
+) -> (MockServer, Arc<Facade>) {
+    let served = (facade_settings, None);
+    facade_serving(fixtures, served, search, store, translator).await
+}
+
+/// Returns what [`facade_over`] does, over an identity source that answers through the cache when
+/// there is one.
+async fn facade_serving(
     fixtures: &str,
     (facade_settings, cache): (
         Settings,

@@ -351,7 +351,7 @@ impl PseudonymCache {
         None
     }
 
-    /// Returns what to hand [`Self::put`], [`Self::confirm`] and [`Self::is_of`] once the
+    /// Returns what to hand `put`, `confirm` and `is_of` once the
     /// identity source has answered, read before it is asked.
     pub(super) fn since(&self) -> Since {
         Since {
@@ -509,7 +509,7 @@ impl PseudonymCache {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::{ACTIVE, Bounds, Kept, PseudonymCache, Shared};
     use crate::identity::person::Person;
@@ -586,7 +586,10 @@ mod tests {
         );
         shared(&cache).merged.put(
             survivor.clone(),
-            Kept::from(Person::new(pseudonym("p-2"), [pseudonym("p-3")])),
+            Kept::new(
+                Person::new(pseudonym("p-2"), [pseudonym("p-3")]),
+                Instant::now(),
+            ),
         );
         shared(&cache).notified("merged").await;
         assert!(shared(&cache).merged.get(&survivor).is_none());
