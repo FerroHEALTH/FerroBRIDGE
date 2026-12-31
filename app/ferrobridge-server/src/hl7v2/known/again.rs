@@ -105,6 +105,39 @@ impl Before {
     }
 }
 
+impl Settling<'_> {
+    /// Returns the EHRs of the patient of `bundle` that its allergies are held against. The ones
+    /// the number names now, or, where an earlier delivery of the message that `provenance` names
+    /// was stored in the record of somebody else, those of that delivery.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unsettled`] for a map or an identity source that did not answer.
+    pub(super) async fn ehrs_of_allergies(
+        &mut self,
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        (bundle, provenance): (&Value, &Provenance),
+        run: Run,
+    ) -> Result<Vec<EhrId>, Unsettled> {
+        let now = ehrs_of(ingest, bundle, run).await?;
+        if run == Run::Trial {
+            return Ok(now);
+        }
+        let before = Before::of(facade, bundle, provenance).await?;
+        // NOTE: no specification governs this: our own design; what another person has says
+        // nothing of the patient the message was about, so it is held against their record.
+        self.allergies.is_elsewhere = before.is_elsewhere(&now);
+        let ehrs = if self.allergies.is_elsewhere {
+            before.ehrs.clone()
+        } else {
+            now
+        };
+        self.allergies.before = before;
+        Ok(ehrs)
+    }
+}
+
 impl Face {
     /// Returns the `fullUrl` of each entry of the message that is `ready` which is bound to
     /// what a delivery of it committed.
