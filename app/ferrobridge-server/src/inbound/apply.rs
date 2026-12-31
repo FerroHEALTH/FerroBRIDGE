@@ -29,8 +29,8 @@ use secrecy::{ExposeSecret as _, SecretString};
 use uuid::Uuid;
 
 use super::asks::{
-    AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, NUMBER_IN_QUESTION,
-    OLDER_THAN_APPLIED,
+    AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, NUMBER_CHANGED_SINCE,
+    NUMBER_IN_QUESTION, OLDER_THAN_APPLIED,
 };
 use super::ended;
 use super::event::Change;
@@ -354,6 +354,10 @@ impl Apply {
         // are joined can well be named otherwise.
         let mut noted = Vec::new();
         if let (Some(inbox), None) = (self.inbox.as_ref(), &survivor) {
+            if !differs.is_empty() {
+                let changes = inbox.holder_changes(key, event.or(item.event)).await;
+                changes.map_err(|_unwritten| unavailable())?;
+            }
             for kind in differs {
                 let is_new = inbox.changed(key, *kind).await;
                 if is_new.map_err(|error| unlisted(&error))? {
@@ -448,8 +452,8 @@ impl Apply {
     /// while something about either of them that came before it is still on its way, and has it wait
     /// for the answer while a person is asked whose one of the numbers is.
     ///
-    /// When a message about `survivor` was refused, or dismissed since the merge came, only a merge
-    /// that says in full whom it takes the survivor for, `named`, goes on, since that is compared:
+    /// When a message about `survivor` was refused, or since the merge came was dismissed or was
+    /// of a patient who differs, only a merge that says in full whom it takes the survivor for, `named`, goes on, since that is compared:
     /// never where the identity source offers no patient search.
     async fn in_turn(
         &self,
@@ -472,11 +476,12 @@ impl Apply {
             .map_err(|_unread| unavailable())?;
         match turn {
             Turn::Now => Ok(()),
-            Turn::Dismissed | Turn::Refused { .. }
+            Turn::Changed | Turn::Dismissed | Turn::Refused { .. }
                 if named.tells() && self.identity.offers_patient_search() =>
             {
                 Ok(())
             }
+            Turn::Changed => Err(refused(NUMBER_CHANGED_SINCE)),
             Turn::Dismissed => Err(refused(BEHIND_DISCARDED)),
             Turn::Early => Err(Failed {
                 failure: Failure::Transient,

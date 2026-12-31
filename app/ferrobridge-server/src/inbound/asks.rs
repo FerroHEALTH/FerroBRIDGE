@@ -21,8 +21,12 @@ pub(super) const NUMBER_IN_QUESTION: &str = "merge-number-in-question";
 /// Who has the number it goes into is another person than the one it names.
 pub(super) const INTO_ANOTHER_PERSON: &str = "merge-into-another-person";
 
+/// Somebody who differs was registered under the number it goes into after it came, and it does not
+/// say in full whom it means.
+pub(super) const NUMBER_CHANGED_SINCE: &str = "merge-number-changed-since";
+
 /// Each reason, with what it asks of a person.
-const ASKS: [(&str, &str); 5] = [
+const ASKS: [(&str, &str); 6] = [
     (
         AWAITS_REGISTRATION,
         "this merge waits for the registration of one of its two patients, which did not come through in time. Look whether both patients are registered. Retry this to put the two patients together, or dismiss it to leave them apart",
@@ -38,6 +42,10 @@ const ASKS: [(&str, &str); 5] = [
     (
         NUMBER_IN_QUESTION,
         "one of the two numbers of this merge has an entry of its own in this queue, so it is not certain whose number it is. This merge goes on by itself once a message about that number is applied. When none comes, dismiss that entry first, then retry this to put the two patients together: before that a retry only has it wait again. Dismiss this to leave them apart",
+    ),
+    (
+        NUMBER_CHANGED_SINCE,
+        "after this merge came, a patient with another given name or birth date was registered under the number it goes into, and the merge does not say in full whom it means. The number can be somebody else's by now. Look in the source system whether both numbers are of one patient. Retry this to put the two patients together, or dismiss it to leave them apart",
     ),
     (
         INTO_ANOTHER_PERSON,

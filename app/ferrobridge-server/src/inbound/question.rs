@@ -44,6 +44,9 @@ pub(super) struct Merge<'a> {
 pub(super) enum Turn {
     /// Nothing that came before it is open.
     Now,
+    /// Since the merge came, a patient was registered under the number it goes into who differs from
+    /// the one who had it.
+    Changed,
     /// The last message about the number it goes into was dismissed, or since the merge came the
     /// question whose that number is, whatever was applied after it.
     Dismissed,
@@ -65,7 +68,7 @@ pub(super) enum Turn {
 /// An item that a merge can have to wait for.
 #[derive(sqlx::FromRow)]
 struct Open {
-    /// The state of the item.
+    /// The state of the item, or `changed` when its number changed since the merge came.
     state: String,
     /// Why it waits for a person, or for the answer of one.
     park_reason: Option<String>,
@@ -100,6 +103,7 @@ impl Open {
                 is_cleared: self.is_cleared,
             },
             "discarded" if self.is_survivor && self.is_settled_later => Turn::Dismissed,
+            "changed" => Turn::Changed,
             "parked" | "discarded" => Turn::Now,
             _ if is_asked || awaits && self.is_before == Some(true) => Turn::InQuestion,
             _ => Turn::Early,
@@ -151,6 +155,14 @@ impl InboxStore {
              JOIN inbound_work w ON w.entity_key = $6 \
                AND w.question_dismissed_at > said.received_at \
                AND w.question_dismissed_at > COALESCE(m.settled_at, '-infinity') \
+             WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
+               WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5)) \
+             UNION ALL \
+             SELECT 'changed', NULL, true, NULL, false, true FROM inbound_event said \
+             JOIN inbound_work m ON m.source_id = $1 AND m.tenant = $2 AND m.entity_key = $3 \
+             JOIN inbound_work w ON w.entity_key = $6 \
+               AND COALESCE(w.holder_changed_event_id > said.id, w.holder_changed_at > said.received_at) \
+               AND w.holder_changed_at > COALESCE(m.settled_at, '-infinity') \
              WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
                WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5))",
         )

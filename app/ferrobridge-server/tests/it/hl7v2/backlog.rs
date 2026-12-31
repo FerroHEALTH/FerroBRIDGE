@@ -193,7 +193,7 @@ fn replica(
 }
 
 /// A registration a worker of another replica holds.
-struct Held(Claimed, Uuid);
+pub(super) struct Held(Claimed, Uuid);
 
 impl Backlog {
     /// Starts it, `None` without the harness.
@@ -345,7 +345,7 @@ impl Backlog {
         clippy::disallowed_methods,
         reason = "a fixture id is non-key randomness, a random version 4 UUID"
     )]
-    async fn held(&mut self, number: &str) -> Result<Held, Box<dyn Error>> {
+    pub(super) async fn held(&mut self, number: &str) -> Result<Held, Box<dyn Error>> {
         self.send("A28", number, None).await?;
         let holder = Uuid::new_v4();
         let mut claimed = self.inbox.claim(holder, LEASE, 1).await?.items;
@@ -355,7 +355,11 @@ impl Backlog {
     }
 
     /// Lets go of a held registration as `returned` says.
-    async fn let_go(&self, held: &Held, returned: Returned) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn let_go(
+        &self,
+        held: &Held,
+        returned: Returned,
+    ) -> Result<(), Box<dyn Error>> {
         self.inbox.give_back(&held.0, held.1, returned).await?;
         Ok(())
     }

@@ -471,6 +471,8 @@ export const en = {
                 'merge-older-than-applied':
                     'The merge is older than what was applied about the number that ends, which can be of somebody else by now.',
                 'merge-behind-discarded': 'A message about one of the two numbers was dismissed before it.',
+                'merge-number-changed-since':
+                    'After this merge was sent, a patient with another given name or birth date was registered under the number it goes into. The merge does not say in full whom it means.',
                 'merge-number-in-question':
                     'One of the two numbers has an entry of its own here, so it is not certain whose it is. A correct message about that number starts this merge by itself. If none comes, dismiss that entry first and then retry this one. Before that a retry changes nothing.',
                 'merge-into-another-person':

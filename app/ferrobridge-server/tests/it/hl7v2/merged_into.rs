@@ -8,10 +8,12 @@
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::failures::uncompared;
 use ferrobridge_server::identity_source::holder::count_on;
+use ferrobridge_server::inbound::store::Returned;
 use ferrobridge_server::retry::Decision;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{
@@ -202,5 +204,70 @@ async fn a_merge_that_came_late_says_what_was_recorded_since() -> Result<(), Box
     backlog.send_late_merge("new", "old").await?;
     backlog.work().await?;
     assert!(says_applied_since(&backlog).await?);
+    Ok(())
+}
+
+/// A merge that does not say in full whom it goes into waits for the registration of the number
+/// that ends, and the number it goes into is registered meanwhile. Behind somebody who differs, who
+/// can be a twin, a person is asked; behind the same person, and behind one who was registered
+/// before the merge was sent, the merge goes on by itself.
+#[tokio::test]
+async fn a_waiting_merge_that_names_nobody_asks_about_one_who_differs() -> Result<(), Box<dyn Error>>
+{
+    let twin = (("Mia", "19920304"), ("Mia", "1992-03-04"));
+    let other_birth = (("Anna", "19850615"), ("Anna", "1985-06-15"));
+    let nobody = ("", "");
+    for (next, named, is_sent_before, is_asked) in [
+        (twin, nobody, false, true),
+        (twin, ("", FIRST.1), false, true),
+        (other_birth, nobody, false, true),
+        (other_birth, (FIRST.0, ""), false, true),
+        (twin, nobody, true, false),
+        ((FIRST, HOLDER), nobody, false, false),
+    ] {
+        let Some(mut backlog) = Backlog::open().await? else {
+            return Ok(());
+        };
+        let of = format!("{next:?}, {named:?}, {is_sent_before}");
+        backlog.send("A28", "new", None).await?;
+        backlog.work().await?;
+        mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
+        let old = backlog.held("old").await?;
+        if is_sent_before {
+            backlog.person = next.0;
+            backlog.send("A31", "new", None).await?;
+        }
+        backlog.person = named;
+        backlog.send("A40", "new", Some("old")).await?;
+        if !is_sent_before {
+            backlog.person = next.0;
+            backlog.send("A31", "new", None).await?;
+        }
+        for _ in 0..2 {
+            assert!(
+                backlog.workers.step().await?,
+                "{of}: the merge and the other"
+            );
+        }
+        assert_eq!(vec!["new", "new"], backlog.index.sent(), "{of}");
+        mount_holder(&backlog.upstreams.cdr, next.1, 1).await;
+        backlog
+            .let_go(&old, Returned::Retry(Duration::ZERO))
+            .await?;
+        backlog.work().await?;
+        let mut sent = vec!["new", "new", "old"];
+        if is_asked {
+            assert_eq!(sent, backlog.index.sent(), "{of}: nobody is merged");
+            let asks = waits("old", "merge-number-changed-since");
+            assert_eq!(vec![asks], backlog.parked().await?, "{of}");
+            assert!(says_applied_since(&backlog).await?, "{of}");
+            backlog.settle("old", Decision::Retry).await?;
+            backlog.work().await?;
+        }
+        sent.push("old>new");
+        assert_eq!(sent, backlog.index.sent(), "{of}");
+        assert_eq!(0, backlog.parked().await?.len(), "{of}");
+        assert_eq!(0, backlog.open_entries().await?, "{of}");
+    }
     Ok(())
 }

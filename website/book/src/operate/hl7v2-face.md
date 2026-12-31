@@ -866,6 +866,9 @@ faster than the bridge applies them, as when an interface engine sends what it k
   it goes into, by a given name and a birth date, is parked as `merge-behind-discarded`, also when a later message about the number was applied. When the bridge cleared that message meanwhile (`parked_body_retention`), the merge is parked as
   `merge-number-in-question`, and a later message about the number that is applied starts it still. When none comes, discard the entry of the
   number first, and retry the merge after that. A retry before that only has it wait again.
+- A merge that waits and does not name the patient it goes into, by a given name and a birth date, is not applied by itself when a patient with
+  another given name or birth date was registered under that number after the merge came. It is parked as `merge-number-changed-since`, since the
+  number can be somebody else's by then. Look in the source system whether both numbers are of one patient, and retry the merge or discard it.
 - A merge into a number whose registration was refused for another reason is sent to the identity source when it names the patient it goes
   into, and waits when it does not. When the identity source refuses it, it is parked as `feed-refused`. The correction of the
   registration starts it by itself in both cases.

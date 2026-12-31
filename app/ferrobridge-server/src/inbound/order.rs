@@ -164,6 +164,30 @@ pub(super) async fn note_applied(
 }
 
 impl InboxStore {
+    /// Notes that `event` of the item `key`, which goes to the patient index now, differs from who
+    /// has the number.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub(super) async fn holder_changes(
+        &self,
+        key: &WorkKey,
+        event: Option<Uuid>,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE inbound_work SET holder_changed_at = now(), \
+               holder_changed_event_id = GREATEST(holder_changed_event_id, $4) \
+             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .bind(event)
+        .execute(self.pool())
+        .await
+        .map(drop)
+    }
+
     /// Holds `item` for its lease again, and returns whether its worker still had it: once the lease
     /// ran out and another worker took the item, this one applies nothing more.
     ///
