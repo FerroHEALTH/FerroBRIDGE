@@ -730,28 +730,24 @@ pub(super) async fn mount(bridge: &MockServer) {
         messages: 2,
         merges: 1,
     });
-    Mock::given(method("GET"))
-        .and(path(format!("/operator/failures/{}", HOLDS_A_MERGE.0)))
-        .respond_with(ResponseTemplate::new(200).set_body_json(holds))
-        .mount(bridge)
-        .await;
     let mut kept = asked(&IN_THE_INDEX, None);
     kept.sent_again_at = Some(String::from("2026-12-18T09:45:00Z"));
-    Mock::given(method("GET"))
-        .and(path(format!("/operator/failures/{}", IN_THE_INDEX.0)))
-        .respond_with(ResponseTemplate::new(200).set_body_json(kept))
-        .mount(bridge)
-        .await;
     let mut held = asked(&HELD_MERGE, None);
     held.merge = Some(Merge {
         from: String::from("4711010"),
         into: String::from("4711009"),
     });
-    Mock::given(method("GET"))
-        .and(path(format!("/operator/failures/{}", HELD_MERGE.0)))
-        .respond_with(ResponseTemplate::new(200).set_body_json(held))
-        .mount(bridge)
-        .await;
+    for (fixture, one) in [
+        (HOLDS_A_MERGE, holds),
+        (IN_THE_INDEX, kept),
+        (HELD_MERGE, held),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/operator/failures/{}", fixture.0)))
+            .respond_with(ResponseTemplate::new(200).set_body_json(one))
+            .mount(bridge)
+            .await;
+    }
     let ehrs = [
         "7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
         "15b8e0d3-62c4-4f7a-9e01-3a4b5c6d7e8f",

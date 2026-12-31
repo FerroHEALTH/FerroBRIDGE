@@ -71,7 +71,7 @@ impl std::fmt::Debug for Body {
 impl InboxStore {
     /// Clears the bodies of the events of items parked longer than `kept`,
     /// returning how many (GDPR Art 5(1)(e)). The entry of an item says it when a merge was among
-    /// them.
+    /// them. An item that is sent again by itself keeps them until that ends.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
@@ -83,6 +83,7 @@ impl InboxStore {
                ON w.source_id = f.inbound_source AND w.tenant = f.inbound_tenant \
                  AND w.entity_key = f.inbound_entity \
              WHERE w.state = 'parked' AND w.updated_at < now() - $1 * interval '1 millisecond' \
+               AND w.looks_again_at IS NULL \
                AND EXISTS (SELECT FROM inbound_event e WHERE e.source_id = w.source_id \
                  AND e.tenant = w.tenant AND e.entity_key = w.entity_key \
                  AND e.body IS NOT NULL AND e.survivor IS NOT NULL)",
@@ -96,6 +97,7 @@ impl InboxStore {
              FROM inbound_work w \
              WHERE e.body IS NOT NULL AND w.state = 'parked' \
                AND w.updated_at < now() - $1 * interval '1 millisecond' \
+               AND w.looks_again_at IS NULL \
                AND e.source_id = w.source_id AND e.tenant = w.tenant \
                AND e.entity_key = w.entity_key",
         )

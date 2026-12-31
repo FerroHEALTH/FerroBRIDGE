@@ -12,6 +12,7 @@
 
 use std::error::Error;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
@@ -81,6 +82,26 @@ async fn what_waits_outlives_a_restart_and_is_sent_by_one_replica() -> Result<()
     Ok(())
 }
 
+/// What was received is kept for as long as it is sent again, however short a parked one is kept, so the
+/// index gets all of it.
+#[tokio::test]
+async fn what_waits_is_kept_for_as_long_as_it_is_sent_again() -> Result<(), Box<dyn Error>> {
+    let Some((backlog, steward)) = asked(KEPT).await? else {
+        return Ok(());
+    };
+    let cleared = backlog.inbox.expire_parked_bodies(Duration::ZERO).await?;
+    assert_eq!(0, cleared, "it is sent again");
+    is_due(&backlog).await?;
+    backlog.work().await?;
+    assert_eq!(vec![whole(); 2], steward.sent());
+    steward.says(Some("said-another-patient"));
+    is_due(&backlog).await?;
+    backlog.work().await?;
+    let cleared = backlog.inbox.expire_parked_bodies(Duration::ZERO).await?;
+    assert_eq!(1, cleared, "it is answered");
+    Ok(())
+}
+
 /// An index of an older version takes the place of the one that kept the registration: it might
 /// write one person over the other, so it is sent nothing and an operator is asked here.
 #[tokio::test]
@@ -117,7 +138,7 @@ async fn a_registration_of_a_webhook_waits_for_the_index_too() -> Result<(), Box
         change: Change::Upsert,
         tenant: Some(TENANT.to_owned()),
         entity: String::from("local-0001"),
-        dedupe_key: DedupeKey::of(vec![fhir_types::codec::Value::from(1)]),
+        dedupe_key: DedupeKey::of(vec![Value::from(1)]),
         stamp: None,
     };
     backlog.inbox.accept(source.id, TENANT, &event).await?;
@@ -219,7 +240,7 @@ async fn what_waited_before_the_upgrade_goes_to_the_index() -> Result<(), Box<dy
 /// Says of every open entry of `queue` that it is the same patient, over an index that states
 /// nothing, and returns what became of each.
 async fn same_patient(queue: &Arc<Queue>) -> Result<Value, Box<dyn Error>> {
-    let running = Running::start(true, std::time::Duration::ZERO).await?;
+    let running = Running::start(true, Duration::ZERO).await?;
     let outcomes = same_patient_at(&running, queue).await?;
     running.stop().await?;
     Ok(outcomes)
