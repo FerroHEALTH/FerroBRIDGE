@@ -78,7 +78,7 @@ export const nl: ConsoleMessages = {
         'test-nowhere': 'Er is nog geen bestemming opgeslagen, dus er ging geen testbericht uit.',
         'test-failed': 'Een bestemming nam het testbericht niet aan. Het audit trail legt de test vast.',
         'same-patient-resend': 'Vastgelegd als één patiënt. Laat het bericht nu opnieuw versturen.',
-        'same-patient-index': 'Hier is niets vastgelegd. Beantwoord dit in de patiëntenindex, onder Same patient?.',
+        'same-patient-index': 'Hier is niets vastgelegd. Beantwoord dit in de patiëntenindex, onder Dezelfde patiënt?.',
     },
     countedNotices: {
         'failures-retried': (count: number) => ({
@@ -503,15 +503,15 @@ export const nl: ConsoleMessages = {
             },
             fix: {
                 'waits-for-the-patient-index':
-                    'Beantwoord dit in FerroPIX, onder Same patient?, en niet hier. Eén patiënt: dan wordt het opgeslagen. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
+                    'Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: dan wordt het opgeslagen. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'death-waits-for-the-patient-index':
-                    'Het overlijden staat nog in geen dossier. Beantwoord dit in FerroPIX, onder Same patient?, en niet hier. Kan het niet wachten: verstuur eerst de correctie, daarna het overlijden in een nieuw bericht. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
+                    'Het overlijden staat nog in geen dossier. Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Kan het niet wachten: verstuur eerst de correctie, daarna het overlijden in een nieuw bericht. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'needs-a-number-of-their-own':
                     'Een data steward zei in FerroPIX dat dit een andere patiënt is dan die het nummer heeft. Geef deze persoon bij de bron een nummer, laat alles wat voor deze persoon kwam daaronder opnieuw versturen, ook de vastgehouden uitslagen, en sluit dit.',
                 'death-before-its-correction':
                     'Het overlijden staat in geen dossier. De levende patiënt die dit nummer heeft verschilt. Eén patiënt: verstuur eerst de correctie, daarna het overlijden in een nieuw bericht. Twee personen: geef de tweede een eigen nummer. Sluit dit daarna.',
                 'number-decided-in-the-patient-index':
-                    'Van dit bericht is niets opgeslagen. Beantwoord dit in FerroPIX, onder Same patient?, en niet hier. Eén patiënt: laat het opnieuw versturen zodra de patiëntenindex deze naam en geboortedatum toont. Twee personen: laat het opnieuw versturen onder een eigen nummer.',
+                    'Van dit bericht is niets opgeslagen. Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: laat het opnieuw versturen zodra de patiëntenindex deze naam en geboortedatum toont. Twee personen: laat het opnieuw versturen onder een eigen nummer.',
             },
         },
         tries: (count: number) => (count === 1 ? '1 poging' : `${count} pogingen`),
