@@ -376,6 +376,19 @@ fn settled_notice(settled: &Settled, done: &'static str, some: &'static str) -> 
         .into_response()
 }
 
+/// Has the bridge do `what` (a route under `/operator/failures`) with `body`.
+///
+/// # Errors
+/// Returns the refusal of the bridge.
+async fn done<B: serde::Serialize + Sync>(
+    bridge: &Bridge,
+    token: &AccessToken,
+    (what, body): (&str, &B),
+) -> Result<Settled, BridgeError> {
+    let at = ["operator", "failures", what];
+    bridge.send(Method::POST, token, &at, body).await
+}
+
 /// Whether the bridge answered `kind` for one of the failures of `settled`.
 fn has(settled: &Settled, kind: OutcomeKind) -> bool {
     settled.outcomes.iter().any(|one| one.outcome == kind)
@@ -400,9 +413,7 @@ pub async fn retry(
     OperatorToken(token): OperatorToken,
     Valid(retrying): Valid<Retrying>,
 ) -> laravel::Result<Response> {
-    let body = Retry::from(retrying);
-    let at = ["operator", "failures", "retry"];
-    match bridge.send(Method::POST, &token, &at, &body).await {
+    match done(&bridge, &token, ("retry", &Retry::from(retrying))).await {
         Ok(settled) if has(&settled, OutcomeKind::NotConfirmed) => Ok(not_confirmed()),
         Ok(settled) => {
             let some = if has(&settled, OutcomeKind::MergeStays) {
@@ -432,11 +443,7 @@ pub async fn dismiss(
     OperatorToken(token): OperatorToken,
     Valid(settling): Valid<Settling>,
 ) -> laravel::Result<Response> {
-    let body = Settle::from(settling);
-    let at = ["operator", "failures", "dismiss"];
-    let settled = bridge
-        .send::<_, Settled>(Method::POST, &token, &at, &body)
-        .await;
+    let settled = done(&bridge, &token, ("dismiss", &Settle::from(settling))).await;
     let settled = settled.map_err(|error| refused(&error))?;
     let some = if has(&settled, OutcomeKind::MergeStays) {
         "failures-dismissed-merge"
@@ -456,11 +463,7 @@ pub async fn same_patient(
     OperatorToken(token): OperatorToken,
     Valid(retrying): Valid<Retrying>,
 ) -> laravel::Result<Response> {
-    let body = Retry::from(retrying);
-    let at = ["operator", "failures", "same-patient"];
-    let settled = bridge
-        .send::<_, Settled>(Method::POST, &token, &at, &body)
-        .await;
+    let settled = done(&bridge, &token, ("same-patient", &Retry::from(retrying))).await;
     let settled = settled.map_err(|error| refused(&error))?;
     if has(&settled, OutcomeKind::NotConfirmed) {
         return Ok(not_confirmed());

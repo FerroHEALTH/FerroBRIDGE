@@ -138,7 +138,7 @@ fn an_upsert_is_keyed_by_its_message_stamped_by_evn_2_and_carries_the_minimised_
         Some(patient.event.dedupe_key),
         "other content under one MSH-10 is another event"
     );
-    let body: serde_json::Value = serde_json::from_slice(patient.body().as_bytes())?;
+    let body: serde_json::Value = serde_json::from_slice(patient.body(true).as_bytes())?;
     assert_eq!(None, body.get("address"), "the record is minimised: {body}");
     assert_eq!(serde_json::json!("1992-03-04"), body["birthDate"]);
     Ok(())
@@ -250,7 +250,7 @@ fn a40_states_the_prior_identifier_replaced_by_the_patient()
     };
     assert_eq!("PAT-0001", statement.event.entity);
     assert_eq!(SYSTEM, statement.tenant);
-    let body: serde_json::Value = serde_json::from_slice(statement.body().as_bytes())?;
+    let body: serde_json::Value = serde_json::from_slice(statement.body(true).as_bytes())?;
     assert_eq!(
         serde_json::json!([{
             "other": {"identifier": {"system": SYSTEM, "value": "PAT-0002"}},
@@ -341,7 +341,7 @@ fn an_upsert_takes_its_own_domain_and_tells_nothing_of_another()
         (SYSTEM, "PAT-0003"),
         (patient.tenant.as_str(), patient.event.entity.as_str())
     );
-    let body: serde_json::Value = serde_json::from_slice(patient.body().as_bytes())?;
+    let body: serde_json::Value = serde_json::from_slice(patient.body(true).as_bytes())?;
     assert_eq!(
         serde_json::json!([{"system": SYSTEM, "value": "PAT-0003"}]),
         body["identifier"]
@@ -621,7 +621,7 @@ fn record(message: &Message, trigger: Trigger) -> Result<Value, Box<dyn std::err
     let [patient] = stored.as_slice() else {
         return Err(format!("one event, got {stored:?}").into());
     };
-    Ok(serde_json::from_slice(patient.body().as_bytes())?)
+    Ok(serde_json::from_slice(patient.body(true).as_bytes())?)
 }
 
 #[test]
