@@ -30,6 +30,7 @@ use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::store::{Asked, Store};
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
+use crate::identity_source::IdentitySource;
 use crate::identity_source::day;
 use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Found, Held, Stated};
@@ -312,20 +313,7 @@ pub(crate) async fn compared(
     let identity = settings.subject.identity();
     let stated = Stated::of(patient).done_from(earliest);
     if !stated.tells() {
-        let (held, ()) = tokio::join!(
-            identity.held(&number, on_behalf),
-            identity.look_ahead(&number, on_behalf),
-        );
-        return match held {
-            // NOTE: no specification governs this: our own design; what names its patient is refused
-            // then, and this has nothing to compare.
-            Err(error) if error.is_not_offered() => {
-                identity.ask_again(&number, on_behalf).await;
-                Ok(Compared::Same.into())
-            }
-            Err(error) => Err(unsaid(&error)),
-            Ok(held) => Ok(identity.judged((&number, &stated), held).await),
-        };
+        return compared_unnamed(identity, (&number, &stated), on_behalf).await;
     }
     if identity.is_confirmed(&number, &stated) {
         return Ok(Compared::Same.into());
@@ -347,6 +335,33 @@ pub(crate) async fn compared(
     };
     let held = held.map_err(|error| unsaid(&error))?;
     Ok(identity.judged((&number, &stated), held).await)
+}
+
+/// Judges what does not name its patient, of whom no more than is `stated`, by who has the `number`
+/// at the source `identity` now, asked on behalf of `on_behalf`.
+///
+/// # Errors
+///
+/// Returns the refusals of [`compared`].
+async fn compared_unnamed(
+    identity: &IdentitySource,
+    (number, stated): (&SourceIdentifier, &Stated),
+    on_behalf: &OnBehalfOf,
+) -> Result<Found, Refused> {
+    let (held, ()) = tokio::join!(
+        identity.held(number, on_behalf),
+        identity.look_ahead(number, on_behalf),
+    );
+    match held {
+        // NOTE: no specification governs this: our own design; what names its patient is refused
+        // then, and this has nothing to compare.
+        Err(error) if error.is_not_offered() => {
+            identity.ask_again(number, on_behalf).await;
+            Ok(Compared::Same.into())
+        }
+        Err(error) => Err(unsaid(&error)),
+        Ok(held) => Ok(identity.judged((number, stated), held).await),
+    }
 }
 
 /// Returns the refusal of a write for which the identity source did not say who has the number.
@@ -495,7 +510,7 @@ impl Ingest<'_> {
     /// Refuses a write of `resources` when a patient it names is another person than the one who
     /// has their number at the identity source. While a registration under a number is open, a
     /// resource that names its patient by that number alone says nothing to compare. While none is
-    /// open, a pseudonym that is kept of such a number is asked for again before it is used.
+    /// open, it is judged by who has the number now, and never by what is kept of it.
     ///
     /// # Errors
     ///
@@ -541,7 +556,13 @@ impl Ingest<'_> {
             }
             let asked = self.store.asked_whose(&number).await;
             match asked.map_err(|error| store_refusal(&error))? {
-                None => link.identity().ask_again(&number, &self.on_behalf).await,
+                None => {
+                    let of = (&number, &Stated::default().done_from(earliest));
+                    let found = compared_unnamed(link.identity(), of, &self.on_behalf).await?;
+                    if found.compared != Compared::Same {
+                        return Err(unlike_the_holder(found.compared));
+                    }
+                }
                 Some(Asked::Coming) => return Err(before_its_registration()),
                 Some(Asked::Here) => return Err(in_doubt()),
                 Some(Asked::Nobody | Asked::InTheIndex) => return Err(decided_there()),

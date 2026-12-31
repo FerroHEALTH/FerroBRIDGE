@@ -436,6 +436,7 @@ async fn a_write_by_the_number_alone_goes_to_the_record_of_who_has_the_number_no
         mount_ehr(&harness.cdr).await;
         mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
         mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+        mount_holder(&harness.cdr, OTHER, 2).await;
         let (status, answer) = call(harness.app(), post(path, &body)?).await?;
         assert!(status.is_success(), "{named}: {status} {answer}");
         let before = format!("/ehr/{EHR_ID}/co");
@@ -479,14 +480,17 @@ async fn a_write_by_the_number_alone_is_refused_while_the_index_does_not_answer(
         mount_ehr(&harness.cdr).await;
         mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
         mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+        mount_holder(&harness.cdr, OTHER, 2).await;
         let (status, answer) = call(harness.app(), post(path, &body)?).await?;
         assert!(status.is_success(), "{named}: {status} {answer}");
-        Mock::given(matchers::method("POST"))
-            .and(matchers::path(PIX_PATH))
-            .respond_with(ResponseTemplate::new(503))
-            .with_priority(1)
-            .mount(&harness.cdr)
-            .await;
+        for path in [PDQ_PATH, PIX_PATH] {
+            Mock::given(matchers::method("POST"))
+                .and(matchers::path(path))
+                .respond_with(ResponseTemplate::new(503))
+                .with_priority(1)
+                .mount(&harness.cdr)
+                .await;
+        }
         let (status, answer) = call(harness.app(), post(path, &another(&body)?)?).await?;
         assert_eq!(StatusCode::SERVICE_UNAVAILABLE, status, "{named}: {answer}");
         let stored = harness.received("POST", &format!("/ehr/{EHR_ID}/co")).await;
