@@ -20,6 +20,7 @@ pub mod apply;
 pub(crate) mod asks;
 pub mod bodies;
 mod clients;
+mod ended;
 pub mod event;
 pub mod intake;
 pub mod keeper;
