@@ -457,6 +457,8 @@ fn check_party_search(
     programs: &facade::programs::Programs,
     search: Option<&facade::search::party::PartySearch>,
 ) -> anyhow::Result<()> {
+    use anyhow::Context;
+
     facade::programs::check_party_search(programs, search)
         .context("checking [facade.party_search] against the party contexts")?;
     let patient = facade::summary::PATIENT;
