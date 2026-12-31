@@ -458,6 +458,7 @@ export const en = {
         refusedIn: (failure: string, lane: string, run: string) => `${failure} · ${lane} refused it in run ${run}.`,
         refused: (failure: string, lane: string) => `${failure} · ${lane} refused it.`,
         found: (failure: string) => `${failure} · Found after two patients were separated again.`,
+        foundPassedOn: (failure: string) => `${failure} · Its patient number is another patient's now.`,
         foundStep: 'Found',
         removed: {
             told: (failure: string) => `${failure} · The source told the removal of this patient.`,

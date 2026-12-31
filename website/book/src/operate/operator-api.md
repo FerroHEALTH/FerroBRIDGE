@@ -317,7 +317,7 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `number-of-another-person`, `number-names-another-record`, `patient-index-without-patient-search`, `merge-awaits-registration`, `merge-older-than-applied`, `merge-behind-discarded`, `merge-number-changed-since`, `merge-number-in-question`, `merge-into-another-person`, `patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-awaits-decision`, `vaccination-date-left-out`, `test-map-unanswered`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `authority-without-universal-id`, `authority-id-of-wrong-type`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `patient-removed-at-source`, `draft-open`,
 `allergy-left-out`, `allergy-awaits-earlier-message`, `allergies-deleted`, `allergy-without-allergen`, `allergy-action-unknown`, `allergy-in-words`, `allergy-stored-in-words`, `allergy-in-words-beside-another`, `allergy-not-taken`, `allergy-erroneous`, `allergy-called-erroneous`, `allergy-update-unknown`, `allergy-delete-unknown`, `allergy-unclear`, `allergy-contradicted`, `allergy-not-the-same`, `allergy-list-differs`, `allergy-late`, `allergy-changed-in-record`, `allergy-without-template`, `allergy-refused`, `allergy-awaits-decision`, `allergy-in-other-record`, `allergy-not-changed`,
 `segment-not-in-record`, `result-not-in-record`, `result-without-value`, `result-value-deleted`, `range-not-in-record`, `file-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
-`another-persons-record`, `mixed`, `number-not-kept`) and the
+`another-persons-record`, `number-of-another-patient-now`, `mixed`, `number-not-kept`) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
 resolved or dismissed entry names how it was `settled`: the newest
@@ -478,8 +478,8 @@ Looks now at every record a merge may have reached, and puts what stands with th
 wrong person into the queue. The body may name patient `numbers` (each a `system` and
 a `value`, 200 at most) to ask the patient index about as well, which proves a person
 nothing came in for ([Undecided](undone-merge.md#what-ferrobridge-cannot-see)). The answer counts the `records` it looked at, the
-compositions that belong to another person (`misfiled`), the `mixed` ones and the
-`undecided` ones. It answers `503` when the patient index or the state store does not
+compositions that belong to another person (`misfiled`), those whose number is another patient's
+now (`passed_on`), the `mixed` ones and the `undecided` ones. It answers `503` when the patient index or the state store does not
 answer.
 
 Each action writes an audit line naming the operator, the action and how

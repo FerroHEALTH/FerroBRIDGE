@@ -26,6 +26,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Settings;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
+use crate::identity::came::Whose;
 use crate::identity::person::Person;
 use crate::identity::store::{Asked, Store};
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
@@ -43,6 +44,9 @@ const ANOTHER_PERSON: &str = "the patient index has another person under this pa
 /// Why nothing is stored for a patient whose number is in doubt.
 const IN_DOUBT: &str = "the patient index refused a registration under this patient number, and this differs from the patient it has under it in the given name, the birth date or the sex, or names its patient by the number alone, or states neither a name nor a birth date to compare. Nothing is stored. Look at that registration in the failures queue first. Two persons: give the second one a number of their own, and send this again under it. One patient: have the registration taken, then send this again";
 
+/// Why nothing is stored of what changes a composition whose number is another patient's now.
+pub const NUMBER_PASSED_ON: &str = "what this changes is in the record already, and the patient number it came in under is another patient's now. Nothing of this is stored, since the bridge cannot know for which of the two it is. Look whose the visit, the report or the document in the record is, and whom this is about. The one the number belongs to now: have it sent under a visit number or an order number of its own. The one who had the number before: correct the record by hand. When the failures queue lists it in the lane Patient record, leave it there, and have this sent again under the number that patient has now";
+
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Touch {
@@ -50,6 +54,17 @@ pub enum Touch {
     Change,
     /// It is deleted, with all it holds.
     Withdrawal,
+}
+
+impl Refused {
+    /// Returns whether a person decides first whose the composition is ([`Ingest::awaits_a_person`]).
+    #[must_use]
+    pub const fn is_for_a_person(&self) -> bool {
+        matches!(
+            self.cause(),
+            Some(Cause::AwaitsDecision | Cause::NumberPassedOn)
+        )
+    }
 }
 
 /// Whether `one` and `other` are the same number of the same domain.
@@ -64,7 +79,7 @@ pub(super) fn in_another_ehr(entry: &Mapped) -> Refused {
 
 /// Returns the refusal of a change to a composition that belongs to another person since
 /// a merge was undone, or may, until a person decided.
-pub(super) fn undecided() -> Refused {
+fn separated() -> Refused {
     Refused::new(
         StatusCode::CONFLICT,
         Issue::error(IssueType::Conflict).diagnosing(
@@ -72,6 +87,16 @@ pub(super) fn undecided() -> Refused {
         ),
     )
     .with_cause(Cause::AwaitsDecision)
+}
+
+/// Returns the refusal of a change to a composition whose number is another patient's now, while
+/// nothing says that the two were one patient when it was stored.
+fn passed_on() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(NUMBER_PASSED_ON),
+    )
+    .with_cause(Cause::NumberPassedOn)
 }
 
 /// Returns the refusal of a change to a composition of another person.
@@ -536,7 +561,8 @@ impl Ingest<'_> {
     /// Returns the refusals of [`Ingest::ehrs_of_patient`].
     pub async fn came_under(&self, patient: &Value) -> Result<Vec<(String, String)>, Refused> {
         let named = self.named(patient).await?;
-        let numbers: Vec<_> = named.number.into_iter().collect();
+        let came = named.number.iter();
+        let numbers: Vec<_> = came.map(|came| came.number().clone()).collect();
         self.store
             .came_under(&numbers)
             .await
@@ -563,7 +589,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the refusals of a
+    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the refusals of a
     /// store or an identity source that does not answer.
     pub async fn came_under_another(
         &self,
@@ -599,7 +625,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the one of a store
+    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the one of a store
     /// that does not answer.
     async fn undismissed(
         &self,
@@ -609,9 +635,42 @@ impl Ingest<'_> {
         let undismissed = self.store.came_under(numbers).await;
         let undismissed = undismissed.map_err(|error| store_refusal(&error))?;
         if undismissed.iter().any(|(_, one)| one == container.value()) {
-            Err(undecided())
+            Err(self.awaits_a_person(container, numbers).await)
         } else {
             Ok(())
+        }
+    }
+
+    /// Returns the refusal of a change to the composition `container`, which came in under
+    /// `numbers`, until a person decided about it: that two patients were separated where the
+    /// bridge knows that they were one when it was stored, and else that a number is another
+    /// patient's now. It is the refusal of a store or an identity source that does not answer.
+    pub(super) async fn awaits_a_person(
+        &self,
+        container: &HierObjectId,
+        numbers: &[SourceIdentifier],
+    ) -> Refused {
+        let identity = self.settings.subject.identity();
+        let mut is_anothers = false;
+        for number in numbers {
+            let person = match identity.recorded(number, &self.on_behalf).await {
+                Ok(Some(person)) => person,
+                Err(error) if error.transient() => return refused(&error),
+                // NOTE: no specification governs this: our own design; a number that names nobody
+                // says nothing of whose the composition is.
+                Ok(None) | Err(_) => continue,
+            };
+            match self.store.whose(container.value(), person.current()).await {
+                Ok(Whose::Own) => {}
+                Ok(Whose::Joined) => return separated(),
+                Ok(Whose::Another) => is_anothers = true,
+                Err(error) => return store_refusal(&error),
+            }
+        }
+        if is_anothers {
+            passed_on()
+        } else {
+            separated()
         }
     }
 
@@ -624,7 +683,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the refusals of a
+    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the refusals of a
     /// store or an identity source that does not answer.
     pub async fn is_of_the_patient(
         &self,
@@ -732,7 +791,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the refusals of a
+    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the refusals of a
     /// store or an identity source that does not answer.
     pub async fn touches_only_its_own(&self, patient: &Value) -> Result<(), Refused> {
         let mut touched = Vec::new();

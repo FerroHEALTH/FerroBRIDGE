@@ -1925,6 +1925,8 @@ ERR-8.
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
 | The identity source has [another person](#a-number-of-another-person) under the number | `AE` | at PID-3, and nothing is committed |
 | The patient was merged, has no record under the current number yet, and `ehr_policy` is `existing` | `AR` | `207`, and nothing is committed |
+| The message changes a visit or a report whose patient number is another patient's now | `AE` | `207`, listed as `number-of-another-patient-now`, and nothing is committed |
+| The message changes a visit or a report that stands in the record of another patient [since a merge was undone](undone-merge.md) | `AR` | `207`, listed as `awaits-a-decision`, and nothing is committed |
 | The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
@@ -1958,9 +1960,25 @@ ERR-8.
 | The terminology server holds none of HL7's table maps, or has not said so yet | `AR` | `207` |
 | The CDR failed, was unreachable, timed out, or refused the bridge's credentials (`5xx`, `401`, `403`, `407`, `408`, `429`), but for a `403` to a message that names no clinician | `AR` | `207` |
 
-An `AR` asks the sender to resend later; an `AE` says the message itself cannot
+@
 be taken as it is. The ERR-8 text is printable ASCII,
 so it encodes in every character set a message can declare.
+
+### Who acts on which answer
+
+HL7 v2.5.1 §2.9.2.2 has `AE` for an error in the message, and `AR` for "reasons unrelated to its content or
+format (system down, internal error, etc.)", most of which are over later. It leaves to the implementers
+whether a message is sent again by itself. FerroBRIDGE uses them so (our own design):
+
+| What happened | Answer | What the sender does | Who acts |
+|---|---|---|---|
+| It passes: the receiver is paused or off, another message about the same patient, order or document is being stored, a registration is on its way, the CDR, the patient index or the terminology server gives no answer | `AR` | Keeps the message and sends it again | Nobody, unless it lasts |
+| An earlier message about the same document or vaccinations was not acknowledged | `AR` | Sends that one first, then this one | The sender |
+| A setting is missing: no `patient_domains`, no time zone, an authority without its universal id | `AR` | Keeps the message and sends it again | Who runs FerroBRIDGE |
+| The receiver never takes it: the structure, the version, the processing id, the document event, a line feed after each segment, or a sender, certificate or address it does not know | `AR` | Stops: sending it again changes nothing | Who set up the connection |
+| Two patients were separated again, and the message changes what stands with the other one, or a merged patient has no record | `AR` | Keeps the message, since FerroBRIDGE keeps no copy of it | A person decides or makes the record, soon: the sender can hold up what comes behind it |
+| The number names another patient now | `AE` | Puts it on its error list and goes on | A person looks whose it is. FerroBRIDGE keeps no copy, so the sender sends it again when it is to be stored |
+| Anything else in the message that cannot be stored | `AE` | Puts it on its error list and goes on | Who the failures queue names |
 
 ### A commit acknowledgment
 
@@ -3073,6 +3091,7 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 | `withdrawal-original-unfound` | The withdrawal can mean a result that a mapping of your own puts where the bridge does not find it again, so no other result is taken out for it, and it is not answered as done when another result was taken back before. The first `AA` to its message had a warning that names every such result at its OBX. Correct the record by hand, or let the laboratory send the withdrawal with the value and the time of the result it means |
 | `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR. Look at what stands there, and correct the record by hand. A message that takes back several things and stores none deletes them one after another, so the reason can say that a part may be withdrawn already. Sent again, it finishes the rest |
 | `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
+| `number-of-another-patient-now` | What the message changes came in under a patient number that is another patient's now. Nothing is stored. Look whose the visit or the report in the record is, and whom the message is about. The patient who has the number now: the sender uses a visit number or an order number of its own. The one who had it before: correct the record by hand ([a number that was given to the next patient](undone-merge.md#a-number-that-was-given-to-the-next-patient)) |
 | `draft-open` | Somebody is still writing in the composition. Send the message again when they are done |
 | `withdrawal-older` | The message is dated before the one that set the result. Ask the laboratory whether it holds |
 | `withdrawal-other-patient` | The result is in the record of another patient. Ask the laboratory whose it is |

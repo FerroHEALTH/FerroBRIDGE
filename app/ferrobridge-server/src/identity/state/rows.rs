@@ -263,8 +263,8 @@ pub(super) async fn record_entry(
            SELECT $10, $11, $12, $13 WHERE $10::text IS NOT NULL \
            ON CONFLICT (system, number_hmac) DO UPDATE SET key_id = patient_number.key_id), \
          came AS (INSERT INTO composition_number (versioned_object_uid, system, number_hmac, \
-           ehr_id) SELECT s.binding ->> 'versioned_object_uid', $10, $11, \
-           s.binding ->> 'ehr_id' FROM stood s WHERE $10::text IS NOT NULL \
+           ehr_id, joined) SELECT s.binding ->> 'versioned_object_uid', $10, $11, \
+           s.binding ->> 'ehr_id', $14 FROM stood s WHERE $10::text IS NOT NULL \
            ON CONFLICT DO NOTHING) \
          SELECT i.internal_id, s.binding FROM internal i JOIN stood s ON true",
     )
@@ -281,6 +281,7 @@ pub(super) async fn record_entry(
     .bind(number.map(|number| number.hmac.as_slice()))
     .bind(number.map(|number| number.key_id.as_str()))
     .bind(number.map(|number| number.ciphertext.as_slice()))
+    .bind(number.and_then(|number| number.joined.as_ref()))
     .fetch_optional(&mut *connection)
     .await?;
     let Some(row) = row else {

@@ -115,6 +115,8 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   refuses it.
 - [Allergies that are missing in a record](#allergies-that-are-missing-in-a-record-0052): entries of the failures queue that
   0.0.52 does not close by itself.
+- [Numbers that were given to the next patient](#numbers-that-were-given-to-the-next-patient-0052): look
+  through what was moved to another record since 0.0.44.
 - [From 0.0.50](#from-0050-0051): entries to retry once after the upgrade and from 1 January, and who answers in FerroPIX
   0.0.79 and here.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
@@ -194,6 +196,24 @@ before.
 - FerroPIX has no question about a message that was held before the upgrade, nor about a held result. For each of them, have the source
   send an A31 of the person, or their A01 or A08 again. FerroPIX then asks the data steward. After "one patient", have the held message
   sent again. After "another patient", have it sent again under a number of their own.
+
+### Numbers that were given to the next patient (0.0.52)
+
+From 0.0.44 to 0.0.51, the hourly check could say of a visit or a result that it "belongs to the other patient since
+a merge was undone", while its patient number had been given to the next patient. Its *Move* then put it into the
+record of the wrong one. From 0.0.52 on, a move is offered only where the bridge knows that the two were one patient
+when the composition was stored.
+
+**After the upgrade,** in the lane **Patient record** of the failures queue:
+
+1. Look at the resolved entries whose history says "moved to". Was a merge undone for these two patients? If not, the
+   composition is the first patient's: correct both records by hand.
+2. Open entries of an earlier release change to `number-of-another-patient-now` at the next check, also those of a merge
+   that was undone, since nothing was kept of it. They are not moved by FerroBRIDGE any more. **If you know of an undone
+   merge whose entries are open, decide them before the upgrade.**
+
+A registration that an earlier release sent to the patient index is not noted as a change of who has the number.
+So look at a merge that waits across the upgrade, and is retried, whether the number it goes into is still the same patient's.
 
 ### Allergies that are missing in a record (0.0.52)
 

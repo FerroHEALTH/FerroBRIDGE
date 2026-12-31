@@ -18,6 +18,7 @@ use super::{StateStore, numbers};
 use crate::cdr::ids::EhrId;
 use crate::failures::lane_name;
 use crate::failures::words::{IN_WORDS, IN_WORDS_BESIDE};
+use crate::identity::PersonId;
 use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::derive::{self, EntryKey};
 use crate::identity::placed::{Key, Record};
@@ -82,6 +83,9 @@ pub struct Held {
     pub ehr_id: String,
     /// The number.
     pub number: SourceIdentifier,
+    /// The digest of each pseudonym that was one patient with the one who had the number, when
+    /// the composition was stored: none when no merge was told.
+    pub joined: Vec<Vec<u8>>,
 }
 
 /// A composition on its way to the record of the person it belongs to.
@@ -112,7 +116,7 @@ impl StateStore {
     pub async fn held_in(&self, ehrs: &[String]) -> Result<Vec<Held>, StoreError> {
         let rows = sqlx::query(
             "SELECT c.versioned_object_uid, c.ehr_id, n.system, n.number_hmac, n.key_id, \
-               n.number_sealed FROM composition_number c \
+               n.number_sealed, c.joined FROM composition_number c \
              JOIN patient_number n USING (system, number_hmac) \
              WHERE c.ehr_id = ANY($1) AND NOT EXISTS (SELECT 1 FROM composition_move m \
                WHERE m.versioned_object_uid = c.versioned_object_uid) \
@@ -128,6 +132,7 @@ impl StateStore {
                 Ok(Held {
                     number: numbers::opened(&self.numbers, &container, row)?,
                     ehr_id: row.try_get("ehr_id")?,
+                    joined: row.try_get::<Option<_>, _>("joined")?.unwrap_or_default(),
                     container,
                 })
             })
@@ -297,23 +302,28 @@ impl StateStore {
         .await
     }
 
-    /// Returns whether the composition `container` is listed as one of two persons, and
-    /// for no other reason, and is not on its way to another record.
+    /// Returns whether the composition `container` is listed as one of two persons, or
+    /// as one whose number is another patient's now, and for no other reason, and is not on its way to another record.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError`] when the store cannot be read.
     pub(super) async fn mixed(&self, container: &str) -> Result<bool, StoreError> {
         Ok(sqlx::query_scalar(
-            "SELECT COALESCE((SELECT bool_and(reason_code = $2) FROM failure \
+            "SELECT COALESCE((SELECT bool_and(reason_code = ANY($2)) FROM failure \
                WHERE lane = 'patient-record' AND composition = $1 \
                AND state NOT IN ('resolved', 'dismissed')), false) \
              AND NOT EXISTS (SELECT 1 FROM composition_move WHERE versioned_object_uid = $1)",
         )
         .bind(container)
-        .bind(crate::misfiled::MIXED)
+        .bind([crate::misfiled::MIXED, crate::misfiled::PASSED_ON])
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    /// Returns the digest `person` is kept under beside a number ([`Held::joined`]).
+    pub(crate) fn joined_as(&self, person: &PersonId) -> Vec<u8> {
+        self.person_key(person).1
     }
 
     /// Returns the move of the composition `container`, when one is under

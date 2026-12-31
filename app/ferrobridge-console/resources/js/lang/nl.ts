@@ -469,6 +469,7 @@ export const nl: ConsoleMessages = {
         refusedIn: (failure: string, lane: string, run: string) => `${failure} · ${lane} weigerde het in run ${run}.`,
         refused: (failure: string, lane: string) => `${failure} · ${lane} weigerde het.`,
         found: (failure: string) => `${failure} · Gevonden nadat twee patiënten weer gescheiden zijn.`,
+        foundPassedOn: (failure: string) => `${failure} · Het patiëntnummer is nu van een andere patiënt.`,
         foundStep: 'Gevonden',
         removed: {
             told: (failure: string) => `${failure} · De bron meldde de verwijdering van deze patiënt.`,

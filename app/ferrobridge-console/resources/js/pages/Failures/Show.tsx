@@ -186,7 +186,7 @@ export default function FailuresShow({
                 title={title}
                 description={
                     decided
-                        ? t.found(label)
+                        ? (failure.reason_code === 'number-of-another-patient-now' ? t.foundPassedOn : t.found)(label)
                         : asks
                           ? t.allergy.asked(label, lane)
                           : removed

@@ -475,7 +475,7 @@ impl Misfiled {
         let mut verdicts = self.verdicts(from.as_str(), &held, &persons).await?;
         match verdicts.remove(origin.value()) {
             Some(Verdict::Misfiled(person)) => Ok(person),
-            Some(Verdict::Mixed) => Err(CarryError::NotMovable),
+            Some(Verdict::Mixed | Verdict::PassedOn(_)) => Err(CarryError::NotMovable),
             Some(Verdict::Right | Verdict::Undecided) | None => Err(CarryError::NoLonger),
         }
     }

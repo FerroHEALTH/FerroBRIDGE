@@ -356,6 +356,8 @@ impl StateStore {
     ) -> Result<(), StoreError> {
         gone.entries.push(format!("{ehr}/"));
         for table in [
+            "UPDATE composition_number SET joined = NULL WHERE joined && ARRAY( \
+               SELECT id_hmac FROM person_ehr WHERE ehr_id = $1)",
             "DELETE FROM person_ehr WHERE ehr_id = $1",
             "DELETE FROM ehr_subject WHERE ehr_id = $1",
             "DELETE FROM committed_source WHERE ehr_id = $1",

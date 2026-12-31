@@ -189,6 +189,8 @@ pub enum Cause {
     ChangedSince,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
+    /// The number a composition came in under is another patient's now.
+    NumberPassedOn,
     /// The patient was merged, has a record under the old number alone, and
     /// none is created.
     MergedWithoutRecord,

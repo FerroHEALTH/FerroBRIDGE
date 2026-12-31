@@ -211,3 +211,53 @@ async fn a_visit_waits_after_an_undone_merge() -> Result<(), Box<dyn Error>> {
     }
     hospital.serving.stop().await
 }
+
+/// The number a visit came in under was given to the next patient. Neither a message about that
+/// one nor one about the first patient, who has another number now, changes the visit, and the
+/// sender goes on.
+#[tokio::test]
+async fn a_visit_whose_number_is_another_patients_now_is_looked_at_by_a_person()
+-> Result<(), Box<dyn Error>> {
+    const FIRST: &str = "synthetic-subject-0003";
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    let index = &hospital.answering.0;
+    let had = crate::support::first_had(index, (ADMITTED.patient, FIRST)).await;
+    accepted(&hospital.send(ADMITTED).await?);
+    drop(had);
+    let stands = hospital.visit().await?;
+    for (event, patient, control) in [
+        ("A03", ADMITTED.patient, "ADT-2"),
+        ("A03", FIRST, "ADT-3"),
+        ("A11", ADMITTED.patient, "ADT-4"),
+        ("A11", FIRST, "ADT-5"),
+    ] {
+        let (code, ack) = hospital
+            .send(Adt {
+                event,
+                control,
+                recorded: "1200",
+                patient,
+                ..ADMITTED
+            })
+            .await?;
+        assert_eq!("AE", code, "{event} of {patient}: {ack}");
+        assert!(ack.contains("another patient's now"), "{ack}");
+        assert!(!ack.contains("separated"), "nobody was: {ack}");
+        assert_eq!(stands, hospital.visit().await?, "{event} of {patient}");
+        let listed: Vec<(String, String)> = sqlx::query_as(
+            "SELECT reason_code, reason FROM failure WHERE lane = 'hl7v2' AND record = $1 \
+             AND state NOT IN ('resolved', 'dismissed')",
+        )
+        .bind(control)
+        .fetch_all(hospital.queue.pool())
+        .await?;
+        let [(reason_code, reason)] = listed.as_slice() else {
+            return Err(format!("one entry of {control}: {listed:?}").into());
+        };
+        assert_eq!("number-of-another-patient-now", reason_code);
+        assert!(reason.contains("Look whose the visit"), "{reason}");
+    }
+    hospital.serving.stop().await
+}

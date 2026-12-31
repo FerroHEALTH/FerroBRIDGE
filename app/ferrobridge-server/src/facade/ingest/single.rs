@@ -6,7 +6,7 @@
 
 use fhirconnect::engine::subject::SubjectIdentifier;
 use http::StatusCode;
-use ihe_iti::pixm::identifier::SourceIdentifier;
+
 use openehr_its::rest::generated::ehr::client::CompositionCreateOutcome;
 use openehr_its::rest::generated::ehr::client::CompositionUpdateOutcome;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -22,6 +22,7 @@ use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::status;
+use crate::identity::came::CameUnder;
 use crate::identity::claims::Claim;
 use crate::identity::ehr;
 use crate::identity::subject::Subject;
@@ -355,7 +356,7 @@ impl Ingest<'_> {
     async fn create(
         &self,
         program: &Loaded,
-        came: (&Inbound, Option<&SourceIdentifier>),
+        came: (&Inbound, Option<&CameUnder>),
         ehr_id: &EhrId,
         composition: CanonicalComposition,
         offered: &[SubjectIdentifier],

@@ -25,7 +25,7 @@ use fhirconnect::engine::traverse::occurrence::split_into;
 use fhirconnect::operations::alone::at_the_time_of_its_results;
 use fhirconnect::resolve::versions::{is_later, reads};
 use http::StatusCode;
-use ihe_iti::pixm::identifier::SourceIdentifier;
+
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_mapping_core::template::Generation;
@@ -42,6 +42,7 @@ use crate::facade::request::Inbound;
 use crate::facade::status;
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
+use crate::identity::came::CameUnder;
 use crate::identity::derive;
 use crate::identity::derive::EntryKey;
 use crate::identity::record::CompositionBinding;
@@ -584,7 +585,7 @@ impl Ingest<'_> {
     pub(super) async fn record(
         &self,
         program: &Loaded,
-        (inbound, number): (&Inbound, Option<&SourceIdentifier>),
+        (inbound, number): (&Inbound, Option<&CameUnder>),
         ehr_id: &EhrId,
         version: &ObjectVersionId,
         composition: &CanonicalComposition,
@@ -612,7 +613,7 @@ impl Ingest<'_> {
     pub(super) async fn record_entry(
         &self,
         program: &Loaded,
-        (inbound, number): (&Inbound, Option<&SourceIdentifier>),
+        (inbound, number): (&Inbound, Option<&CameUnder>),
         ehr_id: &EhrId,
         version: &ObjectVersionId,
         composition: &CanonicalComposition,
@@ -747,7 +748,7 @@ impl Ingest<'_> {
     async fn written_entry(
         &self,
         program: &Loaded,
-        (inbound, number): (&Inbound, Option<&SourceIdentifier>),
+        (inbound, number): (&Inbound, Option<&CameUnder>),
         (ehr_id, version): (&EhrId, &ObjectVersionId),
         composition: &CanonicalComposition,
         entry: &engine::entry::Entry,
@@ -785,7 +786,7 @@ impl Ingest<'_> {
     async fn write_entry(
         &self,
         program: &Loaded,
-        (inbound, number): (&Inbound, Option<&SourceIdentifier>),
+        (inbound, number): (&Inbound, Option<&CameUnder>),
         located: (&EhrId, &ObjectVersionId),
         composition: &CanonicalComposition,
         entry: &engine::entry::Entry,
@@ -939,7 +940,7 @@ impl Bound {
         &'a self,
         resource_type: &'a str,
         identifiers: &'a [Identifier],
-        (source, number): (Option<&'a SourceVersion>, Option<&'a SourceIdentifier>),
+        (source, number): (Option<&'a SourceVersion>, Option<&'a CameUnder>),
     ) -> EntryWrite<'a> {
         EntryWrite {
             resource_type,
