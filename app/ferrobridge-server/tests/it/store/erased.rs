@@ -10,9 +10,11 @@ use std::error::Error;
 use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::cdr::ids::EhrId;
 use ferrobridge_server::failures::queue::Queue;
+use ferrobridge_server::identity::came::{CameUnder, RecordOf};
 use ferrobridge_server::identity::death::{DeathRecord, InVisit};
 use ferrobridge_server::identity::erased::{Erased, Forgets as _};
 use ferrobridge_server::identity::forget::forget;
+use ferrobridge_server::identity::person::Person;
 use ferrobridge_server::identity::placed::{self, Digest, Issuer, Key};
 use ferrobridge_server::identity::record::{
     CommittedSource, CompositionBinding, Identifier, SourceVersion,
@@ -113,7 +115,7 @@ pub(super) async fn stored(
         },
         identifiers: &[Identifier::new(Some(SYSTEM), one)],
         source: Some(&source),
-        number: Some(&number(ehr)?),
+        number: Some(&number(ehr)?.into()),
     })
     .await?;
     map.record_committed(
@@ -318,7 +320,7 @@ async fn a_death_stays_when_an_ehr_goes() -> Result<(), Box<dyn Error>> {
             .await?
             .ok_or("the binding")?;
         assert_eq!(EHRS[ehr], binding.ehr_id);
-        map.record_number(&binding, &number(value)?).await?;
+        map.record_number(&binding, &number(value)?.into()).await?;
     }
     let visit = Digest::of(Key::of::<VisitRecord>(&map, issued(), "a").digest());
     let dead = InVisit {
@@ -684,5 +686,34 @@ async fn an_entry_on_words_stays_for_the_patient_who_is_left() -> Result<(), Box
             entry.history
         );
     }
+    Ok(())
+}
+
+/// A patient who was merged into another one is named beside the number of what came in then. The
+/// erasure of their own record takes that name out, and the other record keeps the rest.
+#[tokio::test]
+async fn an_erased_patient_is_no_longer_named_beside_the_number_of_another()
+-> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = super::sealed_store().await? else {
+        return Ok(());
+    };
+    let map = StateStore::open(&store).await?;
+    let both = (&store, &map);
+    stored(both, 0, "a").await?;
+    stored(both, 1, "b").await?;
+    let person = |ehr: usize| PersonId::new("urn:oid:2.999.30", &format!("pseudonym-{ehr}"));
+    let survivor = Person::new(person(1)?, [person(0)?]);
+    let id = FhirResourceId::new("encounter-b")?;
+    let stands = map.binding_of("Encounter", &id).await?;
+    let binding = stands.ok_or("the binding")?;
+    let came = CameUnder::new(number(3)?, &survivor);
+    map.record_number(&binding, &came).await?;
+    assert_eq!(RecordOf::Joined, map.whose("uid-b", &person(0)?).await?);
+    assert_eq!(RecordOf::Own, map.whose("uid-b", &person(1)?).await?);
+    assert_eq!(RecordOf::Another, map.whose("uid-b", &person(2)?).await?);
+
+    map.forget_erased(Erased::Ehr(EHRS[0])).await?;
+    assert_eq!(RecordOf::Another, map.whose("uid-b", &person(0)?).await?);
+    assert_eq!(2, map.numbers_of("uid-b").await?.len());
     Ok(())
 }

@@ -303,7 +303,7 @@ async fn one_entry_is_recorded_whole_and_its_first_record_stands() -> Result<(),
             binding: &first,
             identifiers: std::slice::from_ref(&identifier),
             source: Some(&source),
-            number: Some(&number),
+            number: Some(&number.clone().into()),
         })
         .await?;
     assert_eq!((derived.clone(), first.clone()), (id.clone(), stood));
@@ -428,10 +428,14 @@ async fn a_number_is_kept_once_and_sealed_for_every_composition_it_came_with()
     let map = StateStore::open(&store).await?;
     let one = SourceIdentifier::new("urn:oid:2.999.1.1", "synthetic-number-1".into())?;
     let two = SourceIdentifier::new("urn:oid:2.999.1.2", "synthetic-number-2".into())?;
-    map.record_number(&binding("uid-1"), &one).await?;
-    map.record_number(&binding("uid-1"), &one).await?;
-    map.record_number(&binding("uid-1"), &two).await?;
-    map.record_number(&binding("uid-2"), &one).await?;
+    map.record_number(&binding("uid-1"), &one.clone().into())
+        .await?;
+    map.record_number(&binding("uid-1"), &one.clone().into())
+        .await?;
+    map.record_number(&binding("uid-1"), &two.clone().into())
+        .await?;
+    map.record_number(&binding("uid-2"), &one.clone().into())
+        .await?;
     assert_eq!(
         vec!["synthetic-number-1", "synthetic-number-2"],
         values(&map.numbers_of("uid-1").await?),
@@ -467,8 +471,10 @@ async fn a_number_goes_with_the_last_composition_it_came_with() -> Result<(), Bo
             .fetch_one(store.pool())
             .await
     };
-    map.record_number(&binding("uid-1"), &number).await?;
-    map.record_number(&binding("uid-2"), &number).await?;
+    map.record_number(&binding("uid-1"), &number.clone().into())
+        .await?;
+    map.record_number(&binding("uid-2"), &number.clone().into())
+        .await?;
     map.forget_numbers(NumbersOf::Composition("uid-1")).await?;
     assert!(map.numbers_of("uid-1").await?.is_empty());
     assert_eq!(1, kept().await?, "another composition still names it");
@@ -476,7 +482,8 @@ async fn a_number_goes_with_the_last_composition_it_came_with() -> Result<(), Bo
         .await?;
     assert!(map.numbers_of("uid-2").await?.is_empty());
     assert_eq!(0, kept().await?, "no composition names it any more");
-    map.record_number(&binding("uid-3"), &number).await?;
+    map.record_number(&binding("uid-3"), &number.clone().into())
+        .await?;
     map.forget_numbers(NumbersOf::Number(&number)).await?;
     assert!(map.numbers_of("uid-3").await?.is_empty());
     assert_eq!(0, kept().await?);
@@ -492,7 +499,8 @@ async fn a_number_forgotten_while_it_is_recorded_again_stands_anew() -> Result<(
     let store = super::open_sealed(postgres.url(), super::KEY_B).await?;
     let map = StateStore::open(&store).await?;
     let number = SourceIdentifier::new("urn:oid:2.999.1.1", "synthetic-number-1".into())?;
-    map.record_number(&binding("uid-1"), &number).await?;
+    map.record_number(&binding("uid-1"), &number.clone().into())
+        .await?;
     let mut forgetting = store.pool().begin().await?;
     sqlx::query("DELETE FROM composition_number")
         .execute(&mut *forgetting)
@@ -515,7 +523,8 @@ async fn a_number_forgotten_while_it_is_recorded_again_stands_anew() -> Result<(
             .await?;
         forgetting.commit().await
     };
-    let (recorded, forgotten) = tokio::join!(map.record_number(&again, &number), forgotten);
+    let came = number.clone().into();
+    let (recorded, forgotten) = tokio::join!(map.record_number(&again, &came), forgotten);
     forgotten?;
     recorded?;
     assert_eq!(
@@ -533,7 +542,9 @@ async fn a_number_sealed_under_an_older_key_still_opens() -> Result<(), Box<dyn 
     let postgres = containers::postgres().await?;
     let number = SourceIdentifier::new("urn:oid:2.999.1.1", "synthetic-number-1".into())?;
     let first = StateStore::open(&super::open_sealed(postgres.url(), super::KEY_B).await?).await?;
-    first.record_number(&binding("uid-1"), &number).await?;
+    first
+        .record_number(&binding("uid-1"), &number.clone().into())
+        .await?;
     let rotated =
         StateStore::open(&super::open_rotated(postgres.url(), super::KEY_B).await?).await?;
     assert_eq!(

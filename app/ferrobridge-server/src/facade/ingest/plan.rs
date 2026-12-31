@@ -56,7 +56,7 @@ pub(super) struct Mapped {
     pub(super) losses: Vec<Warning>,
     /// The patient number the entry came in under, once its subject is
     /// resolved.
-    pub(super) number: Option<ihe_iti::pixm::identifier::SourceIdentifier>,
+    pub(super) number: Option<crate::identity::came::CameUnder>,
     /// The elements of the message or the Bundle that the composition holds.
     pub(super) arrived: Vec<Arrival>,
     /// Where each resource the entry refers to stands in the composition.

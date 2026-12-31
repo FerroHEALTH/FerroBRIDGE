@@ -23,7 +23,7 @@ use super::{Settling, Stands, Unsettled, away_from, row, stands};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::whose::Touch;
-use crate::facade::ingest::{Cause, Ingest, Provenance, Refused, UnmappedEntries};
+use crate::facade::ingest::{Ingest, Provenance, Refused, UnmappedEntries};
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
 use crate::identity::allergy::{Allergies, Allergy};
@@ -95,9 +95,7 @@ pub(super) async fn unless_undecided(
     };
     match judged {
         Ok(()) => Ok(fate),
-        Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => {
-            Ok(Fate::Told(Word::Awaits))
-        }
+        Err(refused) if refused.is_for_a_person() => Ok(Fate::Told(Word::Awaits)),
         Err(refused) => Err(Unsettled::Upstream(refused)),
     }
 }

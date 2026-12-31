@@ -282,6 +282,21 @@ const MISFILED: Fixture = (
     None,
 );
 
+/// A composition whose patient number is of another patient now, whom no merge joined.
+const PASSED_ON: Fixture = (
+    3121,
+    failures::Lane::PatientRecord,
+    "composition 9a1c4e72-5b80-4d3f-a6e9-2c7d8f0b1e45 in EHR 7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
+    None,
+    "number-of-another-patient-now",
+    "the patient number this came in under is another patient's now, because the number was given to somebody else or because a merge was undone: look whose this is. The first patient's: leave it here. Somebody else's: correct both records by hand, then dismiss this entry",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::NeedsDecision,
+    None,
+);
+
 /// A patient whom the source removed.
 const REMOVED: Fixture = (
     3115,
@@ -754,6 +769,7 @@ pub(super) async fn mount(bridge: &MockServer) {
         .await;
     for (fixture, composition) in [
         (MISFILED, Some("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
+        (PASSED_ON, Some("9a1c4e72-5b80-4d3f-a6e9-2c7d8f0b1e45")),
         (REMOVED, None),
         (ANOTHER, None),
     ] {

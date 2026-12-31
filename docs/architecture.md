@@ -3610,7 +3610,12 @@ draft upstream change.
   source who each number of a record is now, and calls a composition another
   person's only when the source answers the record's own subject at the same moment,
   for some number or for the pseudonym the record is kept under: then two persons
-  stand, and no merge is mistaken for an undone one. While the merge stands, what
+  stand, and no merge is mistaken for an undone one. A number that was given to the next
+  patient looks the same, so `composition_number.joined` (`0037_joined_when_stored.sql`, #3895)
+  keeps a digest of each pseudonym that was one patient in the index when the composition was
+  stored. Only a person among them can be the one a composition belongs to. Of any other it is
+  said that the number is another patient's now, no move is made, and a change is answered
+  `AE` (#3894). An erasure takes the pseudonyms of its record out of the column. While the merge stands, what
   changes a composition goes into the EHR it stands in, that of either pseudonym, and
   anything new into that of the current one (`Ingest::changed_in`). It looks on an ITI-93 update, every
   hour under a lease, and when an operator asks, and it writes what it finds into

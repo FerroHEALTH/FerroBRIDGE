@@ -34,6 +34,7 @@ use crate::cdr::ids::EhrId;
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
+use crate::identity::came::{CameUnder, RecordOf};
 use crate::identity::erased::Forgets;
 use crate::identity::placed::{Key, Row, Rows};
 use crate::identity::record::CommittedSource;
@@ -166,7 +167,7 @@ pub struct EntryWrite<'a> {
     /// The patient number the composition came in under: the identifier the
     /// identity source was asked with, `None` for a subject named by its
     /// pseudonym.
-    pub number: Option<&'a SourceIdentifier>,
+    pub number: Option<&'a CameUnder>,
 }
 
 /// What the patient numbers to forget are kept for.
@@ -403,8 +404,20 @@ pub trait Store: fmt::Debug + Send + Sync + Rows + Forgets {
     async fn record_number(
         &self,
         binding: &CompositionBinding,
-        number: &SourceIdentifier,
+        number: &CameUnder,
     ) -> Result<(), StoreError>;
+
+    /// Returns who `person` is to the record the composition `versioned_object_uid` stands in, as
+    /// far as the bridge kept it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    async fn whose(
+        &self,
+        versioned_object_uid: &str,
+        person: &PersonId,
+    ) -> Result<RecordOf, StoreError>;
 
     /// Returns at most `limit` compositions something is kept of, each as its
     /// EHR and its versioned object, ordered by versioned object after `after`.
@@ -536,7 +549,7 @@ struct Tables {
     /// Patient party uid to its person.
     parties: BTreeMap<String, PersonId>,
     /// Composition container to its EHR and the numbers it came in under.
-    numbers: BTreeMap<String, (String, Vec<SourceIdentifier>)>,
+    numbers: BTreeMap<String, (String, Vec<CameUnder>)>,
     /// The kind and number digest of what a message told of to what is known of it.
     placed: Table,
 }
@@ -624,23 +637,47 @@ impl Store for MemoryStore {
             tables
                 .numbers
                 .get(versioned_object_uid)
-                .map_or_default(|(_, numbers)| numbers.clone())
+                .map_or_default(|(_, numbers)| {
+                    numbers.iter().map(|came| came.number().clone()).collect()
+                })
         })
     }
 
     async fn record_number(
         &self,
         binding: &CompositionBinding,
-        number: &SourceIdentifier,
+        number: &CameUnder,
     ) -> Result<(), StoreError> {
         self.with(|tables| {
             let (_, numbers) = tables
                 .numbers
                 .entry(binding.versioned_object_uid.clone())
                 .or_insert_with(|| (binding.ehr_id.clone(), Vec::new()));
-            if !numbers.iter().any(|held| same_number(held, number)) {
+            if !numbers
+                .iter()
+                .any(|held| same_number(held.number(), number.number()))
+            {
                 numbers.push(number.clone());
-                numbers.sort_by(|one, other| one.system().cmp(other.system()));
+                numbers.sort_by(|one, other| one.number().system().cmp(other.number().system()));
+            }
+        })
+    }
+
+    async fn whose(
+        &self,
+        versioned_object_uid: &str,
+        person: &PersonId,
+    ) -> Result<RecordOf, StoreError> {
+        self.with(|tables| {
+            let Some((ehr, numbers)) = tables.numbers.get(versioned_object_uid) else {
+                return RecordOf::Another;
+            };
+            if tables.patients.get(&person.to_string()) == Some(ehr) {
+                RecordOf::Own
+            } else if numbers.iter().any(|came| came.joined().contains(person)) {
+                RecordOf::Joined
+            } else {
+                RecordOf::Another
             }
         })
     }
@@ -671,7 +708,7 @@ impl Store for MemoryStore {
             NumbersOf::Ehr(ehr) => tables.numbers.retain(|_, (held, _)| held != ehr),
             NumbersOf::Number(number) => {
                 for (_, numbers) in tables.numbers.values_mut() {
-                    numbers.retain(|held| !same_number(held, number));
+                    numbers.retain(|held| !same_number(held.number(), number));
                 }
                 tables.numbers.retain(|_, (_, numbers)| !numbers.is_empty());
             }
@@ -683,7 +720,10 @@ impl Store for MemoryStore {
         numbers: &[SourceIdentifier],
     ) -> Result<Vec<(String, String)>, StoreError> {
         self.with(|tables| {
-            let under = |held: &SourceIdentifier| numbers.iter().any(|one| same_number(held, one));
+            let under = |held: &CameUnder| {
+                let mut asked = numbers.iter();
+                asked.any(|one| same_number(held.number(), one))
+            };
             tables
                 .numbers
                 .iter()

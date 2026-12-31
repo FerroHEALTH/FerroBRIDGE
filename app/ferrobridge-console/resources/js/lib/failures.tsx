@@ -142,7 +142,7 @@ export function SettleDialog({
     onOpenChange,
     onDone,
 }: Readonly<{
-    action: 'retry' | 'dismiss' | 'move' | 'same-patient';
+    action: 'retry' | 'dismiss' | 'close' | 'move' | 'same-patient';
     ids: readonly number[];
     merge?: Merge | null;
     open: boolean;
@@ -152,7 +152,15 @@ export function SettleDialog({
     const t = useConsoleMessages().failures;
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
-    const words = { retry: t.retrying, dismiss: t.dismissing, move: t.moving, 'same-patient': t.samePatient }[action];
+    const words = {
+        retry: t.retrying,
+        dismiss: t.dismissing,
+        close: t.closing,
+        move: t.moving,
+        'same-patient': t.samePatient,
+    }[action];
+    // Closing an entry whose record a person looked at is a dismissal in the operator API.
+    const route = action === 'close' ? 'dismiss' : action;
     const asks = action === 'retry' && shown === undefined && ids.length === 1;
     const read = useMergeOf(asks ? (ids[0] ?? null) : null, open);
     const one = shown ?? (typeof read === 'object' ? read.merge : null);
@@ -176,7 +184,7 @@ export function SettleDialog({
             processing={processing || !isReady || reason.trim() === ''}
             onConfirm={() =>
                 router.post(
-                    action === 'move' ? `/failures/${ids[0]}/move` : `/failures/${action}`,
+                    action === 'move' ? `/failures/${ids[0]}/move` : `/failures/${route}`,
                     action === 'move'
                         ? { reason: reason.trim() }
                         : { ids: [...ids], reason: reason.trim(), ...(merge ? { confirmed: merge } : {}) },

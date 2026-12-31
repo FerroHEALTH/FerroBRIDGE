@@ -27,6 +27,7 @@ use crate::facade::ingest::{Cause, Refused};
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::programs::Programs;
 use crate::identity::PersonId;
+use crate::identity::came::CameUnder;
 use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::store::Store;
@@ -44,7 +45,7 @@ pub struct Named {
     /// The identifier the identity source was asked with, `None` for a
     /// subject named by its pseudonym and for a party the CDR no longer
     /// holds.
-    pub number: Option<SourceIdentifier>,
+    pub number: Option<CameUnder>,
 }
 
 /// What a lookup finds for a subject.
@@ -489,8 +490,8 @@ impl Patients<'_> {
         .map_err(|error| refused(&error))?;
         Ok(person.map_or(Found::Unrecorded, |person| {
             Found::Person(Named {
+                number: Some(CameUnder::new(source, &person)),
                 person,
-                number: Some(source),
             })
         }))
     }

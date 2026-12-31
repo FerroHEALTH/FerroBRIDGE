@@ -15,6 +15,8 @@
     reason = "the test's fixtures and wire assertions are JSON"
 )]
 
+mod passed_on;
+mod proven;
 mod wire;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,15 +77,28 @@ enum Second {
     Deleted,
 }
 
+/// How the patient index answers who a number is.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Index {
+    /// Every question, and it tells of a merge.
+    #[default]
+    Whole,
+    /// Every question, and it tells of no merge: its answer for the second number names the first
+    /// person alone, as it does while that is a number of theirs.
+    WithoutMerges,
+    /// No question by pseudonym.
+    ByNumberAlone,
+    /// Nothing.
+    Off,
+}
+
 /// What the patient index and the CDR hold.
 #[derive(Debug, Default)]
 struct World {
     /// Who the second number is in the index.
     second: Second,
-    /// Whether the index answers nothing.
-    index_is_off: bool,
-    /// Whether the index refuses a question by pseudonym.
-    by_number_alone: bool,
+    /// How the index answers.
+    index: Index,
     /// The record and the versions of each composition, by container.
     compositions: BTreeMap<String, (String, Versions)>,
     /// The record and the version of each contribution, by its uid.
@@ -288,11 +303,11 @@ impl Stub {
 
     /// Answers who the number of an ITI-83 query is.
     fn person(&self, body: &Value) -> ResponseTemplate {
-        if self.world().index_is_off {
+        if self.world().index == Index::Off {
             return ResponseTemplate::new(503);
         }
         let by_pseudonym = body.to_string().contains(&format!("\"{PSEUDONYMS}|"));
-        if by_pseudonym && self.world().by_number_alone {
+        if by_pseudonym && self.world().index == Index::ByNumberAlone {
             return ResponseTemplate::new(400)
                 .insert_header("Content-Type", "application/fhir+json")
                 .set_body_raw(
@@ -331,6 +346,9 @@ impl Stub {
         if by_pseudonym && asked.ends_with(person) {
             return ResponseTemplate::new(200)
                 .set_body_raw(r#"{"resourceType":"Parameters"}"#, "application/fhir+json");
+        }
+        if second == Second::Merged && self.world().index != Index::WithoutMerges {
+            return crate::support::merged_answer(PSEUDONYMS, (A.0, B.0));
         }
         crate::support::pseudonym_answer(PSEUDONYMS, person)
     }
@@ -561,6 +579,7 @@ async fn a_result_that_came_in_during_the_merge_is_found_and_moved() -> Result<(
             records: 2,
             misfiled: 1,
             mixed: 0,
+            passed_on: 0,
             undecided: 0
         },
         checked
@@ -790,7 +809,9 @@ async fn a_composition_of_both_persons_is_listed_and_never_moved() -> Result<(),
         created: None,
     };
     let corrected_under = SourceIdentifier::new(DOMAIN, A.0.into())?;
-    case.map.record_number(&binding, &corrected_under).await?;
+    case.map
+        .record_number(&binding, &corrected_under.clone().into())
+        .await?;
     case.merge(false);
     assert_eq!(1, case.misfiled.check(Scope::Reached(&[])).await?.mixed);
     let (_, key) = case.entry(MIXED).await?;
@@ -952,48 +973,5 @@ async fn a_check_that_ends_after_a_move_opens_no_entry_for_what_was_moved()
     tokio::try_join!(late, moved)?;
     assert_eq!(Vec::<FailureSummary>::new(), case.open().await?);
     assert_eq!(1, case.stub.standing(B.1).len(), "it stands there once");
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_person_who_never_had_a_result_is_proven_by_their_number() -> Result<(), Box<dyn Error>> {
-    let Some(case) = Case::start().await? else {
-        return Ok(());
-    };
-    case.stub.world().by_number_alone = true;
-    case.result(B.0, "B-0").await?;
-    case.merge(true);
-    case.result(B.0, "B-1").await?;
-    case.merge(false);
-    let checked = case.misfiled.check(Scope::Reached(&[])).await?;
-    assert_eq!((0, 1), (checked.misfiled, checked.undecided));
-    assert_eq!(
-        Vec::<FailureSummary>::new(),
-        case.open().await?,
-        "what is not proven is not listed"
-    );
-    let first = SourceIdentifier::new(DOMAIN, A.0.into())?;
-    let checked = case.misfiled.check(Scope::Reached(&[first])).await?;
-    assert_eq!((1, 0), (checked.misfiled, checked.undecided));
-    case.entry(MISFILED).await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_person_who_never_had_a_result_is_proven_by_the_pseudonym_of_their_record()
--> Result<(), Box<dyn Error>> {
-    let Some(case) = Case::start().await? else {
-        return Ok(());
-    };
-    case.result(B.0, "B-0").await?;
-    case.merge(true);
-    let misfiled = case.result(B.0, "B-1").await?;
-    let checked = case.misfiled.check(Scope::Reached(&[])).await?;
-    assert_eq!(0, checked.misfiled, "the merge stands");
-    case.merge(false);
-    let checked = case.misfiled.check(Scope::Reached(&[])).await?;
-    assert_eq!((1, 0), (checked.misfiled, checked.undecided));
-    let (_, key) = case.entry(MISFILED).await?;
-    assert!(key.contains(&misfiled), "{key}");
     Ok(())
 }

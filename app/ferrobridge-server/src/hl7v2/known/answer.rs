@@ -106,11 +106,11 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         ),
         Why::AwaitsMove => (
             "vaccination-awaits-move",
-            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), and other content stands in the record of another person since a merge that was undone. Move that one to this patient first (failures queue, lane Patient record), then send this one again",
+            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), and other content stands in the record of another person, under a patient number that is this patient's now: a merge was undone, or the number was given to this patient. Look first whose that one is (failures queue, lane Patient record), and move it only when it is this patient's. Then send this one again, under an order number of its own when that one is somebody else's",
         ),
         Why::OfAnother => (
             "vaccination-awaits-decision",
-            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), stands in the record of this patient and belongs to another person since a merge that was undone. Decide first in whose record that one belongs (failures queue, lane Patient record), then send this one again",
+            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), stands in the record of this patient, and the patient number it came in under is another person's now: a merge was undone, or the number was given to that person. Look first whose that one is (failures queue, lane Patient record), then send this one again",
         ),
         Why::DocumentTime => (
             "document-time-left-out",
@@ -118,7 +118,7 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         ),
         Why::DocumentWaits => (
             "awaits-a-decision",
-            "this document was not stored: two patients were separated again, and one of the two has a document with the same number (TXA-12) that stands in the record of the other or in a record of both. Decide first in whose record that one belongs (the bridge lists it in the failures queue within the hour), then send this one again. When this document is another one, send it under a number of its own",
+            "this document was not stored: two patients were separated again, or the patient number was given to somebody else, and a document with the same number (TXA-12) stands in the record of the other of the two or in a record of both. Look first whose that one is (the bridge lists it in the failures queue within the hour), then send this one again. When this document is another one, send it under a number of its own",
         ),
         Why::Allergy => Word::Touched.told(),
         Why::InPart => (
@@ -238,13 +238,13 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
             "this message says the same vaccination twice, and this one has no order number of its own (ORC-3): it is stored once, so send a number for each if they are two"
         }
         Note::Awaited => {
-            "this vaccination was not stored again: it stands in the record of another person since a merge that was undone, until somebody moves it to this patient (failures queue, lane Patient record)"
+            "this vaccination was not stored again: it stands in the record of another person, under a patient number that is this patient's now, until somebody looked whose it is (failures queue, lane Patient record)"
         }
         Note::UnsureAway => {
-            "this vaccination is stored, and one that may be the same stands in the record of another person since a merge that was undone: once that one was moved to this patient (failures queue, lane Patient record), look whether they are one"
+            "this vaccination is stored, and one that may be the same stands in the record of another person, under a patient number that is this patient's now: look whose that one is (failures queue, lane Patient record), and once it was moved to this patient, whether they are one"
         }
         Note::UnsureOfAnother => {
-            "this vaccination is stored, and one that may be the same stands in the record of this patient and belongs to another person since a merge that was undone: once somebody decided about that one (failures queue, lane Patient record), look whether they are one"
+            "this vaccination is stored, and one that may be the same stands in the record of this patient, under a patient number that is another person's now: once somebody looked whose that one is (failures queue, lane Patient record), look whether they are one"
         }
         Note::AnotherWriter => {
             "this document names more than one person who wrote it (TXA-9): the first is stored as its author, and this name is not stored"

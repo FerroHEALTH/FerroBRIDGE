@@ -11,10 +11,13 @@ use secrecy::{ExposeSecret as _, SecretString};
 use sqlx::postgres::PgPool;
 use sqlx::{PgConnection, Row as _};
 
+use crate::identity::PersonId;
+use crate::identity::came::CameUnder;
 use crate::identity::record::CompositionBinding;
 use crate::identity::store::{NumbersOf, StoreError};
 use crate::store::seal::{KeyId, SealError, SealKeys};
 
+use super::PERSON;
 use super::rows::checked;
 
 /// The digest purpose of a patient number.
@@ -31,6 +34,9 @@ pub(super) struct Sealed {
     pub(super) key_id: KeyId,
     /// The number as the cipher left it.
     pub(super) ciphertext: Vec<u8>,
+    /// The digest of each pseudonym that was one patient with the one who had the number, `None`
+    /// when no merge was told.
+    pub(super) joined: Option<Vec<Vec<u8>>>,
 }
 
 /// Returns the associated data the number of `system` and `hmac` is sealed
@@ -54,11 +60,12 @@ pub(super) fn digest(keys: &SealKeys, number: &SourceIdentifier) -> Vec<u8> {
 }
 
 impl Sealed {
-    /// Seals `number` under the current key of `keys`.
+    /// Seals the number of `came` under the current key of `keys`.
     ///
     /// # Errors
     /// Returns [`StoreError::Seal`] when the cipher fails.
-    pub(super) fn new(keys: &SealKeys, number: &SourceIdentifier) -> Result<Self, StoreError> {
+    pub(super) fn new(keys: &SealKeys, came: &CameUnder) -> Result<Self, StoreError> {
+        let number = came.number();
         let hmac = digest(keys, number);
         let (key_id, ciphertext) = keys
             .seal(
@@ -71,6 +78,10 @@ impl Sealed {
             hmac,
             key_id,
             ciphertext,
+            joined: (!came.joined().is_empty()).then(|| {
+                let digest = |one: &PersonId| keys.lookup().digest(PERSON, one.id());
+                came.joined().iter().map(digest).collect()
+            }),
         })
     }
 }
@@ -88,8 +99,8 @@ pub(super) async fn record(
         "WITH number AS (INSERT INTO patient_number (system, number_hmac, key_id, number_sealed) \
            VALUES ($1, $2, $3, $4) ON CONFLICT (system, number_hmac) \
            DO UPDATE SET key_id = patient_number.key_id) \
-         INSERT INTO composition_number (versioned_object_uid, system, number_hmac, ehr_id) \
-         VALUES ($5, $1, $2, $6) ON CONFLICT DO NOTHING",
+         INSERT INTO composition_number (versioned_object_uid, system, number_hmac, ehr_id, \
+           joined) VALUES ($5, $1, $2, $6, $7) ON CONFLICT DO NOTHING",
     )
     .bind(&number.system)
     .bind(&number.hmac)
@@ -97,6 +108,7 @@ pub(super) async fn record(
     .bind(&number.ciphertext)
     .bind(&binding.versioned_object_uid)
     .bind(&binding.ehr_id)
+    .bind(&number.joined)
     .execute(&mut *connection)
     .await?;
     Ok(())
@@ -245,7 +257,8 @@ mod tests {
     #[test]
     fn a_sealed_number_opens_in_its_own_row_and_never_renders() {
         let keys = keys();
-        let sealed = Sealed::new(&keys, &number("urn:oid:2.999.1", "DEMO-0001")).expect("sealed");
+        let sealed =
+            Sealed::new(&keys, &number("urn:oid:2.999.1", "DEMO-0001").into()).expect("sealed");
         assert!(!sealed.ciphertext.windows(4).any(|window| window == b"DEMO"));
         assert!(!format!("{sealed:?}").contains("DEMO"));
         assert_eq!(

@@ -453,6 +453,11 @@ export const nl: ConsoleMessages = {
             line: 'De fouten sluiten zonder run. Het auditlog bewaart wie ze afwees en waarom.',
             confirm: 'Afwijzen',
         },
+        closing: {
+            title: () => 'Deze melding sluiten?',
+            line: 'In het dossier verandert niets. Het auditlog bewaart wie haar sloot en waarom.',
+            confirm: 'Sluiten',
+        },
         moving: {
             title: (count: number) =>
                 count === 1 ? 'Deze compositie verplaatsen?' : `${count} composities verplaatsen?`,
@@ -474,6 +479,13 @@ export const nl: ConsoleMessages = {
         refusedIn: (failure: string, lane: string, run: string) => `${failure} · ${lane} weigerde het in run ${run}.`,
         refused: (failure: string, lane: string) => `${failure} · ${lane} weigerde het.`,
         found: (failure: string) => `${failure} · Gevonden nadat twee patiënten weer gescheiden zijn.`,
+        passedOn: {
+            title: 'Dit patiëntnummer is nu van een andere patiënt',
+            told: (failure: string) =>
+                `${failure} · Het nummer is aan iemand anders gegeven, of een samenvoeging is teruggedraaid.`,
+            fix: 'Kijk van wie dit is. Is het van de patiënt in wiens dossier het staat, sluit dan deze melding. Is het van iemand anders, verbeter dan eerst beide dossiers met de hand, en sluit haar daarna.',
+            close: 'Deze melding sluiten',
+        },
         foundStep: 'Gevonden',
         removed: {
             told: (failure: string) => `${failure} · De bron meldde de verwijdering van deze patiënt.`,

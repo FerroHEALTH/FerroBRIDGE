@@ -18,7 +18,7 @@ use super::open::Open;
 use super::{Refusal, Stands, Unsettled, Why, answer, ehrs_of, stands};
 use crate::facade::Facade;
 use crate::facade::ingest::whose::Touch;
-use crate::facade::ingest::{Cause, Ingest, Update};
+use crate::facade::ingest::{Ingest, Update};
 use crate::hl7v2::correction::patient::{awaits, is_its_own};
 use crate::hl7v2::exchange::Run;
 use crate::identity::document::{Availability, Document};
@@ -145,7 +145,7 @@ async fn undecided(
     };
     match judged {
         Ok(()) => Ok(false),
-        Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => Ok(true),
+        Err(refused) if refused.is_for_a_person() => Ok(true),
         Err(refused) => Err(Unsettled::Upstream(refused)),
     }
 }

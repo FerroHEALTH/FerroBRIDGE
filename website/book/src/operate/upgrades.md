@@ -115,6 +115,9 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   refuses it.
 - [Allergies that are missing in a record](#allergies-that-are-missing-in-a-record-0052): entries of the failures queue that
   0.0.52 does not close by itself.
+- [Numbers that were given to the next patient](#numbers-that-were-given-to-the-next-patient-0052): decide
+  the open entries about undone merges **before** the upgrade, and look through what was moved since 0.0.44.
+- [Merges that wait across the upgrade](#merges-that-wait-across-the-upgrade-0052): look whose the number is before a retry.
 - [From 0.0.50](#from-0050-0051): entries to retry once after the upgrade and from 1 January, and who answers in FerroPIX
   0.0.79 and here.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
@@ -194,6 +197,32 @@ before.
 - FerroPIX has no question about a message that was held before the upgrade, nor about a held result. For each of them, have the source
   send an A31 of the person, or their A01 or A08 again. FerroPIX then asks the data steward. After "one patient", have the held message
   sent again. After "another patient", have it sent again under a number of their own.
+
+### Numbers that were given to the next patient (0.0.52)
+
+**Decide the open entries about undone merges before the upgrade.** After it FerroBRIDGE no longer moves anything that an
+earlier release stored, also after a merge that really was undone, since nothing was kept of who was one patient then. To
+find them:
+
+1. Run [the check](operator-api.md#post-operatorfailurespatient-recordscheck) once more.
+2. Open the failures queue, choose the lane **Patient record** and the tab *Open*. The entries are those with *Move*,
+   `another-persons-record` in the operator API.
+3. Ask the registration department for each whether a merge of these two patients was undone. If it was, choose *Move*. If
+   the patient number was given to the next patient, choose *Leave it here*: the composition is the first patient's.
+
+What is still open then says `number-of-another-patient-now` from the next check on, and a person corrects it by hand.
+
+**Look also at what was moved before.** From 0.0.44 to 0.0.51 the check said that a visit or a result "belongs to the other
+patient since a merge was undone" also when its patient number had been given to the next patient. *Move* then put it into the
+record of the wrong one. Take the tab *Resolved* of the same lane, and each entry whose history says "moved to". When no
+merge of these two patients was undone, the composition is the first patient's: correct both records by hand.
+
+From 0.0.52 on, a move is offered only where the bridge knows that the two were one patient when the composition was stored.
+
+### Merges that wait across the upgrade (0.0.52)
+
+A registration that an earlier release sent to the patient index is not noted as a change of who has the number. So when a
+merge waits across the upgrade, look whether the number it goes into is still the same patient's before you retry it.
 
 ### A number with two active patients (0.0.52)
 

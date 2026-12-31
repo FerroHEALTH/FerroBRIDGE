@@ -433,6 +433,9 @@ pub struct Checked {
     /// The compositions whose versions came in under the numbers of two
     /// persons.
     pub mixed: u64,
+    /// The compositions whose patient number is another patient's now, while nothing says that the
+    /// two were one when it was stored.
+    pub passed_on: u64,
     /// The compositions the patient index gives no answer about that decides
     /// it.
     pub undecided: u64,

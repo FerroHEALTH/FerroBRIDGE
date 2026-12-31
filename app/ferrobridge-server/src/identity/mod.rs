@@ -23,6 +23,7 @@
 pub mod allergy;
 pub mod block;
 pub mod cache;
+pub mod came;
 pub mod claims;
 pub mod created;
 pub mod death;

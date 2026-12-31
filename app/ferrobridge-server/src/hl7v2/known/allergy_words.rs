@@ -219,7 +219,7 @@ impl Word {
             ),
             Self::Awaits => (
                 "allergy-awaits-decision",
-                "this allergy is not stored, changed or deleted, and the rest of the message is stored: two patients were separated again, and a person decides first in whose record the allergy of this allergen belongs: decide about it in the failures queue. Then the sender has to state this one again in a new message, since this one counts as received",
+                "this allergy is not stored, changed or deleted, and the rest of the message is stored: two patients were separated again, or the patient number was given to somebody else, and a person looks first whose the allergy of this allergen in the record is: decide about it in the failures queue. Then the sender has to state this one again in a new message, since this one counts as received",
             ),
             Self::Unfinished => (
                 "allergy-awaits-earlier-message",

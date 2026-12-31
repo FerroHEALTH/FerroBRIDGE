@@ -22,7 +22,7 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 
-use super::{A, B, Case, DOMAIN, MISFILED, Second};
+use super::{A, B, Case, DOMAIN, Index, MISFILED, Second};
 
 /// The audience of the bridge's receiver.
 const AUDIENCE: &str = "https://bridge.example.org/fhir";
@@ -189,7 +189,7 @@ async fn the_message_of_an_undone_merge_puts_the_result_on_the_list() -> Result<
             .body(Body::from(undone("message-1")))
     };
 
-    case.stub.world().index_is_off = true;
+    case.stub.world().index = Index::Off;
     let answered = receiver.clone().oneshot(message()?).await?;
     assert_eq!(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -198,7 +198,7 @@ async fn the_message_of_an_undone_merge_puts_the_result_on_the_list() -> Result<
     );
     assert!(case.open().await?.is_empty(), "nothing is guessed");
 
-    case.stub.world().index_is_off = false;
+    case.stub.world().index = Index::Whole;
     let answered = receiver.oneshot(message()?).await?;
     assert_eq!(StatusCode::OK, answered.status());
     let (id, _) = case.entry(MISFILED).await?;

@@ -631,6 +631,29 @@ pub(crate) async fn merged(server: &MockServer, (now, old): (&str, &str)) -> Mer
     merge
 }
 
+/// Has the identity source [`per_identifier`] serves answer the patient with the number `first` by
+/// `number` as well, and tell of no merge, until what this returns is dropped: the number is the
+/// next patient's then.
+pub(crate) async fn first_had(server: &MockServer, (number, first): (&str, &str)) -> Merge {
+    let stands = Arc::new(AtomicBool::new(true));
+    let still = Arc::clone(&stands);
+    let asked = format!("|{number}");
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PIX_PATH))
+        .and(move |request: &wiremock::Request| {
+            let body = String::from_utf8_lossy(&request.body);
+            still.load(Ordering::SeqCst) && body.contains(&asked)
+        })
+        .respond_with(pseudonym_answer(
+            PSEUDONYM_DOMAIN,
+            &pseudonym_of(SOURCE_DOMAIN, first),
+        ))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    Merge(stands)
+}
+
 /// A `tracing` writer that keeps every line in memory.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Logs(Arc<Mutex<Vec<u8>>>);
