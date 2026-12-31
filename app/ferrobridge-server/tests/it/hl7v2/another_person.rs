@@ -34,8 +34,8 @@ use crate::facade::ehr_body;
 use crate::inbound::apply::{FEED_PATH, Holding, TENANT, Upstreams};
 use crate::inbound::store::{create, replica, sources, webhook};
 use crate::support::{
-    PDQ_PATH, PIX_PATH, mount_holder, mount_holders, mount_no_search, mount_nobody_once,
-    without_patient_search,
+    PDQ_PATH, PIX_PATH, SOURCE_DOMAIN, mount_holder, mount_holder_from, mount_holders,
+    mount_no_search, mount_nobody_once, without_patient_search,
 };
 
 /// The patient the fixture's PID names.
@@ -224,6 +224,38 @@ async fn a_result_without_a_birth_date_is_stored_when_the_index_has_no_such_ques
     assert_eq!(Some("AA"), code(&ack), "{ack}");
     assert_eq!(1, running.contributions().await);
     running.stop().await
+}
+
+/// The number of the fixture's patient, with its domain.
+const NUMBER: (&str, &str) = (SOURCE_DOMAIN, "synthetic-subject-0001");
+
+#[tokio::test]
+async fn a_result_from_before_the_number_was_theirs_is_stored_only_for_the_same_patient()
+-> Result<(), Box<dyn Error>> {
+    // The fixture's result was taken on a day before 2027.
+    let named = oru_r01(CONTROL_ID);
+    let unnamed = without_a_birth_date()?;
+    for (holder, first, message, expected) in [
+        (NAMED, "2027-01-01", &named, "AA"),
+        ((OTHER.0, NAMED.1), "2027-01-01", &named, "AE"),
+        ((NAMED.0, OTHER.1), "2027-01-01", &named, "AE"),
+        ((OTHER.0, NAMED.1), "2020-01-01", &named, "AA"),
+        (OTHER, "2027-01-01", &unnamed, "AE"),
+        (OTHER, "2020-01-01", &unnamed, "AA"),
+    ] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        mount_holder_from(&running.cdr, holder, (NUMBER, first), 1).await;
+        let ack = running.send(message).await?;
+        let told = format!("{holder:?} from {first}: {ack}");
+        assert_eq!(Some(expected), code(&ack), "{told}");
+        if expected == "AE" {
+            assert!(ack.contains("before the first day"), "{told}");
+        }
+        let stored = usize::from(expected == "AA");
+        assert_eq!(stored, running.contributions().await, "{told}");
+        running.stop().await?;
+    }
+    Ok(())
 }
 
 #[tokio::test]

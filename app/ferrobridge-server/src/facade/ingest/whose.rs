@@ -30,6 +30,7 @@ use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::store::{Asked, Store};
 use crate::identity::subject::{PATIENT, Subject, SubjectLink};
+use crate::identity_source::day;
 use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Found, Held, Stated};
 use crate::identity_source::index::Keeps;
@@ -45,6 +46,9 @@ const IN_DOUBT: &str = "the patient index refused a registration under this pati
 
 /// Why nothing is stored under a number that has two active patients.
 pub(crate) const TWO_PATIENTS: &str = "the patient index has two patients under this patient number, as around the day on which a number goes to somebody else, and nothing says to which of the two this belongs. Nothing is stored. Send this again once the patient index has one patient under the number. When it still has two after that day, correct the last day of the first one in the patient index. One patient who is there twice: merge the two in the patient index first";
+
+/// Why nothing is stored of what was done before the first day of who has the number.
+pub(crate) const BEFORE_THEIRS: &str = "this was done before the first day on which the patient has this patient number, as the patient index states it, and nothing shows that it is not of the one who had the number before: the given name, the birth date or the sex differs, or there is neither a name nor a birth date to compare. Nothing is stored. Find out whose it is. Of the one before: send it under a number they have now. Of the patient who has the number: send it again with their given name, birth date and sex, or correct the first day of the number in the patient index";
 
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +121,28 @@ pub(crate) fn two_patients() -> Refused {
     .with_cause(Cause::TwoPatients)
 }
 
+/// Returns the refusal of what was done before the first day of who has the number.
+fn before_theirs() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(BEFORE_THEIRS),
+    )
+    .with_cause(Cause::BeforeTheirs)
+}
+
+/// Returns the refusal of what was `compared` so, which an operator of the bridge can say is of the
+/// one who has the number.
+pub(crate) fn unlike_the_holder(compared: Compared) -> Refused {
+    match compared {
+        Compared::InDoubt => in_doubt(),
+        Compared::BeforeTheirs => before_theirs(),
+        Compared::TwoPatients => two_patients(),
+        Compared::Another | Compared::Same | Compared::OtherName | Compared::OtherBirth => {
+            another_person()
+        }
+    }
+}
+
 /// Whose a message is of whom something differs from the one who has the number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Whose {
@@ -164,7 +190,7 @@ pub(crate) async fn whose(
     match (keeps, found.compared) {
         (Keeps::Stated, _) => Whose::DecidedThere,
         (Keeps::Unanswered, _) if found.is_another => Whose::AnothersUnanswered,
-        (_, Compared::InDoubt) => Whose::InDoubt,
+        (_, Compared::InDoubt | Compared::BeforeTheirs) => Whose::InDoubt,
         (_, Compared::Another) => Whose::Anothers,
         (_, Compared::TwoPatients) => Whose::OfOneOfTwo,
         (_, Compared::Same | Compared::OtherName | Compared::OtherBirth) => Whose::OfTheHolder,
@@ -262,11 +288,11 @@ pub(crate) async fn asked_ahead(
     Some(Ahead { number, held })
 }
 
-/// Compares `patient`, a FHIR `Patient`, with the one who has their number at the identity
-/// source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number
+/// Compares `patient`, a FHIR `Patient` of whom something is said that was done on the day
+/// `earliest`, with the one who has their number at the identity source of `settings`, asked on behalf of `on_behalf`, or `ahead` of this for the same number
 /// when that answer still stands. One without a number is compared with nobody. One without a given name
-/// or a birth date is no other person, but can be either of two active patients, and a pseudonym
-/// that is kept is then asked for again.
+/// or a birth date is no other person, but can be either of two active patients or the one who had the
+/// number before, and a pseudonym that is kept is then asked for again.
 ///
 /// # Errors
 ///
@@ -274,14 +300,14 @@ pub(crate) async fn asked_ahead(
 /// not know, a `503` when it may answer later, and a `502` when it refuses the question.
 pub(crate) async fn compared(
     settings: &Settings,
-    (patient, ahead): (&Value, Option<Ahead>),
+    (patient, earliest, ahead): (&Value, Option<&str>, Option<Ahead>),
     on_behalf: &OnBehalfOf,
 ) -> Result<Found, Refused> {
     let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
         return Ok(Compared::Same.into());
     };
     let identity = settings.subject.identity();
-    let stated = Stated::of(patient);
+    let stated = Stated::of(patient).done_from(earliest);
     if !stated.tells() {
         let (held, ()) = tokio::join!(
             identity.held(&number, on_behalf),
@@ -466,17 +492,20 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns a `409` with [`Cause::AnotherPerson`], [`Cause::TwoPatients`], [`Cause::DecidedInTheIndex`] or
+    /// Returns a `409` with [`Cause::AnotherPerson`], [`Cause::TwoPatients`],
+    /// [`Cause::BeforeTheirs`], [`Cause::DecidedInTheIndex`] or
     /// [`Cause::NumberInDoubt`], a `503` while a registration that can settle it is on its way, and
     /// the refusals of [`compared`] and [`asked_whose`].
     pub(crate) async fn about_the_holder(&self, resources: &[&Value]) -> Result<(), Refused> {
         let patients = patients_in(resources.iter().copied());
+        let earliest = day::earliest(resources.iter().copied());
+        let earliest = earliest.as_deref();
         for patient in &patients {
             let asked = asked_whose((self.settings, self.store), patient).await?;
             let found = if asked.is_some() {
                 compared_while_open(self.settings, patient, &self.on_behalf).await?
             } else {
-                compared(self.settings, (patient, None), &self.on_behalf).await?
+                compared(self.settings, (patient, earliest, None), &self.on_behalf).await?
             };
             if asked == Some(Asked::Coming) && found.compared == Compared::InDoubt {
                 return Err(before_its_registration());
@@ -486,7 +515,8 @@ impl Ingest<'_> {
                 Whose::OfOneOfTwo => return Err(two_patients()),
                 Whose::Anothers => return Err(another_person()),
                 Whose::AnothersUnanswered if asked.is_none() => return Err(another_person()),
-                Whose::AnothersUnanswered | Whose::InDoubt => return Err(in_doubt()),
+                Whose::AnothersUnanswered => return Err(in_doubt()),
+                Whose::InDoubt => return Err(unlike_the_holder(found.compared)),
                 Whose::DecidedThere | Whose::RefusedThere => return Err(decided_there()),
             }
         }

@@ -20,7 +20,7 @@ use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
-use crate::facade::ingest::whose::{DECIDED_THERE, TWO_PATIENTS};
+use crate::facade::ingest::whose::{BEFORE_THEIRS, DECIDED_THERE, TWO_PATIENTS};
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
@@ -394,6 +394,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::DecidedInTheIndex => Some((DECIDED_IN_THE_INDEX, DECIDED_THERE)),
         Cause::NumberInDoubt => Some(("number-of-another-person", IN_DOUBT)),
         Cause::TwoPatients => Some(("number-of-two-patients", TWO_PATIENTS)),
+        Cause::BeforeTheirs => Some(("number-of-another-person", BEFORE_THEIRS)),
         Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
         Cause::MergedWithoutRecord => {
             Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
@@ -636,6 +637,7 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         Some(Cause::AnotherRecord) => Some(known::allergy_words::ANOTHER_RECORD.1),
         Some(Cause::NumberInDoubt) => Some(IN_DOUBT),
         Some(Cause::TwoPatients) => Some(TWO_PATIENTS),
+        Some(Cause::BeforeTheirs) => Some(BEFORE_THEIRS),
         _ => None,
     };
     if let Some(text) = unknown {

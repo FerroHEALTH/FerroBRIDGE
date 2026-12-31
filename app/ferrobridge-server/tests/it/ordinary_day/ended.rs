@@ -199,3 +199,101 @@ async fn a_result_is_stored_for_neither_of_two_who_have_the_number_around_its_la
     ))
     .await
 }
+
+/// Hands `number` from the first holder, who has a result under it, to the next one, who has it from
+/// 1 January 2026 on. The messages are numbered from 1 to 4.
+async fn passed_on(hospital: &Hospital, number: &str) -> Result<(), Box<dyn Error>> {
+    registered(hospital, 1, ((number, OPEN, FIRST), ANNA)).await?;
+    taken(hospital, &result(2, (number, FIRST))).await?;
+    registered(hospital, 3, ((number, OVER, FIRST), "")).await?;
+    registered(hospital, 4, ((number, "^^20260101", NEXT), BRAM)).await
+}
+
+/// A result that was taken before the number was theirs can be of the one before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_result_without_a_name_is_not_stored_for_the_next_holder()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open_as(
+        "authoritative",
+        async |hospital: &mut Hospital| {
+            let number = "4850041";
+            passed_on(hospital, number).await?;
+            let taken_in_december = |nth: u32, who: &str| {
+                result(nth, (number, who)).replace("20261201094500", "20251220094500")
+            };
+            // Without a name and a birth date, and with a name alone that differs.
+            for (nth, who) in [(5, "Eersteling||"), (6, "Eersteling^Anna||")] {
+                held(hospital, &taken_in_december(nth, who)).await?;
+            }
+            let queue = hospital.queue().await?;
+            assert!(queue.contains("number-of-another-person"), "{queue}");
+            // Of the one who has it now, whenever it was taken, and one taken since.
+            taken(hospital, &taken_in_december(7, NEXT)).await?;
+            taken(hospital, &result(8, (number, "Tweedeling||"))).await
+        },
+    ))
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_registration_whose_last_day_is_over_is_one_to_look_at() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open_as(
+        "authoritative",
+        async |hospital: &mut Hospital| {
+            let number = "4850051";
+            registered(hospital, 1, ((number, OPEN, FIRST), ANNA)).await?;
+            registered(hospital, 2, ((number, OVER, FIRST), "")).await?;
+            // The next registration is applied after this one, so what it left stands by then.
+            registered(hospital, 3, (("4850052", OPEN, NEXT), BRAM)).await?;
+            let path = "patients-to-look-at?kind=last-day";
+            let listed = hospital.operator(path).await?;
+            let patients = listed["patients"].as_array().ok_or("the patients")?;
+            assert_eq!(1, patients.len(), "{listed}");
+            assert_eq!(number, patients[0]["entity"], "{listed}");
+            none_waits(hospital).await?;
+
+            // The source corrects the day.
+            registered(hospital, 4, ((number, "^^20100101^29991231", FIRST), ANNA)).await?;
+            registered(hospital, 5, (("4850053", OPEN, NEXT), BRAM)).await?;
+            let listed = hospital.operator(path).await?;
+            assert_eq!(
+                Some(0),
+                listed["patients"].as_array().map(Vec::len),
+                "{listed}"
+            );
+            Ok(())
+        },
+    ))
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_message_of_a_number_that_is_over_says_what_it_holds()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    Box::pin(hospital::open_as(
+        "authoritative",
+        async |hospital: &mut Hospital| {
+            let number = "4850061";
+            registered(hospital, 1, ((number, OPEN, FIRST), ANNA)).await?;
+            registered(hospital, 2, ((number, OVER, FIRST), "")).await?;
+            let allergy = "PV1|1|N\rAL1|1|DA|7980^Penicillin^RXNORM|SV|Rash\r";
+            let last = message("ADT^A31^ADT_A05", 3, (number, OVER, FIRST), allergy);
+            held(hospital, &last).await?;
+            let queue = hospital.queue().await?;
+            assert!(queue.contains("patient-unknown"), "{queue}");
+            assert!(queue.contains("1 AllergyIntolerance"), "{queue}");
+            assert!(!queue.contains("Penicillin"), "no value: {queue}");
+            Ok(())
+        },
+    ))
+    .await
+}

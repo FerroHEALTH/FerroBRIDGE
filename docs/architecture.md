@@ -3284,7 +3284,8 @@ alone can be a correction, so it is stored, told at PID-5 or PID-7 and counted
 stores nothing. One key opens that, `[identity_source] offers_patient_search = false`, with which the operator states that the index does
 not offer ITI-78: a `404`, `405` or `501` is then stored as unasked, counted, `degraded` in readiness and one entry in the queue, and
 any other failure still stores nothing. No status opens it alone. For a number with two active patients in the index, as around the day it is handed on, nothing says whose the pseudonym is: a message is
-stored only when it states the same as both, one without a name or a birth date included (`number-of-two-patients`, #3819); a merged patient, who is inactive, is still who they were. A message that is stored already is answered as the first time. An operator can say that both are one
+stored only when it states the same as both, one without a name or a birth date included (`number-of-two-patients`, #3819). What was done before the first day that the index states of the holder's number (`Identifier.period.start`) is held
+unless the given name, the birth date and the sex are the holder's wherever both state them and one of the first two is (#3877); a merged patient, who is inactive, is still who they were. A message that is stored already is answered as the first time. An operator can say that both are one
 patient: the step `same-patient` in `failure_history` (`0029`) holds for the refused message until it is taken and for one other about the same two people (`failure.people`, a keyed digest; `people_used_at`), with
 the patient event that message hands on (`inbound_event.same_patient`), and for a patient event until the next event about the number. Nothing of the answer of the index is kept.
 That it confirmed the patient is noted in the pseudonym's entry of `[identity_source.cache]`, as a digest of the given names and the birth date
@@ -3302,7 +3303,7 @@ here is still asked about one. Our own design, with FerroPIX (#3847).
 still say that a number is of another person. PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and FerroPIX
 answers a feed it took with issues of severity `warning`. The registration runs after the sender was answered, so
 the answer cannot carry them. They stand with the work item (`index_notice`, `0031`) by kind and without a value:
-`number` and `link` as long as the newest feed was warned of one, `patient` for a warning that names neither
+`number` and `link` as long as the newest feed was warned of one, `last-day` (`0033`) as long as the newest one states a last day that is over and the index names nobody by the number, `patient` for a warning that names neither
 or that is about the number the patient was fed by. The bridge's own comparison adds `given-name` and `birth-date` when one of the two differs from the index, before the
 feed replaces it; when both differ the item is held. Those three stay until the item goes, since the next event
 changes nothing and nobody may have looked yet. They are a list to look through and no entry of the failures queue:

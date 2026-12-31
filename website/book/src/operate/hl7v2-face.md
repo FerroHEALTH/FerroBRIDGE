@@ -371,6 +371,11 @@ the first patient in the index.
 
 FerroPIX names both for up to 26 hours around the last day when the domain of the number has no time zone. Give the domain its time zone in FerroPIX, and the number passes at midnight there.
 
+**A result from before the number was theirs is held.** A result of the patient before can arrive late, when somebody else has the number already. When the
+index states the first day of the number (CX-7, `Identifier.period.start` in ITI-78) and something in the message was taken or given before that day, the message is stored only when nothing in the given
+name, the birth date and the sex differs from the patient who has the number now, and the name or the birth date is there to compare. Otherwise it is answered `AE` and listed as `number-of-another-person`. Find
+out whose it is. An index that states no first day is compared as in the table above.
+
 ### While a registration is refused
 
 The patient index can refuse a registration, for example because it cannot tell whose of two patients the number is. The

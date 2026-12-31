@@ -23,7 +23,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 
 use super::cache::{PseudonymCache, Since};
 use super::demographics::DemographicsError;
-use super::{IdentitySource, PseudonymError};
+use super::{IdentitySource, PseudonymError, day};
 
 /// The messages and events whose patient differs from the patient index, by what differs: it
 /// names no patient, no number and no sender.
@@ -89,6 +89,9 @@ pub enum Compared {
     /// The number has two active patients, and nothing says which of them this is and whose the
     /// pseudonym is.
     TwoPatients,
+    /// What is said was done before the first day on which the patient has the number, and not all
+    /// that is stated of the two is the same.
+    BeforeTheirs,
 }
 
 /// What a comparison found.
@@ -127,6 +130,8 @@ pub struct Stated {
     birth: Option<String>,
     /// The sex, `None` when it is unknown.
     sex: Option<String>,
+    /// The earliest day on which something was done that is said of them.
+    earliest: Option<String>,
 }
 
 impl std::fmt::Debug for Stated {
@@ -197,6 +202,15 @@ impl Stated {
         }
     }
 
+    /// Returns this about something that was done on the day `earliest` or later.
+    #[must_use]
+    pub fn done_from(self, earliest: Option<&str>) -> Self {
+        Self {
+            earliest: earliest.map(str::to_owned),
+            ..self
+        }
+    }
+
     /// Returns the given names `given` and the birth date `birth` as they are compared: each
     /// part of a name by itself, since a source writes two names in one field or in two.
     fn from_parts<'a>(given: impl Iterator<Item = &'a str>, birth: Option<&str>) -> Self {
@@ -207,7 +221,7 @@ impl Stated {
                 .filter(|name| !name.is_empty())
                 .collect(),
             birth: birth.map(str::to_owned),
-            sex: None,
+            ..Self::default()
         }
     }
 
@@ -322,17 +336,20 @@ struct Named {
     is_active: bool,
     /// What it states of them.
     stated: Stated,
+    /// The first day on which they have the number, when it states one.
+    first_day: Option<String>,
 }
 
 impl Named {
-    /// Returns what the identity source answered of `patient`.
+    /// Returns what the identity source answered of `patient`, who has or had the `number`.
     // NOTE: PIXm 3.1.0 §2:3.104.4.2: the subsumed patient is the one with `active` `false`.
-    fn of(patient: &Patient) -> Self {
+    fn of(patient: &Patient, number: &SourceIdentifier) -> Self {
         let active = patient.active.as_ref().and_then(|active| active.value);
         Self {
             id: patient.id.clone().unwrap_or_default(),
             is_active: active != Some(false),
             stated: Stated::of_typed(patient),
+            first_day: day::first_of(patient, number),
         }
     }
 }
@@ -341,15 +358,23 @@ impl Named {
 ///
 /// Of two active patients nothing says whose the pseudonym is, as around the day a number is
 /// handed on, so only what is stated of both alike is surely about the right one. A merged patient
-/// of whom too little is stated to tell two persons apart vouches for nobody.
+/// of whom too little is stated to tell two persons apart vouches for nobody. What was done before
+/// the first day of who has the number can be of the one before, so it has to be surely theirs.
 fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
     let counts = |one: &&Named| one.is_active || one.stated.tells();
     let nearest = stated.nearest(held.iter().filter(counts).map(|one| &one.stated));
-    let is_of_two = held.iter().filter(|one| one.is_active).count() > 1;
-    if is_of_two && nearest != Compared::Another && !is_surely_held_by(stated, held) {
+    if nearest == Compared::Another || is_surely_held_by(stated, held) {
+        return nearest;
+    }
+    if held.iter().filter(|one| one.is_active).count() > 1 {
         return Compared::TwoPatients;
     }
-    nearest
+    let first_day = held.iter().find(|one| one.is_active);
+    let first_day = first_day.and_then(|one| one.first_day.as_deref());
+    match (stated.earliest.as_deref(), first_day) {
+        (Some(earliest), Some(first)) if day::is_before(earliest, first) => Compared::BeforeTheirs,
+        _ => nearest,
+    }
 }
 
 /// Whether nothing that is `stated` differs from what `held` says of who has the number, while a
@@ -443,7 +468,11 @@ impl IdentitySource {
         let since = self.cache.as_ref().map(PseudonymCache::since);
         let named = match self.having(number, on_behalf).await {
             Err(error) if !self.offers_patient_search && error.is_not_offered() => None,
-            held => Some(held?.iter().map(|one| Named::of(one.patient())).collect()),
+            held => {
+                let held = held?;
+                let named = held.iter().map(|one| Named::of(one.patient(), number));
+                Some(named.collect())
+            }
         };
         Ok(Held { since, named })
     }
@@ -461,7 +490,7 @@ impl IdentitySource {
 
     /// Compares what is `stated` of the patient of the `number` with whom the identity source
     /// `held` it to be. One without a given name or a birth date is another person than nobody, but
-    /// can be either of two active patients.
+    /// can be either of two active patients, or the one who had the number before.
     pub async fn judged(
         &self,
         (number, stated): (&SourceIdentifier, &Stated),
@@ -475,7 +504,8 @@ impl IdentitySource {
             return Compared::Same.into();
         };
         let compared = self.nearest_holder((number, stated), &held, since).await;
-        if !stated.tells() && compared != Compared::TwoPatients {
+        let is_held = matches!(compared, Compared::TwoPatients | Compared::BeforeTheirs);
+        if !stated.tells() && !is_held {
             return Compared::Same.into();
         }
         if let (Some(cache), Some(since)) = (&self.cache, since)
@@ -484,14 +514,16 @@ impl IdentitySource {
         {
             cache.confirm(since, number, &stated.written());
         }
-        let people = (compared == Compared::Another).then(|| {
+        let is_told_apart = matches!(compared, Compared::Another | Compared::BeforeTheirs);
+        let people = is_told_apart.then(|| {
             let held = held.iter().map(|one| one.stated.written()).collect();
             people_of((number, stated.written()), held)
         });
         Found {
             compared,
             people,
-            is_blind: false,
+            is_blind: compared == Compared::BeforeTheirs
+                && !held.iter().any(|one| stated.can_be_told_from(&one.stated)),
             is_another: compared == Compared::Another,
         }
     }
@@ -556,7 +588,10 @@ impl IdentitySource {
         Ok(match compared {
             Compared::Same => true,
             Compared::OtherName | Compared::OtherBirth => named.tells(),
-            Compared::Another | Compared::InDoubt | Compared::TwoPatients => false,
+            Compared::Another
+            | Compared::InDoubt
+            | Compared::TwoPatients
+            | Compared::BeforeTheirs => false,
         })
     }
 
@@ -698,6 +733,7 @@ impl Compared {
             Self::Another => "given-name-and-birth-date",
             Self::InDoubt => "in-doubt",
             Self::TwoPatients => "two-patients",
+            Self::BeforeTheirs => "before-their-first-day",
         }
     }
 }

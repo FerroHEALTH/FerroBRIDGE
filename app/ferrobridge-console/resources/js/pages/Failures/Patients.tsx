@@ -22,7 +22,7 @@ import { useConsoleMessages } from '@/lang';
 import { Names } from '@/lib/names';
 import type { NoticeKind, NoticedPatient, PatientsToLookAt } from '@/types/failures';
 
-const kinds: readonly NoticeKind[] = ['given-name', 'birth-date', 'patient', 'number', 'link'];
+const kinds: readonly NoticeKind[] = ['given-name', 'birth-date', 'patient', 'number', 'link', 'last-day'];
 
 /** The registered patients an operator looks at: who can be another person, or one kind alone. */
 export default function FailuresPatients({

@@ -28,13 +28,14 @@ use super::{failed, intake, repeat};
 use crate::facade::Settings;
 use crate::facade::ingest::Refused;
 use crate::facade::ingest::whose::{
-    Ahead, Whose, another_person, asked_ahead, asked_whose, compared, compared_while_open,
-    decided_there, in_doubt, not_known_who_decides, two_patients, whose,
+    Ahead, Whose, asked_ahead, asked_whose, compared, compared_while_open, decided_there, in_doubt,
+    not_known_who_decides, two_patients, unlike_the_holder, whose,
 };
 use crate::failures::same_patient::Decision;
 use crate::identity::message::MessageKey;
 use crate::identity::store::Asked;
 use crate::identity::subject::PATIENT;
+use crate::identity_source::day;
 use crate::identity_source::holder::{Compared, Found};
 use crate::sources::document::Mllp;
 
@@ -69,7 +70,7 @@ fn is_registration(message: &Message) -> bool {
 /// Returns how many resources of each kind `bundle` brings to a record beside the patient, `None`
 /// when it brings none. One that claims no profile, as the visit of a message that does nothing to
 /// one, is stored nowhere.
-fn holds(bundle: &Value) -> Option<String> {
+pub(super) fn holds(bundle: &Value) -> Option<String> {
     let mut counted = BTreeMap::new();
     let entries = bundle.get("entry").and_then(Value::as_array);
     let resources = entries.unwrap_or_default().iter();
@@ -145,17 +146,18 @@ impl Face {
     }
 
     /// Compares `patient` with the one who has their number, as strictly as `asked` needs, what is
-    /// open about whose it is. What was said `ahead` counts only while nothing is.
+    /// open about whose it is. What was said `ahead`, and the `earliest` day of what is said of them,
+    /// count only while nothing is.
     async fn compared_as(
         &self,
         (settings, patient): (&Settings, &Value),
         asked: Option<Asked>,
-        ahead: Option<Ahead>,
+        (earliest, ahead): (Option<&str>, Option<Ahead>),
     ) -> Result<Found, Refused> {
         if asked.is_some() {
             compared_while_open(settings, patient, &OnBehalfOf::System).await
         } else {
-            compared(settings, (patient, ahead), &OnBehalfOf::System).await
+            compared(settings, (patient, earliest, ahead), &OnBehalfOf::System).await
         }
     }
 
@@ -235,13 +237,19 @@ impl Face {
             tally.asked_before = asked.take();
         }
         let of = (settings, patient);
-        let mut compared = self.compared_as(of, asked, ahead).await;
+        let entries = bundle.get("entry").and_then(Value::as_array);
+        let entries = entries.unwrap_or_default().iter();
+        let earliest = day::earliest(entries.filter_map(|entry| entry.get("resource")));
+        let earliest = earliest.as_deref();
+        let mut compared = self.compared_as(of, asked, (earliest, ahead)).await;
         // Every other PID can name somebody else under the same number.
         for other in patients.iter().skip(1) {
             if !matches!(&compared, Ok(found) if found.compared == Compared::Same) {
                 break;
             }
-            compared = self.compared_as((settings, other), asked, None).await;
+            compared = self
+                .compared_as((settings, other), asked, (earliest, None))
+                .await;
         }
         if matches!(&compared, Ok(found) if found.compared == Compared::Same) {
             return Ok(false);
@@ -257,7 +265,7 @@ impl Face {
             && matches!(&compared, Ok(found) if found.compared == Compared::InDoubt)
         {
             asked = self.asked_after_it_came(of).await?;
-            compared = self.compared_as(of, asked, None).await;
+            compared = self.compared_as(of, asked, (earliest, None)).await;
         }
         let found = compared.map_err(Settled::Refused)?;
         let people = found.people.as_ref().filter(|_| sent.is_some());
@@ -289,7 +297,10 @@ impl Face {
             Compared::Same => return Ok(false),
             Compared::OtherName => (5, OTHER_NAME),
             Compared::OtherBirth => (7, OTHER_BIRTH),
-            Compared::Another | Compared::InDoubt | Compared::TwoPatients => {
+            Compared::Another
+            | Compared::InDoubt
+            | Compared::TwoPatients
+            | Compared::BeforeTheirs => {
                 tally.said = self
                     .said_the_same(tally.people.as_deref(), own.as_deref())
                     .await;
@@ -300,11 +311,7 @@ impl Face {
                     }
                     return Ok(true);
                 }
-                return Err(Settled::Refused(if found.compared == Compared::InDoubt {
-                    in_doubt()
-                } else {
-                    another_person()
-                }));
+                return Err(Settled::Refused(unlike_the_holder(found.compared)));
             }
         };
         tally

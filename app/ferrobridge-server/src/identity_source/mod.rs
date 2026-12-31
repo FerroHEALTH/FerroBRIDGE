@@ -15,6 +15,7 @@
 //! subscription ([`subscription`]).
 
 pub mod cache;
+pub mod day;
 pub mod demographics;
 pub mod domains;
 pub mod feed;

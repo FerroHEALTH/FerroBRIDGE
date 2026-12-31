@@ -201,6 +201,12 @@ A message without a given name or a birth date now costs one ITI-78 question, so
 Set your interface engine so that one `AE` does not stop the messages behind it, and look at your index before the upgrade for patients who
 stand there twice under one number: merge them ([a number of another person](hl7v2-face.md#a-number-of-another-person)).
 
+### A result from before the first day of a number (0.0.52)
+
+When your index states the first day of a patient number, a result that was taken before that day is answered `AE` unless its name, birth date and sex are those of the patient who has the
+number now ([a number of another person](hl7v2-face.md#a-number-of-another-person)). A source that states the day of registration as the first day has late results without a name or a birth date held: look at the
+failures queue for `number-of-another-person` on the first day.
+
 ### From 0.0.50 (0.0.51)
 
 It has no new template, and the state store gets no new table. How an `AE` for an allergy is handled stands

@@ -91,16 +91,20 @@ pub enum NoticeKind {
     Number,
     /// The identity source does not keep a link the source stated.
     Link,
+    /// The last day the source stated of the patient's number is over, and the identity source
+    /// names nobody by it any more.
+    LastDay,
 }
 
 impl NoticeKind {
     /// Every kind.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::GivenName,
         Self::BirthDate,
         Self::Patient,
         Self::Number,
         Self::Link,
+        Self::LastDay,
     ];
 
     /// Returns the kind as the store and the API write it.
@@ -112,6 +116,7 @@ impl NoticeKind {
             Self::Patient => "patient",
             Self::Number => "number",
             Self::Link => "link",
+            Self::LastDay => "last-day",
         }
     }
 
