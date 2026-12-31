@@ -109,7 +109,8 @@ async fn a_reconciliation_catches_a_patient_whose_event_was_lost() -> Result<(),
     let inbox = InboxStore::new(store.pool().clone());
     let mut claimed = inbox
         .claim(uuid::Uuid::new_v4(), Duration::from_secs(30), 10)
-        .await?;
+        .await?
+        .items;
     claimed.sort_by(|a, b| a.key.entity.cmp(&b.key.entity));
     assert_eq!(
         vec![("42", Change::Upsert), ("7", Change::Remove)],
@@ -186,7 +187,11 @@ async fn the_redelivery_runs_at_start_and_after_a_run_of_503() -> Result<(), Box
         );
     }
     let worker = uuid::Uuid::new_v4();
-    for item in inbox.claim(worker, Duration::from_secs(30), 10).await? {
+    for item in inbox
+        .claim(worker, Duration::from_secs(30), 10)
+        .await?
+        .items
+    {
         inbox
             .give_back(
                 &item,

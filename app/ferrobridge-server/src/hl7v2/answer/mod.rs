@@ -28,7 +28,7 @@ use crate::hl7v2::correction;
 use crate::hl7v2::correction::disputed::Disputed;
 use crate::hl7v2::document;
 use crate::hl7v2::file;
-use crate::hl7v2::holder::ANOTHER_PERSON;
+use crate::hl7v2::holder::{ANOTHER_PERSON, IN_DOUBT};
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};
@@ -395,11 +395,13 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
         Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
         Cause::AnotherPerson => Some(("number-of-another-person", ANOTHER_PERSON)),
+        Cause::NumberInDoubt => Some(("number-of-another-person", IN_DOUBT)),
         Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
         Cause::MergedWithoutRecord => {
             Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
         }
         Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
+        Cause::AnotherRecord => Some(known::allergy_words::ANOTHER_RECORD),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
         Cause::OrganismUnclear => Some(("organism-unclear", correction::answer::ORGANISM_UNCLEAR)),
         Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
@@ -468,7 +470,7 @@ fn without_intake(at: Option<(&str, usize)>, text: &str) -> (Code, Vec<Error>) {
 }
 
 /// What a person has to do about a patient nobody knows.
-const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again";
+const UNKNOWN: &str = "the identity source knows no patient by this number: correct the number at the sender or register the patient, then send the message again; or its last day (CX-8) is over in the patient index: correct that day, or send this under the number the patient has now";
 
 /// What a sender has to do about a patient whose registration is on its way.
 const REGISTERING: &str = "the patient is being registered; send the message again";
@@ -634,6 +636,8 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
         Some(Cause::PatientUnknown) => Some(UNKNOWN),
         Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
         Some(Cause::AnotherPerson) => Some(ANOTHER_PERSON),
+        Some(Cause::AnotherRecord) => Some(known::allergy_words::ANOTHER_RECORD.1),
+        Some(Cause::NumberInDoubt) => Some(IN_DOUBT),
         _ => None,
     };
     if let Some(text) = unknown {

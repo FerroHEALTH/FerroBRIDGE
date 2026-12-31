@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use ferrobridge_operator_api::failures::State;
+use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::inbound::event::{Change, DedupeKey, Event};
 use ferrobridge_server::inbound::store::{Claimed, InboxStore, Returned};
 use ferrobridge_server::sources::Source;
@@ -34,6 +36,8 @@ struct Registering {
     /// The source its sender is routed to.
     source: Arc<Source>,
     inbox: InboxStore,
+    /// Where a refused message is listed for a person.
+    failures: Arc<Queue>,
     item: Claimed,
     worker: Uuid,
     _postgres: containers::Postgres,
@@ -70,18 +74,22 @@ impl Registering {
         let item = inbox
             .claim(worker, Duration::from_secs(60), 1)
             .await?
+            .items
             .pop()
             .ok_or("the registration is claimed")?;
         let mut lane = face_settings(true);
         lane.source()["patient_number_system"] = serde_json::json!(PATIENT_SYSTEM);
         lane.listeners.registration_wait = bound;
         lane.inbox = Some(inbox.clone());
+        let failures = Arc::new(Queue::new(store.pool().clone()));
+        lane.failures = Some(Arc::clone(&failures));
         let source = trial::source(&lane, true)?;
         let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
         Ok(Self {
             running: Running::start_with(lane, lookup).await?,
             source,
             inbox,
+            failures,
             item,
             worker,
             _postgres: postgres,
@@ -105,6 +113,15 @@ impl Registering {
         })
         .await?;
         Ok(())
+    }
+}
+
+/// The refused messages that wait for a person.
+fn open() -> Filter {
+    Filter {
+        states: vec![State::NeedsMappingChange],
+        limit: 10,
+        ..Filter::default()
     }
 }
 
@@ -156,6 +173,10 @@ async fn a_result_whose_patient_does_not_arrive_in_time_is_asked_for_again()
         "{ack}"
     );
     assert_eq!(0, started.running.contributions().await);
+    // A sender that does not repeat loses nothing unseen: a person finds the message.
+    let listed = started.failures.page(&open()).await?.failures;
+    let reasons: Vec<&str> = listed.iter().map(|one| one.reason_code.as_str()).collect();
+    assert_eq!(vec!["patient-being-registered"], reasons);
     registered.store(true, Ordering::SeqCst);
     started.settle(Returned::Done).await?;
     let again = started.running.send(&message).await?;
@@ -220,6 +241,7 @@ async fn a_refused_result_is_taken_once_its_registration_was_corrected()
     started.item = inbox
         .claim(started.worker, Duration::from_secs(60), 1)
         .await?
+        .items
         .pop()
         .ok_or("the correction is claimed")?;
     registered.store(true, Ordering::SeqCst);

@@ -28,12 +28,16 @@ use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
 use crate::identity::ehr;
 use crate::identity::person::Person;
-use crate::identity::subject::{PATIENT, Subject};
+use crate::identity::store::{Asked, Store};
+use crate::identity::subject::{PATIENT, Subject, SubjectLink};
 use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Found, Held, Stated};
 
 /// Why nothing is stored for a patient who is not the one that has the number.
 const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this again";
+
+/// Why nothing is stored for a patient whose number is in doubt.
+const IN_DOUBT: &str = "the patient index refused a registration under this patient number, and this differs from the patient it has under it in the given name, the birth date or the sex, or names its patient by the number alone, or states neither a name nor a birth date to compare. Nothing is stored. Look at that registration in the failures queue first. Two persons: give the second one a number of their own, and send this again under it. One patient: have the registration taken, then send this again";
 
 /// What a message does to a composition that stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +99,44 @@ pub(crate) fn another_person() -> Refused {
         Issue::error(IssueType::Conflict).diagnosing(ANOTHER_PERSON),
     )
     .with_cause(Cause::AnotherPerson)
+}
+
+/// Returns the refusal of what is not surely about the one who has the number, while a
+/// registration under it is refused.
+pub(crate) fn in_doubt() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(IN_DOUBT),
+    )
+    .with_cause(Cause::NumberInDoubt)
+}
+
+/// Returns the refusal, for now, of what is not surely about the one who has the number, while a
+/// registration under it is on its way.
+fn before_its_registration() -> Refused {
+    Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        Issue::error(IssueType::Transient).diagnosing(
+            "a registration under this patient number is on its way to the patient index, and this differs from the patient it has under it now, or names its patient by the number alone: nothing is stored; send this again",
+        ),
+    )
+}
+
+/// Returns what `store` holds open about whose the number of `patient` is, a FHIR `Patient`:
+/// nothing for one without a number.
+///
+/// # Errors
+///
+/// Returns the refusal of a store that does not answer.
+pub(crate) async fn asked_whose(
+    (settings, store): (&Settings, &dyn Store),
+    patient: &Value,
+) -> Result<Option<Asked>, Refused> {
+    let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
+        return Ok(None);
+    };
+    let asked = store.asked_whose(&number).await;
+    asked.map_err(|error| store_refusal(&error))
 }
 
 /// What the identity source said of a number before the patient of it was read whole.
@@ -170,23 +212,62 @@ pub(crate) async fn compared(
         );
         held
     };
-    let held = held.map_err(|error| {
-        if let DemographicsError::DomainUnknown(unknown) = &error {
-            return refused(unknown);
-        }
-        let (status, kind) = if error.transient() {
-            (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
-        } else {
-            (StatusCode::BAD_GATEWAY, IssueType::Exception)
-        };
-        let text = ferrohealth_server::run::chain(&error);
-        Refused::new(status, Issue::error(kind).diagnosing(text))
-    })?;
+    let held = held.map_err(|error| unsaid(&error))?;
     Ok(identity.judged((&number, &stated), held).await)
 }
 
+/// Returns the refusal of a write for which the identity source did not say who has the number.
+fn unsaid(error: &DemographicsError) -> Refused {
+    if let DemographicsError::DomainUnknown(unknown) = error {
+        return refused(unknown);
+    }
+    let (status, kind) = if error.transient() {
+        (StatusCode::SERVICE_UNAVAILABLE, IssueType::Transient)
+    } else {
+        (StatusCode::BAD_GATEWAY, IssueType::Exception)
+    };
+    let text = ferrohealth_server::run::chain(error);
+    Refused::new(status, Issue::error(kind).diagnosing(text))
+}
+
+/// Compares `patient` as [`compared`] does while a registration under their number is open, and
+/// always asks: one difference, or nothing to compare, is [`Compared::InDoubt`].
+///
+/// # Errors
+///
+/// Returns the refusals of [`compared`].
+pub(crate) async fn compared_while_open(
+    settings: &Settings,
+    patient: &Value,
+    on_behalf: &OnBehalfOf,
+) -> Result<Found, Refused> {
+    let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
+        return Ok(Compared::Same.into());
+    };
+    let identity = settings.subject.identity();
+    let held = identity.held(&number, on_behalf).await;
+    let held = held.map_err(|error| unsaid(&error))?;
+    let stated = Stated::of(patient);
+    Ok(identity.judged_while_open((&number, &stated), held).await)
+}
+
+/// Returns the number `resource` names its patient by, `None` when it names them otherwise, or by
+/// one the caller may not name, which is refused where the subject is read.
+fn number_alone(link: &SubjectLink, resource: &Value) -> Option<SourceIdentifier> {
+    let named = resource
+        .get("subject")
+        .or_else(|| resource.get("patient"))?;
+    let identifier = named.get("identifier")?;
+    let system = identifier.get("system").and_then(Value::as_str);
+    let value = identifier.get("value").and_then(Value::as_str)?;
+    match link.identified(system, value) {
+        Ok(Subject::Identified(number)) => Some(number),
+        Ok(Subject::Patient(_)) | Err(_) => None,
+    }
+}
+
 /// Returns each `Patient` among `resources` and contained in one of them.
-pub(crate) fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
+fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec<&'a Value> {
     let with_contained = resources.flat_map(|resource| {
         let contained = resource.get("contained").and_then(Value::as_array);
         std::iter::once(resource).chain(contained.unwrap_or_default())
@@ -196,7 +277,64 @@ pub(crate) fn patients_in<'a>(resources: impl Iterator<Item = &'a Value>) -> Vec
         .collect()
 }
 
+/// Returns the refusal of the rest of a message whose number names another record than the one
+/// an earlier delivery was stored in.
+fn another_record() -> Refused {
+    Refused::new(
+        StatusCode::CONFLICT,
+        Issue::error(IssueType::Conflict).diagnosing(
+            "a part of this was stored in another record than the one the patient number names now, so the rest is not stored",
+        ),
+    )
+    .with_cause(Cause::AnotherRecord)
+}
+
 impl Ingest<'_> {
+    /// Returns this ingest asking the identity source on behalf of
+    /// `on_behalf`; the default asks for the bridge itself.
+    #[must_use]
+    pub fn with_on_behalf(mut self, on_behalf: OnBehalfOf) -> Self {
+        self.on_behalf = on_behalf;
+        self
+    }
+
+    /// Returns this ingest storing only what is missing of a message of which a part is stored
+    /// in each of `ehrs`.
+    #[must_use]
+    pub(crate) fn beside_what_is_in(mut self, ehrs: Vec<EhrId>) -> Self {
+        self.stored_in = ehrs;
+        self
+    }
+
+    /// Refuses to store what is missing of a message when `person` has not each EHR a part of
+    /// it is stored in. The EHRs of who was merged into `person` are theirs.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` with [`Cause::AnotherRecord`], and the refusals of `Ingest::ehrs_of`.
+    async fn is_where_it_was(&self, person: &Person) -> Result<(), Refused> {
+        if self.stored_in.is_empty() {
+            return Ok(());
+        }
+        let own = self.ehrs_of(person).await?;
+        let is_theirs = self.stored_in.iter().all(|ehr| own.contains(ehr));
+        is_theirs.then_some(()).ok_or_else(another_record)
+    }
+
+    /// Returns this ingest storing nothing for a patient who is not surely the one who has the
+    /// number, but refusing with `unsure` when there is one. What stands already is found and
+    /// answered as before.
+    #[must_use]
+    pub(crate) fn storing_nothing_for(mut self, unsure: Option<Refused>) -> Self {
+        self.unsure = unsure;
+        self
+    }
+
+    /// Refuses to store anything more while the patient is not surely the one who has the number.
+    pub(super) fn refuse_the_unsure(&self) -> Result<(), Refused> {
+        self.unsure.clone().map_or(Ok(()), Err)
+    }
+
     /// Returns the person `subject` is, its pseudonym asked of the identity
     /// source, with the number it was asked with.
     pub(super) async fn person_of(&self, subject: Subject) -> Result<Named, Refused> {
@@ -221,17 +359,47 @@ impl Ingest<'_> {
         self.person_of(self.subject_of(patient)?).await
     }
 
-    /// Refuses a write that names `patients` when one of them is another person than the one who
-    /// has their number at the identity source.
+    /// Refuses a write of `resources` when a patient it names is another person than the one who
+    /// has their number at the identity source. While a registration under a number is open, a
+    /// resource that names its patient by that number alone says nothing to compare.
     ///
     /// # Errors
     ///
-    /// Returns a `409` with [`Cause::AnotherPerson`], and the refusals of [`compared`].
-    pub(crate) async fn about_the_holder(&self, patients: &[&Value]) -> Result<(), Refused> {
-        for patient in patients {
-            let found = compared(self.settings, (patient, None), &self.on_behalf).await?;
-            if found.compared == Compared::Another {
-                return Err(another_person());
+    /// Returns a `409` with [`Cause::AnotherPerson`] or [`Cause::NumberInDoubt`], a `503` while a
+    /// registration that can settle it is on its way, and the refusals of [`compared`] and
+    /// [`asked_whose`].
+    pub(crate) async fn about_the_holder(&self, resources: &[&Value]) -> Result<(), Refused> {
+        let patients = patients_in(resources.iter().copied());
+        for patient in &patients {
+            let asked = asked_whose((self.settings, self.store), patient).await?;
+            let found = if asked.is_some() {
+                compared_while_open(self.settings, patient, &self.on_behalf).await?
+            } else {
+                compared(self.settings, (patient, None), &self.on_behalf).await?
+            };
+            match found.compared {
+                Compared::Another => return Err(another_person()),
+                Compared::InDoubt if asked == Some(Asked::Coming) => {
+                    return Err(before_its_registration());
+                }
+                Compared::InDoubt => return Err(in_doubt()),
+                Compared::Same | Compared::OtherName | Compared::OtherBirth => {}
+            }
+        }
+        let link = &self.settings.subject;
+        for number in resources.iter().filter_map(|one| number_alone(link, one)) {
+            let is_carried = patients.iter().any(|patient| {
+                let own = link.patient(patient);
+                matches!(own, Ok(Subject::Identified(own)) if is_one_number(&own, &number))
+            });
+            if is_carried {
+                continue;
+            }
+            let asked = self.store.asked_whose(&number).await;
+            match asked.map_err(|error| store_refusal(&error))? {
+                None => {}
+                Some(Asked::Coming) => return Err(before_its_registration()),
+                Some(Asked::Here) => return Err(in_doubt()),
             }
         }
         Ok(())
@@ -529,12 +697,13 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns a `409` when it is no EHR of `person` and when it is two, and
-    /// the refusals of `Ingest::ehrs_of`.
+    /// the refusals of `Ingest::is_where_it_was`.
     pub(super) async fn changed_in(
         &self,
         person: &Person,
         mapped: &[Mapped],
     ) -> Result<Option<EhrId>, Refused> {
+        self.is_where_it_was(person).await?;
         let mut standing = Vec::new();
         for entry in mapped {
             if let Some(update) = self.updates.get(&entry.position) {

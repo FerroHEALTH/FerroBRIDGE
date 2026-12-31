@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use ferrobridge_hl7v2::parse::{Location, Message};
 use fhir_types::codec::Value;
 
-use crate::facade::ingest::Ingested;
 use crate::facade::ingest::arrived::Arrived;
 use crate::facade::ingest::trial::Trial;
+use crate::facade::ingest::{Ingested, Refused};
 use crate::failures::same_patient::Decision;
 use crate::hl7v2::correction::held::HeldBack;
 use crate::hl7v2::known::beside::Looked;
@@ -22,6 +22,7 @@ use crate::hl7v2::untold::fields::SOURCE;
 use crate::hl7v2::{
     absent, answer, collection, correction, known, local_values, remarks, times, units, untold,
 };
+use crate::identity::store::Asked;
 
 /// What a sender is told of a value or a specimen type that is stored, which is not said of
 /// one that is not.
@@ -49,6 +50,12 @@ pub struct Tally {
     pub beside: Vec<(usize, Location)>,
     /// The digest of the two people that share its number, when its patient is another person.
     pub people: Option<String>,
+    /// What was open about whose its number is before its own registration was handed on.
+    pub(in crate::hl7v2) asked_before: Option<Asked>,
+    /// What a message that was stored before is refused with when it would store more.
+    pub(in crate::hl7v2) unsure: Option<Refused>,
+    /// How many resources of each kind a message brings that is refused for its number.
+    pub holds: Option<String>,
     /// What an operator said of a refused message: that both are one patient.
     pub(crate) said: Option<Decision>,
     /// The places of the amounts that are not known, and of the units beside them.

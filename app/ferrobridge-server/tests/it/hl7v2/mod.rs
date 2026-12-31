@@ -841,6 +841,7 @@ mod facility;
 mod feeder_audit;
 mod handed_on;
 mod held_codes;
+mod in_doubt;
 mod intake;
 mod known;
 mod laboratory;

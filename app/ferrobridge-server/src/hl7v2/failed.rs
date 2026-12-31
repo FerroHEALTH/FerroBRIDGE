@@ -89,13 +89,14 @@ pub(super) fn before_mapping(code: Code, errors: &[Error]) -> Option<(&'static s
 
 /// Keeps the message `bytes` the face answered `code` in the failures
 /// `queue`, with `reason` or, without one, what its code says. `standing` is the order that
-/// was refused for what a composition holds, and the version of that one.
+/// was refused for what a composition holds, and the version of that one, and `holds` is how many
+/// resources of each kind a message brings that is refused for its number.
 pub(super) async fn queued(
     (queue, store): (&Queue, &dyn Store),
     bytes: &[u8],
     header: Option<&Header>,
     (code, reason): (Code, Option<(&'static str, &'static str)>),
-    (standing, people): (Option<&(Location, String)>, Option<&str>),
+    (standing, people, holds): (Option<&(Location, String)>, Option<&str>, Option<&str>),
 ) {
     let control_id = header.and_then(Header::control_id);
     let record_key = key_of(store, bytes, control_id);
@@ -104,6 +105,10 @@ pub(super) async fn queued(
     let reason = standing.map_or(Cow::Borrowed(reason), |(order, _)| {
         Cow::Owned(format!("{order}: {reason}"))
     });
+    let reason = match holds {
+        Some(holds) => Cow::Owned(format!("{reason}. The message holds: {holds}")),
+        None => reason,
+    };
     let failed = crate::failures::Failed {
         lane: ferrobridge_operator_api::failures::Lane::Hl7v2,
         record_key: &record_key,
@@ -213,7 +218,7 @@ pub(super) async fn noted(
     if !answered.open.is_empty() {
         listed(queue, header, &answered.open).await;
     }
-    if answered.code == Code::Accept {
+    if answered.is_taken {
         taken(queue, store, message, header).await;
     } else if answered.open.is_empty() && !answered.is_listed {
         let refusal = (answered.code, answered.reason);
@@ -222,7 +227,11 @@ pub(super) async fn noted(
             message,
             header,
             refusal,
-            (answered.standing.as_ref(), answered.people.as_deref()),
+            (
+                answered.standing.as_ref(),
+                answered.people.as_deref(),
+                answered.holds.as_deref(),
+            ),
         )
         .await;
     }

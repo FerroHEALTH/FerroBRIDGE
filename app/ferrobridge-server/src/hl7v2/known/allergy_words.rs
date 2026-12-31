@@ -4,7 +4,38 @@
 //! What a sender and the failures queue are told of an allergy. No specification
 //! governs the words: our own design.
 
+use std::borrow::Cow;
+
+use super::answer::LEFT_OUT_BEFORE;
 use crate::failures::words::{IN_WORDS, IN_WORDS_BESIDE};
+
+/// How the words begin of an allergy that is in no record.
+const NOT_STORED: &str = "this allergy is not stored, and the rest of the message is: ";
+
+/// How they begin where the message changes one that stands.
+const OUT_OF_DATE: &str = "this change of an allergy is not stored, and the rest of the message is. In the record the earlier entry stands and is out of date: ";
+
+/// What is told of an allergy left out beside others, where nothing says which are at fault.
+const REFUSED_AMONG_OTHERS: (&str, &str) = (
+    REFUSED,
+    "this allergy is not stored, and the rest of the message is: the CDR refuses allergies of this message and did not say of this one whether it does, so it was left out with them. When nobody is named who recorded it (EVN-5), the CDR can ask for that: the sender names somebody, or the sending system stands as the author, with the grant for it in the CDR and `device_identifier_issuer` in the source. Once the cause is put right, send the same message again: it stores what is missing, and nothing twice. An allergy that is wrong itself has to come corrected, in a new message",
+);
+
+/// What the queue lists an allergy under that was left out for a refusal of the CDR.
+const REFUSED: &str = "allergy-refused";
+
+/// What is told of an allergy that the first delivery of its message was stored without.
+const ALLERGY_LEFT_OUT: (&str, &str) = (
+    LEFT_OUT_BEFORE.0,
+    "this allergy is not stored, and the rest of the message is: the first delivery was stored without it and was not acknowledged. Send the same message again: it stores what is missing, and nothing twice",
+);
+
+/// What the queue lists a message under, and what is told of it, that comes again for a missing
+/// allergy after its patient number went to another record.
+pub(in crate::hl7v2) const ANOTHER_RECORD: (&str, &str) = (
+    "number-names-another-record",
+    "a part of this message is stored, and its patient number names another record now, so what is missing is not stored. Find out whom the message is about. When the patient index is wrong, correct it and send the same message again. When the first part is in the record of somebody else, move it to the right record first and send the same message again. When it is in the right record and the number was given to somebody else since, do not send the message again: take it off the error list of the sender, enter what is missing by hand in the record of the patient the message is about, and close the entry",
+);
 
 /// What a person or a sender is told of an allergy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +82,8 @@ pub enum Word {
     NoTemplate,
     /// The CDR refuses its content.
     Refused,
+    /// The CDR refuses it or others of the message, and nothing says which.
+    RefusedAmongOthers,
     /// A person has to decide first in whose record the one that stands belongs.
     Awaits,
     /// An earlier message with the same allergen is in the CDR and not finished.
@@ -59,9 +92,34 @@ pub enum Word {
     OtherRecord,
     /// The one that stands could not be changed or deleted.
     NotChanged,
+    /// The first delivery of the message was stored without it, and its answer was lost.
+    LeftOutBefore,
 }
 
 impl Word {
+    /// Whether the record is without the allergy, or without its change, until a person puts
+    /// the cause right, so that the message is answered as one that is not stored whole.
+    pub(super) const fn is_missing(self) -> bool {
+        matches!(
+            self,
+            Self::NoTemplate
+                | Self::Refused
+                | Self::RefusedAmongOthers
+                | Self::LeftOutBefore
+                | Self::Unfinished
+                | Self::NotChanged
+        )
+    }
+
+    /// Returns what is told of an allergy, which `is_change` says changes one that stands.
+    pub(super) fn said(self, is_change: bool) -> Cow<'static, str> {
+        let (_, told) = self.told();
+        let why = told.strip_prefix(NOT_STORED).filter(|_| is_change);
+        why.map_or(Cow::Borrowed(told), |why| {
+            Cow::Owned(format!("{OUT_OF_DATE}{why}"))
+        })
+    }
+
     /// Returns the field of the allergy it is about.
     pub(super) const fn field(self) -> usize {
         match self {
@@ -153,11 +211,11 @@ impl Word {
             ),
             Self::NoTemplate => (
                 "allergy-without-template",
-                "this allergy is not stored, and the rest of the message is: the CDR does not serve the template ferrobridge_patient_summary.v1.1.0 that an allergy is stored on. Once it does, the sender has to state this allergy again in a new message, since this one counts as received",
+                "this allergy is not stored, and the rest of the message is: the CDR does not serve the template ferrobridge_patient_summary.v1.1.0 that an allergy is stored on. Once it does, send the same message again: it stores what is missing, and nothing twice",
             ),
             Self::Refused => (
-                "allergy-refused",
-                "this allergy is not stored, and the rest of the message is: the CDR refuses its content. When nobody is named who recorded it (EVN-5), the CDR can ask for that: the sender names somebody, or the sending system stands as the author, with the grant for it in the CDR and `device_identifier_issuer` in the source. Then the sender has to state it again, corrected where it is wrong, in a new message, since this one counts as received",
+                REFUSED,
+                "this allergy is not stored, and the rest of the message is: the CDR refuses its content. When nobody is named who recorded it (EVN-5), the CDR can ask for that: the sender names somebody, or the sending system stands as the author, with the grant for it in the CDR and `device_identifier_issuer` in the source. Once the cause is put right, send the same message again: it stores what is missing, and nothing twice. An allergy that is wrong itself has to come corrected, in a new message",
             ),
             Self::Awaits => (
                 "allergy-awaits-decision",
@@ -165,15 +223,17 @@ impl Word {
             ),
             Self::Unfinished => (
                 "allergy-awaits-earlier-message",
-                "this allergy is not stored, and the rest of the message is: an earlier message with the same allergen for this patient is in the record and was not acknowledged, so the record may hold the allergy already. Once the sender sent that message again, it has to state this one again in a new message, since this one counts as received",
+                "this allergy is not stored, and the rest of the message is: an earlier message with the same allergen for this patient is in the record and was not acknowledged, so the record may hold the allergy already. Have the sender send that message again first and then this one: it stores what is missing, and nothing twice",
             ),
             Self::OtherRecord => (
                 "allergy-in-other-record",
                 "this changes or deletes an allergy that stands in the other record of a merged patient than the rest of the message goes into: that allergy is unchanged, and the rest of the message is stored, so correct it by hand",
             ),
+            Self::RefusedAmongOthers => REFUSED_AMONG_OTHERS,
+            Self::LeftOutBefore => ALLERGY_LEFT_OUT,
             Self::NotChanged => (
                 "allergy-not-changed",
-                "this changes or deletes an allergy that stands, and the change was refused, since somebody else wrote it meanwhile or a message cannot replace what it holds: that allergy is unchanged, and the rest of the message is stored, so look which of the two holds and correct the record by hand",
+                "this changes or deletes an allergy that stands, and the change was refused, since somebody else wrote it meanwhile or a message cannot replace what it holds: that allergy is unchanged and may be out of date, and the rest of the message is stored. Send the same message again, and when this comes back, look which of the two holds and correct the record by hand. Once it is corrected by hand, do not send it again: take it off the error list of the sender, and close the entry",
             ),
         }
     }

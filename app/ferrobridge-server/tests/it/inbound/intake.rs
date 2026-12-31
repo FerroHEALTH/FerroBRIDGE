@@ -106,7 +106,8 @@ async fn a_verified_event_is_stored_and_a_repeat_changes_nothing() -> Result<(),
     assert_eq!(1, inbox.pending(source.id).await?);
     let claimed = inbox
         .claim(uuid::Uuid::new_v4(), Duration::from_secs(30), 10)
-        .await?;
+        .await?
+        .items;
     assert_eq!(1, claimed[0].generation, "the repeat stored nothing");
     Ok(())
 }

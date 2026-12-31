@@ -13,16 +13,19 @@
 use std::error::Error;
 
 use axum::body::Body;
+use ferrobridge_server::identity::store::Asked;
 use ferrobridge_server::identity_source::holder::WhoHas;
 use http::{Request, StatusCode, header};
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use serde_json::{Value, json};
 use wiremock::{Mock, ResponseTemplate, matchers};
 
-use super::stub::{ECHOED, Echo, mount_echo, mount_ehr, mount_read, mount_version_two};
+use super::stub::{
+    ECHOED, Echo, mount_create, mount_echo, mount_ehr, mount_read, mount_version_two,
+};
 use super::{
     EHR_ID, VERSION_ONE, call, condition, create_one, ehr_body, harness, harness_remembering,
-    named, revised_condition,
+    named, post_condition, revised_condition,
 };
 use crate::pseudonym_cache::confirmed;
 use crate::support::{PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, mount_holder, pseudonym_answer};
@@ -230,5 +233,119 @@ async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before(
     assert_eq!(1, harness.received("POST", &first).await, "{answer}");
     let next = format!("/ehr/{NEXT_EHR}/contribution");
     assert_eq!(1, harness.received("POST", &next).await, "{answer}");
+    Ok(())
+}
+
+/// Posts `body` to `path` while the number is of `holder` and `asked` is open about it, and returns
+/// the answer and how much was committed.
+async fn posted_while_open(
+    asked: Asked,
+    (path, body): (&str, &Value),
+    holder: (&str, &str),
+) -> Result<(StatusCode, Value, usize), Box<dyn Error>> {
+    let harness = harness().await;
+    let number = SourceIdentifier::new(PATIENT_SYSTEM, "synthetic-number".into())?;
+    harness.store.ask_whose(&number, asked)?;
+    mount_ehr(&harness.cdr).await;
+    mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+    mount_holder(&harness.cdr, holder, 1).await;
+    let request = Request::post(path)
+        .header(header::CONTENT_TYPE, "application/fhir+json")
+        .body(Body::from(body.to_string()))?;
+    let (status, answer) = call(harness.app(), request).await?;
+    let committed = harness
+        .received("POST", &format!("/ehr/{EHR_ID}/contribution"))
+        .await;
+    Ok((status, answer, committed))
+}
+
+#[tokio::test]
+async fn one_difference_holds_a_write_while_a_registration_is_open() -> Result<(), Box<dyn Error>> {
+    for (asked, expected) in [
+        (Asked::Here, StatusCode::CONFLICT),
+        (Asked::Coming, StatusCode::SERVICE_UNAVAILABLE),
+    ] {
+        for holder in [(OTHER.0, NAMED.1), (NAMED.0, OTHER.1), ("", "")] {
+            for (named, path, body) in writes() {
+                let (status, answer, committed) =
+                    posted_while_open(asked, (path, &body), holder).await?;
+                let told = format!("{named}, {asked:?}, {holder:?}: {answer}");
+                assert_eq!(expected, status, "{told}");
+                assert_eq!(0, committed, "{told}");
+                for value in [OTHER.0, OTHER.1, NAMED.0, NAMED.1, "synthetic-number"] {
+                    assert!(
+                        !answer.to_string().contains(&format!("{value}\"")),
+                        "{told}"
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_for_who_has_the_number_is_stored_while_a_registration_is_open()
+-> Result<(), Box<dyn Error>> {
+    for asked in [Asked::Here, Asked::Coming] {
+        for (named, path, body) in writes() {
+            let (status, answer, _) = posted_while_open(asked, (path, &body), NAMED).await?;
+            assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
+            assert_ne!(StatusCode::SERVICE_UNAVAILABLE, status, "{named}: {answer}");
+        }
+    }
+    Ok(())
+}
+
+/// The writes that name their patient by the number alone: a resource, and an entry of a
+/// transaction.
+fn numbered() -> Vec<(&'static str, &'static str, Value)> {
+    let mut condition = condition();
+    condition["subject"] =
+        json!({"identifier": {"system": PATIENT_SYSTEM, "value": "synthetic-number"}});
+    let entry = json!({"resource": condition, "request": {"method": "POST", "url": "Condition"}});
+    vec![
+        (
+            "an entry",
+            "/fhir",
+            json!({"resourceType": "Bundle", "type": "transaction", "entry": [entry]}),
+        ),
+        ("alone", "/fhir/Condition", condition),
+    ]
+}
+
+#[tokio::test]
+async fn a_write_by_the_number_alone_is_held_while_a_registration_is_open()
+-> Result<(), Box<dyn Error>> {
+    for (asked, expected) in [
+        (Asked::Here, StatusCode::CONFLICT),
+        (Asked::Coming, StatusCode::SERVICE_UNAVAILABLE),
+    ] {
+        for (named, path, body) in numbered() {
+            let (status, answer, committed) =
+                posted_while_open(asked, (path, &body), NAMED).await?;
+            assert_eq!(expected, status, "{named}, {asked:?}: {answer}");
+            assert_eq!(0, committed, "{named}, {asked:?}: {answer}");
+            assert!(!answer.to_string().contains("synthetic-number"), "{answer}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_by_the_number_alone_is_stored_while_nothing_is_open() -> Result<(), Box<dyn Error>>
+{
+    let mut writes = numbered().into_iter();
+    let (_, path, body) = writes.next().ok_or("the transaction")?;
+    let (status, answer, committed, _) = posted((path, &body), NAMED).await?;
+    assert!(status.is_success(), "an entry: {status} {answer}");
+    assert_eq!(1, committed, "an entry: {answer}");
+
+    let (_, _, alone) = writes.next().ok_or("the resource")?;
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let (status, answer) = call(harness.app(), post_condition(&alone)).await?;
+    assert_eq!(StatusCode::CREATED, status, "alone: {answer}");
     Ok(())
 }

@@ -110,6 +110,8 @@ pub(super) struct Ready {
     pub(super) allergies: Vec<known::allergies::Place>,
     /// The identifier of the message in the bridge.
     control: ItemId,
+    /// What it is refused with when it was stored before and would store more.
+    unsure: Option<Refused>,
     /// What the message holds in every replica while it is stored.
     pub(super) underway: Arc<Held>,
 }
@@ -150,6 +152,7 @@ impl Ready {
             .ingest_under(client, &self.settings)
             .with_references(references)
             .with_hold(self.underway.as_ref())
+            .storing_nothing_for(self.unsure.clone())
             .changing_its_own()
             .with_original_contents(contents);
         let responsible = self.responsible.clone();
@@ -168,6 +171,9 @@ pub(super) fn references_of(bundle: &Value) -> BundleReferences<'static> {
 pub(super) struct Answered {
     /// The acknowledgment code.
     pub(super) code: Code,
+    /// Whether the message is stored: each one answered `AA`, and one answered `AE` for an
+    /// allergy alone that is in no record.
+    pub(super) is_taken: bool,
     /// The acknowledgment's bytes.
     pub(super) reply: Vec<u8>,
     /// The reason code and the reason a refusal enters the failures queue
@@ -185,6 +191,8 @@ pub(super) struct Answered {
     pub(super) used: Option<String>,
     /// The digest of the two people that share its number, when it is refused for that.
     pub(super) people: Option<String>,
+    /// How many resources of each kind it brings then.
+    pub(super) holds: Option<String>,
     /// What it lists of the patient, beside the message itself when that is refused.
     pub(super) patient: Vec<Open>,
 }
@@ -198,6 +206,7 @@ impl Answered {
     ) -> Self {
         Self {
             code,
+            is_taken: matches!(code, Code::Accept),
             reply,
             reason,
             standing: None,
@@ -206,6 +215,7 @@ impl Answered {
             settled: Vec::new(),
             used: None,
             people: None,
+            holds: None,
             patient: Vec::new(),
         }
     }
@@ -330,7 +340,7 @@ impl Face {
             stamped,
             routed.mllp().log_outcomes,
         )?;
-        if answered.code == Code::Accept {
+        if answered.is_taken {
             let named = &routed.mllp().tests_without_unit;
             let tests = unitless::seen(inbound.parsed().message(), &tally, named);
             self.saw(routed, &tests).await;
@@ -382,18 +392,19 @@ impl Face {
         }
         let standing = refused_for(settled, tally);
         let standing = standing.map(|(order, version)| (order, version.to_owned()));
+        let is_taken = answer::acknowledgment(settled).0 == Code::Accept;
         let open = match settled {
             Settled::Known(refusal) => refusal.open.clone(),
-            _ if code == Code::Accept => tally.open.clone(),
+            _ if is_taken => tally.open.clone(),
             _ => Vec::new(),
         };
         let brought = &tally.listing.settled;
-        let is_taken = code == Code::Accept;
         let said = tally.said.as_ref();
         let of_another = said.filter(|said| is_taken && !said.is_of_this);
         match inbound.answer(code, &errors, stamped.stamp()) {
             Ok(reply) => Some(Answered {
                 code,
+                is_taken,
                 reply,
                 open,
                 is_listed: settled.disputed().is_some_and(Disputed::is_listed),
@@ -401,6 +412,7 @@ impl Face {
                 used: of_another.map(|said| said.record_key.clone()),
                 patient: tally.patient.clone(),
                 people: tally.people.clone(),
+                holds: tally.holds.clone(),
                 reason,
                 standing,
             }),
@@ -516,7 +528,7 @@ impl Face {
     /// # Errors
     ///
     /// Returns the refusals of `Face::named`, of [`checked`], of `Face::is_the_holder`, of the
-    /// patient events, of `Face::edited` and of `Face::visit`.
+    /// patient events, of `Face::brings_to_the_holder`, of `Face::edited` and of `Face::visit`.
     pub(super) async fn ready(
         &self,
         inbound: &Inbound,
@@ -570,16 +582,19 @@ impl Face {
             patient.death.tell(patient.key.as_deref(), tally);
         }
         let visit = visit.map_err(Settled::Visit)?;
+        let brought = (message, &bundle, &key);
+        let judged = self.brings_to_the_holder(brought, (routed, run), tally);
+        let judged = judged.await;
+        if judged.is_err() && visit.is_some() {
+            patient.death.tell(patient.key.as_deref(), tally);
+        }
+        judged?;
         if let Some(due) = &visit {
             due.tell(tally);
         } else {
             tally.visit_unkept = stored::unkept(message, sender_of(routed));
         }
-        tally.about.visit = match visit.as_ref().map(stored::Due::change) {
-            Some(stored::Change::Withdrawn) => untold::Visit::Answered,
-            Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
-            Some(stored::Change::Unchanged) | None => untold::Visit::Named,
-        };
+        tally.about.visit = visit_of(visit.as_ref());
         tally.about.is_death_told = visit.is_some() || is_death_told(patient.registration, tally);
         tally.about.disposition =
             disposition::of(message, self.terminology.as_ref().map(Terminology::client)).await;
@@ -617,6 +632,7 @@ impl Face {
             types,
             allergies,
             control: control_item,
+            unsure: tally.unsure.take(),
         };
         Ok((ready, visit))
     }
@@ -709,7 +725,8 @@ fn refused_for<'s>(settled: &'s Settled, tally: &Tally) -> Option<(Location, &'s
 /// reasons `tally` holds why the message's visit, a specimen or something it
 /// says of a report is not kept: a warning beside an `AA`, as for a time nobody
 /// states, and for a visit the first error of a message nothing takes. What is
-/// kept as text is named beside an `AA` too.
+/// kept as text is named beside an `AA` too. An allergy that is in no record makes the
+/// `AA` an `AE`, and is named first.
 pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Error>) {
     let (code, mut errors) = answer::acknowledgment(settled);
     if let (Some((order, _)), Some(first)) = (refused_for(settled, tally), errors.first_mut()) {
@@ -789,6 +806,13 @@ pub(super) fn answered(settled: &Settled, tally: &Tally) -> (Code, Vec<ack::Erro
     if let Some(why) = left_out.filter(|_| code == Code::Accept) {
         errors.push(answer::left_aside(vec![Location::segment("OBR", 1)], why));
     }
+    if code == Code::Accept {
+        let missing = known::answer::missing(&tally.notes);
+        if !missing.is_empty() {
+            errors.splice(0..0, missing);
+            return (Code::Error, errors);
+        }
+    }
     (code, errors)
 }
 
@@ -816,6 +840,15 @@ pub(super) fn registered(refused: Refused, message: &Message, event: Registratio
         },
         Registration::NoIntake => Settled::NoIntake,
         Registration::Death | Registration::None => Settled::Refused(refused),
+    }
+}
+
+/// Returns what the answer tells of what a message does to its `visit`.
+fn visit_of(visit: Option<&stored::Due>) -> untold::Visit {
+    match visit.map(stored::Due::change) {
+        Some(stored::Change::Withdrawn) => untold::Visit::Answered,
+        Some(stored::Change::Opened | stored::Change::Changed) => untold::Visit::Written,
+        Some(stored::Change::Unchanged) | None => untold::Visit::Named,
     }
 }
 

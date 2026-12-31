@@ -38,6 +38,24 @@ impl Claim<'_> {
     /// Returns the statement that takes the due rows and marks them.
     #[must_use]
     pub fn statement(&self) -> String {
+        let (due, taken) = self.parts();
+        format!("WITH {due} {taken}")
+    }
+
+    /// Returns the statement that does the same and answers one row at least: the time of the
+    /// claim in microseconds, then `columns` of a claimed row, or nulls when none was due.
+    #[must_use]
+    pub fn statement_with_time(&self, columns: &str) -> String {
+        let (due, taken) = self.parts();
+        format!(
+            "WITH {due}, taken AS ({taken}) \
+             SELECT (extract(epoch FROM now()) * 1000000)::bigint, {columns} \
+             FROM (VALUES (1)) AS one LEFT JOIN taken ON true"
+        )
+    }
+
+    /// Returns the part that locks the due rows, and the one that marks them.
+    fn parts(&self) -> (String, String) {
         let keys = self.keys.join(", ");
         let same = self
             .keys
@@ -45,17 +63,21 @@ impl Claim<'_> {
             .map(|key| format!("claimed.{key} = due.{key}"))
             .collect::<Vec<_>>()
             .join(" AND ");
-        format!(
-            "WITH due AS MATERIALIZED (SELECT {keys} FROM {table} WHERE ({due}) \
-             ORDER BY {order} LIMIT {limit} FOR UPDATE SKIP LOCKED) \
-             UPDATE {table} claimed SET {mark} FROM due WHERE {same} RETURNING {returning}",
+        let due = format!(
+            "due AS MATERIALIZED (SELECT {keys} FROM {table} WHERE ({due}) \
+             ORDER BY {order} LIMIT {limit} FOR UPDATE SKIP LOCKED)",
             table = self.table,
             due = self.due,
             order = self.order,
             limit = self.limit,
+        );
+        let taken = format!(
+            "UPDATE {table} claimed SET {mark} FROM due WHERE {same} RETURNING {returning}",
+            table = self.table,
             mark = self.mark,
             returning = self.returning,
-        )
+        );
+        (due, taken)
     }
 }
 

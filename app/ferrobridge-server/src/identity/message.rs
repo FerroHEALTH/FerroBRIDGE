@@ -38,6 +38,9 @@ pub struct MessageKey {
     id: ExternalResourceId,
     /// The digest of the content, in lower-case hexadecimal.
     digest: String,
+    /// The entry its CONTRIBUTION is named by: the first one, or for the rest of a message
+    /// that was stored in part the first one of the rest.
+    named_by: usize,
 }
 
 impl MessageKey {
@@ -72,7 +75,24 @@ impl MessageKey {
                 .flat_map(|byte| [byte >> 4, byte & 0x0f])
                 .filter_map(|nibble| char::from_digit(u32::from(nibble), 16))
                 .collect(),
+            named_by: 0,
         })
+    }
+
+    /// Returns the key of what is left of the message, of which `position` is the first
+    /// entry, so that the CDR takes it in a CONTRIBUTION beside the one it holds.
+    #[must_use]
+    pub fn of_the_rest(&self, position: usize) -> Self {
+        Self {
+            named_by: position,
+            ..self.clone()
+        }
+    }
+
+    /// Whether it names what is left of a message that was stored in part.
+    #[must_use]
+    pub const fn is_of_the_rest(&self) -> bool {
+        self.named_by != 0
     }
 
     /// Returns the sender with its message control id.
@@ -87,15 +107,19 @@ impl MessageKey {
         &self.digest
     }
 
-    /// Returns the uid of the CONTRIBUTION the message is stored in, the same
-    /// one each time it is sent.
+    /// Returns the uid of the CONTRIBUTION the message, or what is left of it, is stored in,
+    /// the same one each time it is sent.
     ///
     /// The CDR takes a uid once (ITS-REST 1.1.0, `contribution_create`: a `409`
     /// for one it holds), so a message whose answer was lost is found again and
     /// never stored twice.
     #[must_use]
     pub fn contribution(&self, store: &dyn Store) -> String {
-        own_uid(store, CONTRIBUTION, &self.entry(0).storage_key())
+        own_uid(
+            store,
+            CONTRIBUTION,
+            &self.entry(self.named_by).storage_key(),
+        )
     }
 
     /// Returns the source key of the entry at `position` of the Bundle the

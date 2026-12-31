@@ -26,10 +26,12 @@ mod rows;
 use std::sync::Arc;
 
 use ihe_iti::pixm::identifier::SourceIdentifier;
+use secrecy::ExposeSecret as _;
 use sqlx::Row as _;
 use sqlx::postgres::PgPool;
 
 use crate::cdr::ids::EhrId;
+use crate::hl7v2::wait::Standing;
 use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
@@ -44,11 +46,13 @@ use crate::identity::record::Identifier;
 use crate::identity::record::IdentifierQuery;
 use crate::identity::record::SourceVersion;
 use crate::identity::record::SystemMatch;
+use crate::identity::store::Asked;
 use crate::identity::store::EntryWrite;
 use crate::identity::store::NumbersOf;
 use crate::identity::store::Store;
 use crate::identity::store::StoreError;
 use crate::identity::store::identified_id;
+use crate::inbound::store::InboxStore;
 use crate::store::listen::Listened;
 use crate::store::seal::{KeyId, SealKeys};
 use rows::checked;
@@ -252,6 +256,19 @@ impl Store for StateStore {
 
     fn listened(&self) -> Option<Arc<Listened>> {
         self.copy.as_ref().map(IdentityCopy::listened)
+    }
+
+    async fn asked_whose(&self, number: &SourceIdentifier) -> Result<Option<Asked>, StoreError> {
+        let named = [(number.system(), number.value().expose_secret())];
+        let standing = InboxStore::new(self.pool.clone()).standing(&named).await;
+        let standing = standing.map_err(|source| StoreError::Database {
+            source: Box::new(source),
+        })?;
+        Ok(match standing {
+            Standing::None | Standing::Applied => None,
+            Standing::Coming => Some(Asked::Coming),
+            Standing::Parked(_) => Some(Asked::Here),
+        })
     }
 
     async fn numbers_of(
@@ -814,6 +831,7 @@ mod tests {
         assert!(refused(&map.committed(&source).await));
         let number = SourceIdentifier::new("urn:oid:2.999.1", "n-1".into()).expect("a number");
         assert!(refused(&map.numbers_of("u").await));
+        assert!(refused(&map.asked_whose(&number).await));
         assert!(refused(&map.record_number(&binding, &number).await));
         for of in [
             NumbersOf::Composition("u"),

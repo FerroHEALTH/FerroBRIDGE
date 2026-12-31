@@ -241,7 +241,7 @@ async fn an_answer_wakes_only_the_merges_about_its_number() -> Result<(), Box<dy
         waiting_merges(&pool, backlog.source, (number, others)).await?;
         backlog.send("A28", number, None).await?;
         let holder = Uuid::new_v4();
-        let item = inbox.claim(holder, LEASE, 1).await?.remove(0);
+        let item = inbox.claim(holder, LEASE, 1).await?.items.remove(0);
         assert_eq!(number, item.key.entity);
         let before = blocks(&pool).await?;
         inbox.give_back(&item, holder, Returned::Done).await?;

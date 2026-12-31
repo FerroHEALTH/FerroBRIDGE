@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ferrobridge_hl7v2::parse::Location;
+use fhir_types::codec::Value;
 
 use super::allergy_words::Word;
 use super::answer::{DIFFERS_BEFORE, LEFT_OUT_BEFORE, NOT_WITHDRAWN};
@@ -51,6 +52,70 @@ fn unread(error: &StoreError) -> Settled {
 }
 
 impl Face {
+    /// Has `known` pass over all but the allergies that are missing, for the message that is
+    /// `ready` where a part of it was stored before, and store them where that part is.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles when the identity map cannot be read.
+    pub(in crate::hl7v2) async fn only_what_is_missing(
+        &self,
+        ready: &Ready,
+        known: &mut Settling<'_>,
+    ) -> Result<(), Settled> {
+        let Provenance::Message { key, .. } = &ready.provenance else {
+            return Ok(());
+        };
+        if !known.stores_an_allergy() {
+            return Ok(());
+        }
+        let delivered = self.delivered(&ready.bundle, key).await?;
+        // What was committed and is not bound yet is finished first, as one message.
+        if delivered.is_bound && !delivered.is_unfinished {
+            let entries = ready.bundle.get("entry").and_then(Value::as_array);
+            let count = entries.map_or(0, <[Value]>::len);
+            let mut ehrs = Vec::new();
+            for position in 0..count {
+                let consumed = self.facade.store().consumed(&key.entry(position)).await;
+                let Some(consumed) = consumed.map_err(|error| unread(&error))? else {
+                    continue;
+                };
+                let ehr = consumed.ehr().map_err(|error| unread(&error))?;
+                if !ehrs.contains(&ehr) {
+                    ehrs.push(ehr);
+                }
+            }
+            known.pass_all_but_allergies(count, ehrs);
+        }
+        Ok(())
+    }
+
+    /// Returns the `fullUrl` of each entry of the message that is `ready` which is bound to
+    /// what a delivery of it committed.
+    ///
+    /// # Errors
+    ///
+    /// Returns how the message settles when the identity map cannot be read.
+    pub(in crate::hl7v2) async fn bound_entries(
+        &self,
+        ready: &Ready,
+    ) -> Result<BTreeSet<String>, Settled> {
+        let mut bound = BTreeSet::new();
+        let Provenance::Message { key, .. } = &ready.provenance else {
+            return Ok(bound);
+        };
+        let entries = ready.bundle.get("entry").and_then(Value::as_array);
+        for (position, entry) in entries.unwrap_or_default().iter().enumerate() {
+            let delivered = self.facade.store().delivered(&[key.entry(position)]).await;
+            let url = entry.get("fullUrl").and_then(Value::as_str);
+            if let Some(url) = url.filter(|_| delivered.as_ref().is_ok_and(|one| one.is_bound)) {
+                bound.insert(url.to_owned());
+            }
+            delivered.map_err(|error| unread(&error))?;
+        }
+        Ok(bound)
+    }
+
     /// Returns the commit of an earlier delivery of the message that is `ready`, which
     /// was `refused` now, `None` when there is none.
     ///
@@ -109,6 +174,8 @@ struct Shown {
     who: String,
     /// What the queue knows it by.
     key: String,
+    /// What its sender is told of an allergy the first delivery was stored without.
+    missing: Option<Note>,
 }
 
 impl Settling<'_> {
@@ -125,7 +192,9 @@ impl Settling<'_> {
 
     /// Tells what `ingested`, finished from an earlier delivery of the message, found
     /// that the sender or a person has to know.
-    pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested) {
+    ///
+    /// Nothing is told of what an earlier commit of the message holds, the entries `held`.
+    pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested, held: &BTreeSet<String>) {
         self.forget_changed();
         let leftover = ingested.leftover();
         let removed: BTreeSet<String> = (self.allergies.removals.iter())
@@ -145,7 +214,7 @@ impl Settling<'_> {
         self.turn_away_changes(Word::NotChanged, |_, container| {
             leftover.unmade.contains(container)
         });
-        self.tell_unstored(ingested);
+        self.tell_unstored(ingested, held);
         let written_since = (ingested.committed()).filter(|one| {
             // The visit has rows of its own, which say who wrote it last.
             one.resource_type != VISIT && ingested.is_written_since(one)
@@ -171,11 +240,11 @@ impl Settling<'_> {
     }
 
     /// Tells what of the message `ingested` did not find in the earlier delivery.
-    fn tell_unstored(&mut self, ingested: &Ingested) {
+    fn tell_unstored(&mut self, ingested: &Ingested, held: &BTreeSet<String>) {
         let uid = ingested
             .contribution()
             .map_or_default(ContributionUid::as_str);
-        for one in ingested.skipped() {
+        for one in (ingested.skipped()).filter(|one| !held.contains(&one.full_url)) {
             let (note, (code, reason)) = match one.reason {
                 SkipReason::LeftOutBefore => (Note::LeftOutBefore, LEFT_OUT_BEFORE),
                 SkipReason::DiffersBefore => (Note::DiffersBefore, DIFFERS_BEFORE),
@@ -186,7 +255,12 @@ impl Settling<'_> {
             if shown.is_none() && one.resource_type == "AllergyIntolerance" {
                 continue;
             }
-            let Shown { at, who, key } = shown.unwrap_or_else(|| {
+            let Shown {
+                at,
+                who,
+                key,
+                missing,
+            } = shown.unwrap_or_else(|| {
                 let at = match one.resource_type.as_str() {
                     VISIT => Location::segment("PV1", 1).with_field(19),
                     _ => Location::segment("MSH", 1).with_field(10),
@@ -195,8 +269,17 @@ impl Settling<'_> {
                     at,
                     who: String::new(),
                     key: format!("{uid}/{}", one.resource_type),
+                    missing: None,
                 }
             });
+            let (note, reason) = match missing {
+                Some(
+                    missing @ Note::Missing {
+                        word, is_change, ..
+                    },
+                ) if note == Note::LeftOutBefore => (missing, word.said(is_change)),
+                _ => (note, Cow::Borrowed(reason)),
+            };
             self.open.push(Open {
                 key: format!("{key}/{code}"),
                 code,
@@ -213,11 +296,12 @@ impl Settling<'_> {
     /// that was to be stored.
     fn shown(&self, url: &str, uid: &str) -> Option<Shown> {
         let mut allergies = self.allergies.pending.iter();
-        if let Some((at, fields, key)) = allergies.find_map(|step| step.shown_for(url)) {
+        if let Some((at, fields, key, missing)) = allergies.find_map(|step| step.shown_for(url)) {
             return Some(Shown {
                 at,
                 who: format!("{fields}: "),
                 key: key.to_owned(),
+                missing: Some(missing),
             });
         }
         let doses = self.doses.iter().map(|one| (&one.url, &one.at));
@@ -229,6 +313,7 @@ impl Settling<'_> {
             at: at.clone(),
             who: String::new(),
             key: format!("{uid}/{}-{}", at.segment, at.sequence),
+            missing: None,
         })
     }
 }

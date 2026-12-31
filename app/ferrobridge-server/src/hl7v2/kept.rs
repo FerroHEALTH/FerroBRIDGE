@@ -494,6 +494,11 @@ impl Face {
                 let patient = (&ready.settings, &ready.bundle);
                 self.is_the_holder((of_ready.0, None), patient, tally)
                     .await?;
+                if let Provenance::Message { key, .. } = &ready.provenance {
+                    let brought = (of_ready.0, &ready.bundle, key);
+                    self.brings_to_the_holder(brought, (routed, Run::Delivery), tally)
+                        .await?;
+                }
                 tried = attempt().await;
             }
             Ok(false) => {}
@@ -515,8 +520,9 @@ impl Face {
     /// Settles what the results of a message do and commits it, through an
     /// ingest `made` for each question.
     ///
-    /// Where the CDR refuses the content, or the change of an allergy that stands, the
-    /// message is committed once more without it, so that an allergy holds up nothing else.
+    /// Where the CDR refuses the content, or the change, of an allergy, the message is committed
+    /// again without it, so that an allergy holds up nothing else. Of a message that was stored
+    /// in part, the allergies that are missing are committed alone.
     /// Where the CDR holds an earlier delivery of it, it is finished from that one.
     /// `visited` says that it is about a visit the bridge keeps.
     ///
@@ -533,6 +539,7 @@ impl Face {
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
         let held = (results.held(), correction::held::OTHERS_KEPT);
+        self.only_what_is_missing(ready, &mut known).await?;
         self.list_held(message, held).await?;
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
@@ -540,20 +547,22 @@ impl Face {
         let references = references_of(&stated);
         // Results are told apart by their own rows.
         let finishes = !results.has_results();
-        let commit = |ingest: Ingest<'i>| {
+        let commit = |ingest: Ingest<'i>, provenance: Provenance| {
             let (references, stated) = (&references, &stated);
             async move {
                 let ingest = ingest.with_references(references).finishing(finishes);
-                let committed = ingest.ingest_bundle(stated, unmapped, &ready.provenance);
+                let committed = ingest.ingest_bundle(stated, unmapped, &provenance);
                 Box::pin(committed).await
             }
         };
-        let mut outcome = commit(known.apply_to(results.apply_to(made()))).await;
+        let named = |known: &known::Settling<'_>| known.provenance(&ready.provenance);
+        let mut outcome = commit(known.apply_to(results.apply_to(made())), named(&known)).await;
         while let Err(refused) = &outcome
             && known.without_allergies(refused)
         {
-            outcome = commit(known.apply_to(results.apply_to(made()))).await;
+            outcome = commit(known.apply_to(results.apply_to(made())), named(&known)).await;
         }
+        known.settle_left_out(outcome.is_ok());
         if finishes && let Err(refused) = &outcome {
             let asked = made();
             let earlier = self.earlier_of(refused, &asked, (&known, ready, visited));
@@ -563,11 +572,11 @@ impl Face {
                     known.take_back(&ready.underway).await?;
                     let ingest = known.apply_to(results.apply_to(made()));
                     let ingest = ingest.with_references(&references);
-                    let (key, earlier) = (&ready.provenance, earlier.as_ref());
+                    let (key, earlier) = (&named(&known), earlier.as_ref());
                     let bound = ingest.finish_bundle(&stated, unmapped, key, earlier);
                     outcome = Box::pin(bound).await;
                     if let Ok(ingested) = &outcome {
-                        known.tell(ingested);
+                        known.tell(ingested, &self.bound_entries(ready).await?);
                     }
                 }
                 Err(unknown) => outcome = Err(unknown),

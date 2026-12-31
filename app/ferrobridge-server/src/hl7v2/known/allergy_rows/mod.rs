@@ -11,6 +11,7 @@
 //! is the one the bridge wrote, so what a clinician corrected stays as it is. No
 //! specification governs this: our own design.
 
+mod refused;
 pub(super) mod step;
 mod words;
 
@@ -18,7 +19,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ferrobridge_hl7v2::parse::Location;
-use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use self::step::Step;
@@ -34,7 +34,6 @@ use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, ro
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::{Cause, Committed, Ingest, Ingested, Refused, Update};
-use crate::facade::status::is_no_answer;
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
@@ -114,16 +113,15 @@ pub(super) struct Rows {
     held: Vec<String>,
     /// The segments the answer names already or that ask for nothing more.
     pub(super) handled: Vec<(String, usize)>,
+    /// How the CDR refused what was tried so far.
+    refusals: refused::Refusals,
 }
 
 impl Rows {
-    /// Returns the entries that make a new version of one that stands.
-    pub(super) const fn updates(&self) -> &BTreeMap<usize, Update> {
-        &self.updates
-    }
-
-    /// Returns `ingest` deleting what the message deletes.
+    /// Returns `ingest` deleting what the message deletes, beside what earlier deliveries of it
+    /// stored.
     pub(super) fn apply_to<'i>(&self, ingest: Ingest<'i>) -> Ingest<'i> {
+        let ingest = ingest.beside_what_is_in(self.refusals.rest_in.clone());
         self.removals.iter().fold(ingest, |ingest, (_, one)| {
             ingest
                 .with_withdrawals(one.ehr_id.clone(), vec![one.container.clone()])
@@ -161,6 +159,15 @@ impl Rows {
         {
             row.changed |= *slot != allergy;
             *slot = allergy;
+        }
+    }
+
+    /// Remembers that the sender deleted the allergy of `step`, which the bridge never
+    /// stored, so that an older message no longer brings it.
+    fn remember_deleted(&mut self, step: &Step) {
+        if let Some(row) = self.ehrs.first_mut() {
+            row.held.allergies.push(step.next(None));
+            row.changed = true;
         }
     }
 
@@ -382,9 +389,12 @@ impl<'f> Settling<'f> {
                 self.allergies.removals.extend(removal);
             }
             Fate::Told(word) => {
-                let (code, reason) = word.told();
+                let (code, _) = word.told();
                 self.notes
-                    .push((at.with_field(word.field()), Note::Allergy(word)));
+                    .push((at.with_field(word.field()), step.note(word)));
+                if word == Word::UnknownDelete {
+                    self.allergies.remember_deleted(&step);
+                }
                 // A person deleted it as words that say that there is none, and it says no more now.
                 let is_answered = step.known.as_ref().is_some_and(|(known, _)| {
                     known.is_said_to_be_none() && known.content == step.allergy.content
@@ -395,7 +405,7 @@ impl<'f> Settling<'f> {
                 self.open.push(Open {
                     key: step.listed_by(word),
                     code,
-                    reason: Cow::Owned(format!("{}: {reason}", step.fields)),
+                    reason: Cow::Owned(format!("{}: {}", step.fields, word.said(step.changes()))),
                     composition: step.composition,
                 });
             }
@@ -454,26 +464,6 @@ impl<'f> Settling<'f> {
             self.end(step, Fate::Told(word));
         }
         is_any
-    }
-
-    /// Passes over the allergies of a message for which it was `refused`, so that the
-    /// rest is stored where the fault is theirs: every one that is stored where the CDR
-    /// refuses the content, and else each that changes one that stands. Answers whether
-    /// there was one.
-    pub(in crate::hl7v2) fn without_allergies(&mut self, refused: &Refused) -> bool {
-        const OF_CONTENT: [StatusCode; 2] =
-            [StatusCode::BAD_REQUEST, StatusCode::UNPROCESSABLE_ENTITY];
-        let is_of_content = (refused.upstream()).is_some_and(|one| OF_CONTENT.contains(&one));
-        if is_of_content && !self.allergies.pending.is_empty() {
-            self.turn_away(Word::Refused, |_| true);
-            return true;
-        }
-        // Somebody wrote what stands meanwhile, or a message cannot replace what it holds.
-        let is_of_change = matches!(
-            refused.cause(),
-            None | Some(Cause::WrittenSince | Cause::ChangedSince | Cause::BeingWritten)
-        ) && !is_no_answer(refused.upstream().unwrap_or(refused.status()));
-        is_of_change && self.turn_away_changes(Word::NotChanged, |_, _| true)
     }
 
     /// Whether an allergy of the message is stored, a new one or one that changes.

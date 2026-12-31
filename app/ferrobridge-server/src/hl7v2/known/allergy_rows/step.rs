@@ -20,7 +20,12 @@ use crate::identity::allergy::Allergy;
 use crate::identity::placed::Digest;
 
 /// The words that tell of an allergy kept out of the record for a reason that passes.
-const UNSTORED: [Word; 3] = [Word::NoTemplate, Word::Refused, Word::Awaits];
+const UNSTORED: [Word; 4] = [
+    Word::NoTemplate,
+    Word::Refused,
+    Word::RefusedAmongOthers,
+    Word::Awaits,
+];
 
 /// The words that tell of a change that was not made to one that stands, each until the
 /// record says what the message says.
@@ -34,6 +39,8 @@ pub(super) type InRow = (Allergy, (usize, usize));
 pub(in crate::hl7v2::known) struct Step {
     /// Its segment and the place of that among those of its id.
     pub(super) segment: (&'static str, usize),
+    /// Its set id (AL1-1, IAM-1), as its sender numbers it.
+    set_id: Option<u16>,
     /// The place of its entry.
     pub(super) position: usize,
     /// The `fullUrl` of its entry.
@@ -89,6 +96,7 @@ impl Step {
         let resource = resource.and_then(|(known, _)| known.resource.as_deref());
         Self {
             segment: (place.segment, place.sequence),
+            set_id: one.set_id,
             position: place.position,
             url: place.url.clone(),
             fields: format!("{}^{}: {fields}", sender.0, sender.1),
@@ -126,12 +134,34 @@ impl Step {
         })
     }
 
+    /// Whether the message changes one that stands.
+    pub(super) const fn changes(&self) -> bool {
+        matches!(&self.known, Some((known, _)) if known.resource.is_some())
+    }
+
+    /// Returns what its sender is told for `word`.
+    pub(in crate::hl7v2::known) const fn note(&self, word: Word) -> Note {
+        if word.is_missing() {
+            Note::Missing {
+                word,
+                set_id: self.set_id,
+                is_change: self.changes(),
+            }
+        } else {
+            Note::Allergy(word)
+        }
+    }
+
     /// Returns the field that shows the allergy of the entry `url`, what a person finds
-    /// it at its sender by, and what the queue knows it by while it is not stored, when
-    /// this is that one.
-    pub(in crate::hl7v2::known) fn shown_for(&self, url: &str) -> Option<(Location, &str, &str)> {
+    /// it at its sender by, what the queue knows it by while it is not stored, and what is
+    /// told when the first delivery was stored without it, when this is that one.
+    pub(in crate::hl7v2::known) fn shown_for(
+        &self,
+        url: &str,
+    ) -> Option<(Location, &str, &str, Note)> {
         let at = Location::segment(self.segment.0, self.segment.1).with_field(3);
-        (self.url == url).then_some((at, self.fields.as_str(), self.unstored.as_str()))
+        let note = self.note(Word::LeftOutBefore);
+        (self.url == url).then_some((at, self.fields.as_str(), self.unstored.as_str(), note))
     }
 
     /// Returns what the queue lists it under for `word`.

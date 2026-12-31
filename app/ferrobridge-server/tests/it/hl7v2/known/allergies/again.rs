@@ -20,6 +20,7 @@ use super::super::record::listed;
 use super::super::{PATIENT, Running, send, stored};
 use super::adt;
 use super::kept_out::{ALLERGY, PEANUT, PENICILLIN, admission, last, start_at_once, start_losing};
+use super::refused_again::uids;
 use crate::facade::EHR_ID;
 use crate::facade::stub::contribution_created;
 use crate::hl7v2::CONTAINERS;
@@ -220,13 +221,17 @@ async fn what_the_first_delivery_was_stored_without_is_told() -> Result<(), Box<
         .await;
     let first = admission("A-1", &[PENICILLIN]);
     lost(&running, &first).await?;
-    let told = taken(&running, &first).await?;
+    let (code, told) = send(&running, &first).await?;
+    assert_eq!("AE", code, "{told:?}");
     assert!(
         (told.iter()).any(|one| one.contains("AL1^1^3") && one.contains("stored without it")),
         "{told:?}"
     );
     assert!(!is_apart(&told), "{told:?}");
     assert_eq!(vec![2, 1, 2], stored(&running).await?);
+    let told = taken(&running, &first).await?;
+    assert!(!is_apart(&told), "{told:?}");
+    assert_eq!(vec![2, 1, 2, 1], stored(&running).await?, "the allergy");
     running.stop().await
 }
 
@@ -311,7 +316,8 @@ async fn a_lost_visit_without_an_allergy_is_told_beside_the_one_opened_meanwhile
 }
 
 /// A-2 says something graver of the same allergy, and both answers are lost. The one of
-/// A-1 is known first, and A-2 changes nothing when it comes again.
+/// A-1 is known first, and A-2 changes nothing when it comes again, so it is answered
+/// `AE` each time, for a person to look which of the two holds.
 async fn other_words_lost(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error>> {
     let (running, _names) = start_losing(2, queue.clone()).await?;
     let first = adt(("A-1", 10, PATIENT), &[PENICILLIN]);
@@ -320,13 +326,18 @@ async fn other_words_lost(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error
     lost(&running, &first).await?;
     lost(&running, &second).await?;
     taken(&running, &first).await?;
-    let told = taken(&running, &second).await?;
+    let (code, told) = send(&running, &second).await?;
+    assert_eq!("AE", code, "{told:?}");
     assert!(is_apart(&told), "{told:?}");
     assert!(
         (told.iter()).any(|one| one.contains("AL1^1^3") && one.contains("is unchanged")),
         "{told:?}"
     );
     twice(queue.as_deref(), &CONTAINERS[1..2]).await?;
+    let (code, told) = send(&running, &second).await?;
+    assert_eq!("AE", code, "{told:?}");
+    let uids = uids(&running, 0).await?;
+    assert_eq!(2, uids.len(), "the CDR takes a uid once: {uids:?}");
     running.stop().await
 }
 
