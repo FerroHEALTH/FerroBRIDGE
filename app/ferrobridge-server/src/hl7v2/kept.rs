@@ -392,7 +392,7 @@ impl Face {
                 tally.again.extend(results.unfound(&ingested));
                 tally.open.extend(results.misplaced(&ingested));
                 let known = (visit, results, known);
-                (self.kept((&ingest, ingested), known, sent, tally)).await
+                Box::pin(self.kept((&ingest, ingested), known, sent, tally)).await
             }
             Err(refused)
                 if (results.whole() || known.whole())

@@ -17,7 +17,9 @@ use wiremock::{Mock, Request, ResponseTemplate, matchers};
 use super::super::undone::{OWN_PSEUDONYM, undoing};
 use super::super::{PATIENT, send, stored};
 use super::kept_out::{entry, last, start_at_once};
-use super::moved_number::{first_message, in_the_other_record, stored_without_its_allergy};
+use super::moved_number::{
+    first_message, in_the_other_record, stored_without_its_allergy, the_other_record_takes,
+};
 use super::refused::refused_for_now;
 use crate::facade::EHR_ID;
 use crate::support::{PIX_PATH, PSEUDONYM, merged_answer};
@@ -53,6 +55,7 @@ async fn a_first_message_about_the_next_one_with_the_number_closes_no_entry()
             listed_by_an_earlier_release(store.pool()).await?;
         }
         let before = stored(&running).await?;
+        the_other_record_takes(&running).await;
         let moved = undoing(&running, PATIENT).await;
         moved.store(true, Ordering::SeqCst);
         let next = first_message()
@@ -143,6 +146,7 @@ async fn an_entry_of_a_patient_who_was_merged_since_closes() -> Result<(), Box<d
         .await;
     // It has the CDR know the record of the survivor.
     let _apart = undoing(&running, PATIENT).await;
+    the_other_record_takes(&running).await;
     let (code, errors) = send(&running, &first_message().replace("M-1", "M-2")).await?;
     assert_eq!("AA", code, "{errors:?}");
     let one = entry(&queue, REFUSED).await?;

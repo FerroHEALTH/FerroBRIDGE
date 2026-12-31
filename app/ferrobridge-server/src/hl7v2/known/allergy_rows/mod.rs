@@ -18,7 +18,8 @@ mod words;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ferrobridge_hl7v2::parse::Location;
+use ferrobridge_hl7v2::map::zone::Zones;
+use ferrobridge_hl7v2::parse::{Location, Message};
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 
 use self::step::{Step, Whose};
@@ -26,12 +27,12 @@ use self::words::Written;
 use super::again::Before;
 use super::allergies::{ALLERGY, Act, Found, Place, Said, deleted, find, said};
 use super::allergy_apart;
-use super::allergy_held::{Against, Earlier, Patient};
+use super::allergy_held::{Against, Patient, after};
 use super::allergy_latest::{Latest, latest};
 use super::allergy_words::Word;
 use super::beside::{Beside, Looked};
 use super::open::{Changed, Open};
-use super::{About, Note, Settling, Stands, Unsettled, digest, ehrs_of, first, row, stands};
+use super::{About, Note, Settling, Stands, Unsettled, digest, first, row, stands};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::{Cause, Committed, Ingest, Ingested, Refused, Update};
@@ -40,7 +41,7 @@ use crate::hl7v2::exchange::Run;
 use crate::hl7v2::times;
 use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::placed::{self, Digest, Key};
-use crate::identity::store::StoreError;
+use crate::identity::store::{Store, StoreError};
 
 /// What the digest of a patient's numbers is taken for, by which a message claims
 /// the allergies of a patient the bridge may not know yet.
@@ -59,6 +60,23 @@ struct Kept {
     held: Allergies,
     /// Whether the message changes the row.
     changed: bool,
+}
+
+/// Returns what `message`, whose times are read in `zones`, says of the allergies at `places`, each
+/// with its place.
+fn told<'p>(
+    (message, zones): (&Message, &Zones<'_>),
+    places: &'p [Place],
+    sender: (&str, &str),
+    store: &dyn Store,
+) -> Vec<(&'p Place, Said)> {
+    let at = times::recorded(message, zones);
+    let told = places.iter().filter_map(|place| {
+        let mut one = said(message, place, sender, store)?;
+        one.allergy.at = at;
+        Some((place, one))
+    });
+    told.collect()
 }
 
 /// What becomes of an allergy of the message.
@@ -117,7 +135,7 @@ pub(super) struct Rows {
     /// How the CDR refused what was tried so far.
     refusals: refused::Refusals,
     /// What earlier deliveries of the message stored.
-    before: Before,
+    pub(super) before: Before,
     /// Whether its patient number names another record than that was stored in.
     pub(super) is_elsewhere: bool,
 }
@@ -525,15 +543,7 @@ impl<'f> Settling<'f> {
             latest: until,
         } = about;
         let store = facade.store();
-        let at = times::recorded(message, zones);
-        let told: Vec<(&Place, Said)> = places
-            .iter()
-            .filter_map(|place| {
-                let mut one = said(message, place, sender, store)?;
-                one.allergy.at = at;
-                Some((place, one))
-            })
-            .collect();
+        let told = told((message, zones), places, sender, store);
         let Some((first_place, _)) = told.first() else {
             return Ok(());
         };
@@ -542,17 +552,9 @@ impl<'f> Settling<'f> {
         let patient = first(message, "PID").and_then(|segment| segment.field(3));
         let patient = patient.map(ferrobridge_hl7v2::parse::Field::written);
         let patient = digest(store, PATIENT, patient);
-        let mut ehrs = ehrs_of(ingest, bundle, run).await?;
-        if run == Run::Delivery {
-            let before = Before::of(facade, bundle, provenance).await?;
-            // NOTE: no specification governs this: our own design; what another person has says
-            // nothing of the patient the message was about, so it is held against their record.
-            if before.is_elsewhere(&ehrs) {
-                ehrs.clone_from(&before.ehrs);
-                self.allergies.is_elsewhere = true;
-            }
-            self.allergies.before = before;
-        }
+        let ehrs = self
+            .ehrs_of_allergies(facade, ingest, (bundle, provenance), run)
+            .await?;
         let is_elsewhere = self.allergies.is_elsewhere;
         let keys: Vec<Key> = (ehrs.iter())
             .map(|ehr| Key::of_ehr::<Allergies>(store, ehr))
@@ -621,14 +623,7 @@ impl<'f> Settling<'f> {
             } else {
                 allergy_apart::unless_undecided(asked, &step, (fate, is_away)).await?
             };
-            let fate = match (fate, earlier) {
-                (Fate::Stored(None), Some(Earlier::Unfinished)) => Fate::Told(Word::Unfinished),
-                (Fate::Stored(None), Some(Earlier::Beside(beside))) => {
-                    step.beside = Some(beside);
-                    Fate::Stored(None)
-                }
-                (fate, _) => fate,
-            };
+            let fate = after(earlier, &mut step, fate);
             self.end(step, fate);
         }
         if !is_elsewhere {
