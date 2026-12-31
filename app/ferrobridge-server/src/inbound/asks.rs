@@ -45,7 +45,7 @@ const ASKS: [(&str, &str); 6] = [
     ),
     (
         NUMBER_CHANGED_SINCE,
-        "after this merge came, a patient with another given name or birth date was registered under the number it goes into, and the merge does not say in full whom it means. The number can be somebody else's by now. Look in the source system whether both numbers are of one patient. Retry this to put the two patients together, or dismiss it to leave them apart",
+        "after this merge came, a patient with another given name or birth date, or a message that leaves one of them out, was sent to the patient index under the number it goes into. The number can be somebody else's by now. Look in the source system whether both numbers are of one patient. Retry this to put the two patients together, or dismiss it to leave them apart",
     ),
     (
         INTO_ANOTHER_PERSON,
