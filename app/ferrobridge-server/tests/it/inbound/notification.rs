@@ -118,6 +118,7 @@ async fn the_backport_examples_are_recorded_one_work_item_per_patient() -> Resul
     let mut entities: Vec<String> = inbox
         .claim(uuid::Uuid::new_v4(), Duration::from_secs(30), 10)
         .await?
+        .items
         .into_iter()
         .map(|item| item.key.entity)
         .collect();

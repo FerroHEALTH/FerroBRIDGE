@@ -170,7 +170,7 @@ async fn an_event_is_stored_once_and_coalesces_per_entity() -> Result<(), Box<dy
     );
     assert_eq!(1, inbox.pending(source.id).await?, "one item per entity");
 
-    let claimed = inbox.claim(Uuid::new_v4(), LEASE, 10).await?;
+    let claimed = inbox.claim(Uuid::new_v4(), LEASE, 10).await?.items;
     assert_eq!(1, claimed.len());
     assert_eq!(2, claimed[0].generation, "two distinct events, one repeat");
     assert_eq!(Change::Upsert, claimed[0].change);
@@ -200,19 +200,23 @@ async fn an_event_during_the_work_runs_the_item_again() -> Result<(), Box<dyn Er
     inbox
         .accept(source.id, "t1", &event("t1", "UPDATE", 7, "a"))
         .await?;
-    let first = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let first = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     inbox
         .accept(source.id, "t1", &event("t1", "UPDATE", 7, "b"))
         .await?;
     assert!(
-        inbox.claim(Uuid::new_v4(), LEASE, 1).await?.is_empty(),
+        inbox
+            .claim(Uuid::new_v4(), LEASE, 1)
+            .await?
+            .items
+            .is_empty(),
         "a running item is claimed by no one else"
     );
     assert_eq!(
         Outcome::Rerun,
         inbox.give_back(&first, worker, Returned::Done).await?
     );
-    let second = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let second = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     assert_eq!(first.generation + 1, second.generation);
     assert_eq!(
         Outcome::Settled,
@@ -247,9 +251,10 @@ async fn a_lost_lease_refuses_the_former_holder() -> Result<(), Box<dyn Error>> 
     let stale = inbox
         .claim(former, Duration::from_millis(1), 1)
         .await?
+        .items
         .remove(0);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let taken = inbox.claim(current, LEASE, 1).await?.remove(0);
+    let taken = inbox.claim(current, LEASE, 1).await?.items.remove(0);
     assert_eq!(
         Outcome::Lost,
         inbox.give_back(&stale, former, Returned::Done).await?
@@ -687,7 +692,7 @@ async fn a_removal_is_no_failure_and_a_person_settles_it() -> Result<(), Box<dyn
             "{told}: it is under way"
         );
         let worker = Uuid::new_v4();
-        let again = inbox.claim(worker, LEASE, 1).await?;
+        let again = inbox.claim(worker, LEASE, 1).await?.items;
         let again = again.first().ok_or("the item runs again")?;
         assert_eq!(Change::Upsert, again.change, "the source is read again");
         inbox.give_back(again, worker, Returned::Removed).await?;
@@ -729,7 +734,7 @@ async fn a_replay_runs_an_entity_or_a_range_again() -> Result<(), Box<dyn Error>
             .accept(source.id, "t1", &event("t1", "UPDATE", id, "a"))
             .await?;
     }
-    for item in inbox.claim(worker, LEASE, 10).await? {
+    for item in inbox.claim(worker, LEASE, 10).await?.items {
         inbox.give_back(&item, worker, Returned::Done).await?;
     }
     assert_eq!(0, inbox.pending(source.id).await?);
@@ -777,8 +782,49 @@ async fn a_claim_takes_no_more_than_its_limit() -> Result<(), Box<dyn Error>> {
             .accept(source.id, "t1", &event("t1", "UPDATE", id, "a"))
             .await?;
     }
-    assert_eq!(1, inbox.claim(Uuid::new_v4(), LEASE, 1).await?.len());
-    assert_eq!(2, inbox.claim(Uuid::new_v4(), LEASE, 5).await?.len());
+    assert_eq!(1, inbox.claim(Uuid::new_v4(), LEASE, 1).await?.items.len());
+    assert_eq!(2, inbox.claim(Uuid::new_v4(), LEASE, 5).await?.items.len());
+    Ok(())
+}
+
+/// An item falls due after a worker looked and before it asks for the next one, and another
+/// one was due already and is held by another worker.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a fixture id is non-key randomness, a random version 4 UUID"
+)]
+async fn an_item_that_falls_due_after_the_claim_is_no_wait() -> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = replica(postgres.url()).await?;
+    let secrets = tempfile::tempdir()?;
+    let held = sources(&store, secrets.path())?;
+    let source = create(&held, &webhook("ons", &["t1"], 4)).await?;
+    let inbox = InboxStore::new(store.pool().clone());
+    inbox
+        .accept(source.id, "t1", &event("t1", "UPDATE", 7, "a"))
+        .await?;
+
+    let mut other = store.pool().begin().await?;
+    let locked = sqlx::query("SELECT 1 FROM inbound_work FOR UPDATE").execute(&mut *other);
+    assert_eq!(1, locked.await?.rows_affected());
+    let taken = inbox.claim(Uuid::new_v4(), LEASE, 1).await?;
+    assert!(taken.items.is_empty(), "another worker holds it");
+    let next = inbox.next_due(taken.at).await?;
+    assert_eq!(None, next, "so nobody looks again at once for it");
+    other.rollback().await?;
+
+    sqlx::query("UPDATE inbound_work SET next_at = 'epoch'::timestamptz + ($1 + 1) * interval '1 microsecond'")
+        .bind(taken.at.as_microsecond())
+        .execute(store.pool())
+        .await?;
+    let next = inbox.next_due(taken.at).await?;
+    assert_eq!(Some(Duration::ZERO), next, "it fell due since");
+    let taken = inbox.claim(Uuid::new_v4(), LEASE, 1).await?;
+    assert_eq!(1, taken.items.len(), "and is taken at the next look");
     Ok(())
 }
 
@@ -814,14 +860,14 @@ async fn a_registration_is_found_by_the_identifier_whichever_source_it_came_from
         assert_eq!(Standing::None, inbox.standing(&[other]).await?, "{other:?}");
     }
     let worker = Uuid::new_v4();
-    let item = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let item = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     assert_eq!(Standing::Coming, inbox.standing(&[(system, "7")]).await?);
     inbox.give_back(&item, worker, Returned::Done).await?;
     assert_eq!(Standing::Applied, inbox.standing(&[(system, "7")]).await?);
     inbox
         .accept(source.id, "t1", &event("t1", "UPDATE", 7, "b"))
         .await?;
-    let item = inbox.claim(worker, LEASE, 1).await?.remove(0);
+    let item = inbox.claim(worker, LEASE, 1).await?.items.remove(0);
     inbox
         .give_back(&item, worker, Returned::Park("refused".into()))
         .await?;

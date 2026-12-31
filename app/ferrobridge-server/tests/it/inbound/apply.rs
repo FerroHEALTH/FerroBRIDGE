@@ -791,6 +791,7 @@ async fn an_hl7v2_merge_carried_in_its_event_reaches_the_identity_source_as_reso
     let claimed = inbox
         .claim(uuid::Uuid::new_v4(), std::time::Duration::from_secs(30), 1)
         .await?
+        .items
         .remove(0);
     let upstreams = Upstreams::start().await;
     let pool = sqlx::postgres::PgPoolOptions::new()

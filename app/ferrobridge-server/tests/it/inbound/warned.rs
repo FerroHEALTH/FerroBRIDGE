@@ -136,7 +136,11 @@ impl Case {
             self.inbox.accept(source.id, tenant, &event).await?;
         }
         let worker = uuid::Uuid::new_v4();
-        let claimed = self.inbox.claim(worker, Duration::from_secs(60), 1).await?;
+        let claimed = self
+            .inbox
+            .claim(worker, Duration::from_secs(60), 1)
+            .await?
+            .items;
         let item = claimed.into_iter().next().ok_or("one item waits")?;
         let handler = self
             .upstreams

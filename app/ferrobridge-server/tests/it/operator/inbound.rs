@@ -114,7 +114,11 @@ async fn parked_case() -> Result<Option<Parked>, Box<dyn Error>> {
         inbox.accept(source.id, "t1", &event(id)).await?;
     }
     let worker = Uuid::new_v4();
-    for item in inbox.claim(worker, Duration::from_secs(30), 10).await? {
+    for item in inbox
+        .claim(worker, Duration::from_secs(30), 10)
+        .await?
+        .items
+    {
         inbox
             .give_back(
                 &item,
