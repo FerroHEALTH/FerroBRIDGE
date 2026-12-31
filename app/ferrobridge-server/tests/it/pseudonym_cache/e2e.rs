@@ -17,7 +17,7 @@ use ferrobridge_server::identity_source::subscription::Subscription;
 use ferrobridge_server::identity_source::{IdentitySource, Running, feed};
 use ferrobridge_server::smart::{Smart, SmartSettings};
 use ferrobridge_server::store::Store;
-use ferrobridge_testkit::{containers, ferropix, oidc::Provider};
+use ferrobridge_testkit::{containers, ferropix, net::HeldPort, oidc::Provider};
 use ferrohealth_smart::kind::IssuerKind;
 use ihe_atna::user::OnBehalfOf;
 use ihe_iti::pixm::identifier::SourceIdentifier;
@@ -240,10 +240,8 @@ impl Stack {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let origin = format!("http://{}", listener.local_addr()?);
         let audience = format!("{origin}/fhir");
-        let pix_port = std::net::TcpListener::bind("127.0.0.1:0")?
-            .local_addr()?
-            .port();
-        let pix_origin = ferropix::origin_on(pix_port);
+        let pix_port = HeldPort::take().await?;
+        let pix_origin = ferropix::origin_on(&pix_port);
         let pix_audience = format!("{pix_origin}/fhir");
         let clients: Vec<(&str, &str)> = [BRIDGE, SOURCE, FEED, UNLISTED]
             .into_iter()

@@ -109,11 +109,9 @@ async fn the_overview_counts_every_run_of_the_period() -> Result<(), Box<dyn Err
 
 #[tokio::test]
 async fn runs_that_cannot_be_counted_refuse_the_overview() -> Result<(), Box<dyn Error>> {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0")?
-        .local_addr()?
-        .port();
+    let closed = ferrobridge_testkit::net::closed_port()?;
     let store = Store::new(&cdm(&format!(
-        "postgres://ferrobridge@127.0.0.1:{closed}/ferrobridge?sslmode=disable"
+        "postgres://ferrobridge@{closed}/ferrobridge?sslmode=disable"
     ))?)?;
     let case = Case::keeping(Arc::new(store)).await?;
     let response = case.get("/operator/overview", Some(OPERATOR)).await?;

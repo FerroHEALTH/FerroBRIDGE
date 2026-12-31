@@ -16,6 +16,7 @@
     reason = "test support: the authorization server stand-in answers JSON bodies"
 )]
 
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use aws_lc_rs::encoding::AsDer as _;
@@ -26,6 +27,7 @@ use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, ContainerRequest, GenericImage, ImageExt};
 
 use crate::containers::{FERROSMART, HarnessError, await_readiness, log_of};
+use crate::net::HeldPort;
 
 /// The directory every file of a run is copied to in the container.
 const ETC: &str = "/etc/ferrosmart";
@@ -68,8 +70,6 @@ pub enum SmartError {
 /// What one FerroSMART run is configured with.
 #[derive(Debug, Clone)]
 pub struct Launch {
-    /// The loopback port it listens on and its issuer names.
-    pub port: u16,
     /// The database URL, as FerroSMART on the host network reaches it.
     pub database_url: String,
     /// The configuration file, which may name the files of `files` under
@@ -89,6 +89,8 @@ pub struct FerroSmart {
     server: ContainerAsync<GenericImage>,
     /// The issuer identifier.
     issuer: String,
+    /// Carries the issuer's address to the container.
+    _relay: tokio::task::JoinSet<()>,
 }
 
 impl FerroSmart {
@@ -110,10 +112,12 @@ impl FerroSmart {
     }
 }
 
-/// Returns the issuer identifier of FerroSMART on `port`.
+/// Returns the issuer identifier of FerroSMART on `port`: the held address,
+/// since a client takes a plain `http` issuer from `127.0.0.1` and no other
+/// address of the loopback network.
 #[must_use]
-pub fn issuer_on(port: u16) -> String {
-    format!("http://127.0.0.1:{port}")
+pub fn issuer_on(port: &HeldPort) -> String {
+    format!("http://{}", port.held())
 }
 
 /// Returns a fresh RSA key as PKCS#8 PEM, the form `[ferrosmart.keys]
@@ -157,21 +161,22 @@ pub fn pkcs8_pem(der: &[u8]) -> String {
     pem
 }
 
-/// Applies the clients of `launch`, then starts FerroSMART and waits for its
-/// readiness endpoint.
+/// Applies the clients of `launch`, then starts FerroSMART beside `port` and
+/// waits for its readiness endpoint.
 ///
 /// # Errors
 ///
 /// Returns [`SmartError`] when a container cannot start, `client apply`
 /// fails, or FerroSMART does not become ready; each carries the container's
 /// log.
-pub async fn start(launch: &Launch) -> Result<FerroSmart, SmartError> {
+pub async fn start(port: HeldPort, launch: &Launch) -> Result<FerroSmart, SmartError> {
     let mut names = Vec::new();
     let mut apply = request(
         FERROSMART
             .image()
             .with_wait_for(WaitFor::exit(ExitWaitStrategy::new())),
         launch,
+        port.beside(),
     );
     for (index, client) in launch.clients.iter().enumerate() {
         let name = format!("{ETC}/client-{index}.json");
@@ -195,31 +200,37 @@ pub async fn start(launch: &Launch) -> Result<FerroSmart, SmartError> {
         });
     }
     drop(applied);
-    let server = request(FERROSMART.image(), launch)
+    let server = request(FERROSMART.image(), launch, port.beside())
         .start()
         .await
         .map_err(SmartError::Container)?;
-    let issuer = issuer_on(launch.port);
+    let issuer = issuer_on(&port);
+    let relay = port.relayed();
     if let Err(source) = await_readiness(&format!("{issuer}/health/readiness")).await {
         return Err(SmartError::Harness {
             source: Box::new(source),
             log: log_of(&server).await,
         });
     }
-    Ok(FerroSmart { server, issuer })
+    Ok(FerroSmart {
+        server,
+        issuer,
+        _relay: relay,
+    })
 }
 
-/// Returns the request of `image`, FerroSMART's, on the host network with
-/// the configuration and the files of `launch` copied in.
-fn request(image: GenericImage, launch: &Launch) -> ContainerRequest<GenericImage> {
+/// Returns the request of `image`, FerroSMART's, on the host network at
+/// `listen` with the configuration and the files of `launch` copied in.
+fn request(
+    image: GenericImage,
+    launch: &Launch,
+    listen: SocketAddr,
+) -> ContainerRequest<GenericImage> {
     let config = format!("{ETC}/ferrosmart.toml");
     let mut request = image
         .with_network("host")
         .with_env_var("FERROSMART_CONFIG", config.clone())
-        .with_env_var(
-            "FERROSMART__SERVER__LISTEN",
-            format!("127.0.0.1:{}", launch.port),
-        )
+        .with_env_var("FERROSMART__SERVER__LISTEN", listen.to_string())
         .with_env_var(
             "FERROSMART__FERROSMART__DATABASE__URL",
             launch.database_url.clone(),
