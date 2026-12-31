@@ -52,7 +52,7 @@ pub(super) fn first_of(patient: &Patient, number: &SourceIdentifier) -> Option<S
         system == Some(number.system()) && value == Some(number.value().expose_secret())
     })?;
     let start = its.period.as_ref()?.start.as_ref()?.value.as_ref()?;
-    Some(day_of(&start.to_string()).to_owned())
+    Some(day_of(start).to_owned())
 }
 
 /// Whether the day `one` is surely before the day `first`: to the precision both have, so one in
