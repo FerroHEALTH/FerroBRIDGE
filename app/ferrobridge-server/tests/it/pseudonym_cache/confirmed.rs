@@ -93,7 +93,7 @@ impl Bed {
 pub(crate) async fn started() -> Result<Bed, Box<dyn Error>> {
     let index = MockServer::start().await;
     mount_pseudonym(&index, PSEUDONYMS).await;
-    mount_holder(&index, HOLDER, 2).await;
+    mount_holder(&index, HOLDER, 3).await;
     let provider = Provider::start().await?;
     provider.publish_metadata().await;
     let base = format!("{}/pix", index.uri());

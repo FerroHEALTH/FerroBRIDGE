@@ -15,7 +15,7 @@
 use crate::identity::PersonId;
 
 /// One person and every pseudonym they are recorded under.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Person {
     /// The pseudonym the person has now.
     current: PersonId,
