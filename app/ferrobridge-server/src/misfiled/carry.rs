@@ -142,8 +142,16 @@ fn unanswered(doing: &'static str) -> impl FnOnce(CdrError) -> CarryError {
     }
 }
 
+/// Returns the EHR the copy of `underway` stands in, and its version.
+pub(super) fn copy_of(underway: &Underway) -> Result<(EhrId, ObjectVersionId), StoreError> {
+    let to = read("ehr_id", &underway.to, EhrId::new)?;
+    let version = underway.moved.as_deref().unwrap_or_default();
+    let copy = read("version", version, |text| ObjectVersionId::new(text))?;
+    Ok((to, copy))
+}
+
 /// Returns `value` as the map holds it, read as an identifier of `kind`.
-pub(super) fn read<T, E>(
+fn read<T, E>(
     kind: &'static str,
     value: &str,
     read: impl FnOnce(&str) -> Result<T, E>,
@@ -440,12 +448,7 @@ impl Misfiled {
         (latest, composition): (&ObjectVersionId, Composition),
         reason: &str,
     ) -> Result<String, CarryError> {
-        let to = read("ehr_id", &underway.to, EhrId::new)?;
-        let copy = read(
-            "version",
-            underway.moved.as_deref().unwrap_or_default(),
-            |text| ObjectVersionId::new(text),
-        )?;
+        let (to, copy) = copy_of(underway)?;
         let stands = self.latest(&to, &copy.versioned_object_id()).await?;
         if stands.is_none_or(|(version, _)| version.value() != copy.value()) {
             return Err(CarryError::Diverged);
@@ -478,6 +481,19 @@ impl Misfiled {
         Ok(version.value().to_owned())
     }
 
+    /// Returns what each composition of `ehr` in `held` is, by who the identity source says each
+    /// number is now.
+    pub(super) async fn asked_of(
+        &self,
+        ehr: &EhrId,
+        held: &[crate::identity::state::misfiled::Held],
+    ) -> Result<BTreeMap<String, Verdict>, CheckError> {
+        let mut persons = BTreeMap::new();
+        self.ask(held.iter().map(|one| &one.number), &mut persons)
+            .await?;
+        self.verdicts(ehr.as_str(), held, &persons).await
+    }
+
     /// Returns the person the identity source says `origin` belongs to now.
     async fn belongs_to(
         &self,
@@ -485,10 +501,7 @@ impl Misfiled {
         origin: &HierObjectId,
     ) -> Result<PersonId, CarryError> {
         let held = self.map.held_in(&[from.as_str().to_owned()]).await?;
-        let mut persons = BTreeMap::new();
-        self.ask(held.iter().map(|one| &one.number), &mut persons)
-            .await?;
-        let mut verdicts = self.verdicts(from.as_str(), &held, &persons).await?;
+        let mut verdicts = self.asked_of(from, &held).await?;
         match verdicts.remove(origin.value()) {
             Some(Verdict::Misfiled(person)) => Ok(person),
             Some(Verdict::Mixed | Verdict::PassedOn(_)) => Err(CarryError::NotMovable),

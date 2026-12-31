@@ -10,13 +10,11 @@
 //! first. Otherwise the copy goes, and the composition is where it was before the move. No
 //! specification governs this: our own design.
 
-use std::collections::BTreeMap;
-
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 
 use super::Misfiled;
-use super::carry::{CarryError, DELETE, MOVED_TO, Sent, read};
+use super::carry::{CarryError, DELETE, MOVED_TO, Sent, copy_of};
 use super::judge::Verdict;
 use crate::cdr::ids::EhrId;
 use crate::facade::commit::Change;
@@ -42,12 +40,7 @@ impl Misfiled {
         if self.latest(from, origin).await?.is_none() {
             return Ok(underway);
         }
-        let to = read("ehr_id", &underway.to, EhrId::new)?;
-        let copy = read(
-            "version",
-            underway.moved.as_deref().unwrap_or_default(),
-            |text| ObjectVersionId::new(text),
-        )?;
+        let (to, copy) = copy_of(&underway)?;
         let is_theirs = match self.verdict_half_way((from, origin), (&to, &copy)).await? {
             Some(Verdict::Misfiled(person)) => {
                 self.map.ehr_of(&person).await?.as_ref() == Some(&to)
@@ -108,20 +101,14 @@ impl Misfiled {
                 }
             })
             .collect();
-        let mut persons = BTreeMap::new();
-        self.ask(held.iter().map(|one| &one.number), &mut persons)
-            .await?;
-        let mut verdicts = self.verdicts(from.as_str(), &held, &persons).await?;
+        let mut verdicts = self.asked_of(from, &held).await?;
         Ok(verdicts.remove(origin.value()))
     }
 
     /// Records in the failures queue what the compositions of `ehr` are now.
     async fn listed_again(&self, ehr: &EhrId) -> Result<(), CarryError> {
         let held = self.map.held_in(&[ehr.as_str().to_owned()]).await?;
-        let mut persons = BTreeMap::new();
-        self.ask(held.iter().map(|one| &one.number), &mut persons)
-            .await?;
-        let verdicts = self.verdicts(ehr.as_str(), &held, &persons).await?;
+        let verdicts = self.asked_of(ehr, &held).await?;
         self.recorded(ehr.as_str(), &verdicts).await?;
         Ok(())
     }

@@ -30,6 +30,16 @@ use crate::identity::visit::VisitRecord;
 use crate::store::listen::IDENTITY;
 use ferrobridge_operator_api::failures::Lane;
 
+/// Commits `transaction`, which moved bindings, and has every replica drop its copy of them.
+async fn told(mut transaction: sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), StoreError> {
+    IDENTITY
+        .notify(&mut transaction, "moved")
+        .await
+        .map_err(StoreError::from)?;
+    transaction.commit().await?;
+    Ok(())
+}
+
 /// The R4 type a vaccination is served as.
 const VACCINATION: &str = "Immunization";
 
@@ -436,12 +446,7 @@ impl StateStore {
         .bind(version)
         .execute(&mut *transaction)
         .await?;
-        IDENTITY
-            .notify(&mut transaction, "moved")
-            .await
-            .map_err(StoreError::from)?;
-        transaction.commit().await?;
-        Ok(())
+        told(transaction).await
     }
 
     /// Ends the move of `underway`, whose copy is deleted: every row names the composition
@@ -471,12 +476,7 @@ impl StateStore {
             .bind(&underway.container)
             .execute(&mut *transaction)
             .await?;
-        IDENTITY
-            .notify(&mut transaction, "moved")
-            .await
-            .map_err(StoreError::from)?;
-        transaction.commit().await?;
-        Ok(())
+        told(transaction).await
     }
 
     /// Makes every row that names the composition of `underway` name `version` in the
