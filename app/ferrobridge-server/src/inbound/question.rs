@@ -120,9 +120,23 @@ impl InboxStore {
     /// whether its source is on or off. An event without a record has no place in the order, so its
     /// patient is waited for.
     ///
+    /// The item says first which number it goes into, so that a registration there which differs and
+    /// is noted after this look waits for the merge.
+    ///
     /// # Errors
-    /// Returns [`sqlx::Error`] when the statement fails.
+    /// Returns [`sqlx::Error`] when a statement fails.
     pub(super) async fn turn(&self, merge: Merge<'_>) -> Result<Turn, sqlx::Error> {
+        sqlx::query(
+            "UPDATE inbound_work SET merges_in = $4, merges_into = $5 \
+             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
+        )
+        .bind(merge.item.source_id)
+        .bind(&merge.item.tenant)
+        .bind(&merge.item.entity)
+        .bind(merge.system)
+        .bind(merge.survivor)
+        .execute(self.pool())
+        .await?;
         let open: Vec<Open> = sqlx::query_as(
             "SELECT w.state, w.park_reason, w.entity_key = $6 AS is_survivor, \
                first.id < $4 AS is_before, s.kind = 'mllp' AND first.id IS NULL AS is_cleared, \

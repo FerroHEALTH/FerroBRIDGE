@@ -165,7 +165,8 @@ pub(super) async fn note_applied(
 
 impl InboxStore {
     /// Notes that `event` of the item `key`, which goes to the patient index now, differs from who
-    /// has the number.
+    /// has the number. Returns whether a worker applies a merge into that number, which can have
+    /// looked before this was noted: the event waits for it then.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
@@ -173,7 +174,7 @@ impl InboxStore {
         &self,
         key: &WorkKey,
         event: Option<Uuid>,
-    ) -> Result<(), sqlx::Error> {
+    ) -> Result<bool, sqlx::Error> {
         sqlx::query(
             "UPDATE inbound_work SET holder_changed_at = now(), \
                holder_changed_event_id = GREATEST(holder_changed_event_id, $4) \
@@ -184,8 +185,19 @@ impl InboxStore {
         .bind(&key.entity)
         .bind(event)
         .execute(self.pool())
+        .await?;
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM inbound_work m JOIN inbound_source s ON s.id = m.source_id \
+             WHERE m.state = 'running' AND m.merges_into = $3 \
+               AND (s.enabled OR m.leased_until > now()) \
+               AND (m.merges_in = $2 OR EXISTS (SELECT FROM inbound_tenant t \
+                 WHERE t.source_id = $1 AND t.tenant = $2 AND t.identifier_system = m.merges_in)))",
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .fetch_one(self.pool())
         .await
-        .map(drop)
     }
 
     /// Holds `item` for its lease again, and returns whether its worker still had it: once the lease

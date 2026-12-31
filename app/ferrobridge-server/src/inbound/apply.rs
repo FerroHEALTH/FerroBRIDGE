@@ -356,7 +356,12 @@ impl Apply {
         if let (Some(inbox), None) = (self.inbox.as_ref(), &survivor) {
             if !differs.is_empty() {
                 let changes = inbox.holder_changes(key, event.or(item.event)).await;
-                changes.map_err(|_unwritten| unavailable())?;
+                if changes.map_err(|_unwritten| unavailable())? {
+                    return Err(Failed {
+                        failure: Failure::Transient,
+                        reason: Cow::Borrowed("number-being-merged-into"),
+                    });
+                }
             }
             for kind in differs {
                 let is_new = inbox.changed(key, *kind).await;
@@ -452,9 +457,10 @@ impl Apply {
     /// while something about either of them that came before it is still on its way, and has it wait
     /// for the answer while a person is asked whose one of the numbers is.
     ///
-    /// When a message about `survivor` was refused, or since the merge came was dismissed or was
-    /// of a patient who differs, only a merge that says in full whom it takes the survivor for, `named`, goes on, since that is compared:
-    /// never where the identity source offers no patient search.
+    /// When a message about `survivor` was refused, or since the merge came was dismissed or was of
+    /// a patient who differs, only a merge that says in full whom it takes the survivor for,
+    /// `named`, goes on, since that is compared: never where the identity source offers no patient
+    /// search.
     async fn in_turn(
         &self,
         item: &Claimed,

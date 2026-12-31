@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::failures::uncompared;
 use ferrobridge_server::identity_source::holder::count_on;
@@ -22,6 +23,8 @@ use opentelemetry::metrics::{
 
 use super::backlog::{Backlog, FIRST};
 use super::doubt::{BRAM, HOLDER, waits};
+use crate::inbound::apply::LOCAL;
+use crate::inbound::store::create;
 use crate::support::{mount_holder, mount_holders, mount_no_search};
 
 /// [`BRAM`] as the index states them.
@@ -264,5 +267,77 @@ async fn a_waiting_merge_that_names_nobody_asks_about_one_who_differs() -> Resul
         assert_eq!(0, backlog.parked().await?.len(), "{of}");
         assert_eq!(0, backlog.open_entries().await?, "{of}");
     }
+    Ok(())
+}
+
+/// Waits until a statement in the store waits for a lock.
+async fn one_waits(backlog: &Backlog) -> Result<(), Box<dyn Error>> {
+    let waits = "SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted)";
+    while !sqlx::query_scalar::<_, bool>(waits)
+        .fetch_one(backlog.inbox.pool())
+        .await?
+    {
+        tokio::task::yield_now().await;
+    }
+    Ok(())
+}
+
+/// A merge that names nobody looked who has the number it goes into and is about to be sent, and
+/// another source registers somebody else under that number at that moment: the registration waits
+/// until the merge is applied.
+#[tokio::test]
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn a_registration_that_differs_waits_for_a_merge_into_its_number()
+-> Result<(), Box<dyn Error>> {
+    let Some(mut backlog) = Backlog::open().await? else {
+        return Ok(());
+    };
+    let write = Write {
+        name: String::from("southhosp-adt"),
+        kind: Kind::Mllp,
+        enabled: true,
+        document: serde_json::json!({"routes": [{
+            "sending_application": "LAB", "sending_facility": "SOUTHHOSP",
+            "source_cidrs": ["127.0.0.0/8"]
+        }], "patient_domains": [LOCAL]}),
+    };
+    let other = create(&backlog.sources, &write).await?.id;
+    for number in ["new", "old"] {
+        backlog.send("A28", number, None).await?;
+    }
+    backlog.work().await?;
+    mount_holder(&backlog.upstreams.cdr, HOLDER, 1).await;
+    backlog.person = ("", "");
+    backlog.send("A40", "new", Some("old")).await?;
+
+    // The merge reads the queue once it looked, and holds its item right before it is sent.
+    let mut queue = backlog.inbox.pool().begin().await?;
+    sqlx::query("LOCK TABLE failure IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *queue)
+        .await?;
+    let replica = backlog.replica();
+    let merging = tokio::spawn(async move { replica.step().await });
+    one_waits(&backlog).await?;
+    let mut item = backlog.inbox.pool().begin().await?;
+    sqlx::query("SELECT FROM inbound_work WHERE entity_key = 'old' FOR UPDATE")
+        .execute(&mut *item)
+        .await?;
+    queue.rollback().await?;
+    one_waits(&backlog).await?;
+
+    backlog.source = other;
+    backlog.person = ("Mia", FIRST.1);
+    backlog.send("A31", "new", None).await?;
+    assert!(backlog.workers.step().await?, "the registration is tried");
+    assert_eq!(vec!["new", "old"], backlog.index.sent(), "it waits");
+    item.rollback().await?;
+    assert!(merging.await??, "the merge is applied");
+    assert_eq!(vec!["new", "old", "old>new"], backlog.index.sent());
+    backlog.work().await?;
+    assert_eq!(vec!["new", "old", "old>new", "new"], backlog.index.sent());
+    assert_eq!(0, backlog.parked().await?.len());
     Ok(())
 }
