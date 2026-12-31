@@ -194,9 +194,11 @@ async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before(
         let mut patient = patient();
         patient["name"][0]["given"] = json!([given]);
         patient["birthDate"] = json!(birth);
+        let mut holding = condition();
+        patient["identifier"] = json!([holding["subject"]["identifier"]]);
+        holding["contained"] = json!([patient]);
         let body = json!({"resourceType": "Bundle", "type": "transaction", "entry": [
-            {"resource": condition(), "request": {"method": "POST", "url": "Condition"}},
-            {"resource": patient, "request": {"method": "POST", "url": "Patient"}}
+            {"resource": holding, "request": {"method": "POST", "url": "Condition"}}
         ]});
         let to = Request::post("/fhir").header(header::CONTENT_TYPE, "application/fhir+json");
         Ok(to.body(Body::from(body.to_string()))?)
