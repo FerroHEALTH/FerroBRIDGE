@@ -219,7 +219,7 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns a `409` with [`Cause::AnotherRecord`], and the refusals of `Ingest::ehrs_of`.
-    pub(super) async fn is_where_it_was(&self, person: &Person) -> Result<(), Refused> {
+    async fn is_where_it_was(&self, person: &Person) -> Result<(), Refused> {
         if self.stored_in.is_empty() {
             return Ok(());
         }
@@ -560,12 +560,13 @@ impl Ingest<'_> {
     /// # Errors
     ///
     /// Returns a `409` when it is no EHR of `person` and when it is two, and
-    /// the refusals of `Ingest::ehrs_of`.
+    /// the refusals of `Ingest::is_where_it_was`.
     pub(super) async fn changed_in(
         &self,
         person: &Person,
         mapped: &[Mapped],
     ) -> Result<Option<EhrId>, Refused> {
+        self.is_where_it_was(person).await?;
         let mut standing = Vec::new();
         for entry in mapped {
             if let Some(update) = self.updates.get(&entry.position) {
