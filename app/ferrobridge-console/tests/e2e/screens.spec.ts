@@ -191,6 +191,7 @@ test('a merge that waits for an operator', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: 'A merge of two patients waits' })).toBeVisible();
     await expect(page.getByText('Goes on under', { exact: true })).toBeVisible();
     await expect(page.getByText('Retry puts the two patients together.')).toBeVisible();
+    await expect(page.getByText('Look whose the number it goes into is now')).toBeVisible();
     await capture(page, 'failure-merge-held');
 });
 
