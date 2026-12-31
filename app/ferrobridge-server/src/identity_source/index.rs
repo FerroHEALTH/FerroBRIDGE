@@ -31,6 +31,8 @@ pub enum Refusal {
     Kept,
     /// A data steward said that this is another patient than the one who has the number.
     SaidAnother,
+    /// It says that this is another patient than the one who has the number, and is not kept.
+    Another,
     /// It says that a patient died who differs from the living one who has the number, and is not
     /// kept.
     Death,
@@ -47,6 +49,7 @@ impl Refusal {
         match FeedRefusal::of(codings)? {
             FeedRefusal::KeptForDataSteward => Some(Self::Kept),
             FeedRefusal::SaidAnotherPatient => Some(Self::SaidAnother),
+            FeedRefusal::AnotherPatient => Some(Self::Another),
             FeedRefusal::DeathRefused => Some(Self::Death),
             _ => None,
         }

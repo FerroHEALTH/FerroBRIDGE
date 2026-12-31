@@ -300,9 +300,10 @@ impl Face {
         bundle: &Value,
         (routed, key): (&Routed, &MessageKey),
     ) -> Result<(), Settled> {
-        if intake::trigger(message) != Some(intake::Trigger::Upsert) || self.inbox.is_none() {
+        let trigger = intake::trigger(message).filter(|_| self.inbox.is_some());
+        let Some(trigger @ (intake::Trigger::Upsert | intake::Trigger::Death)) = trigger else {
             return Ok(());
-        }
+        };
         let read = (routed, Run::Trial);
         let read = self
             .store_patient(message, bundle, read, (key, false))
@@ -311,7 +312,7 @@ impl Face {
             return Ok(());
         }
         let domains = routed.mllp().domains();
-        let named = (intake::Trigger::Upsert, &domains);
+        let named = (trigger, &domains);
         let mut events =
             intake::events(message, bundle, named, key).map_err(Settled::Unidentified)?;
         for (index, patient) in events.iter_mut().enumerate() {

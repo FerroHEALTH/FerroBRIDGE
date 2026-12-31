@@ -120,7 +120,8 @@ pub(crate) enum Whose {
 /// who has their number at the identity source of `settings`.
 ///
 /// While `store` holds a registration of which it is asked there whose the number is, one
-/// difference is enough. One without a difference costs no question.
+/// difference is enough, and so it is for a message that `hands_on_a_death`, which the identity
+/// source refuses then. One without a difference costs no question.
 ///
 /// # Errors
 ///
@@ -128,7 +129,7 @@ pub(crate) enum Whose {
 pub(crate) async fn whose(
     (settings, store): (&Settings, &dyn Store),
     patient: &Value,
-    compared: Compared,
+    (compared, hands_on_a_death): (Compared, bool),
 ) -> Result<Whose, Refused> {
     if compared == Compared::Same {
         return Ok(Whose::OfTheHolder);
@@ -142,7 +143,7 @@ pub(crate) async fn whose(
         return Ok(Whose::DecidedThere);
     }
     let is_another = compared == Compared::Another;
-    if !is_another && asked.is_none() {
+    if !is_another && asked.is_none() && !hands_on_a_death {
         return Ok(Whose::OfTheHolder);
     }
     Ok(match settings.subject.identity().keeps_holder().await {
@@ -315,7 +316,12 @@ impl Ingest<'_> {
                 Ok(Subject::Patient(_)) | Err(_) => None,
             });
             let found = compared(self.settings, (patient, None), &self.on_behalf).await?;
-            match whose((self.settings, self.store), patient, found.compared).await? {
+            let whose = whose(
+                (self.settings, self.store),
+                patient,
+                (found.compared, false),
+            );
+            match whose.await? {
                 Whose::OfTheHolder => {}
                 Whose::Anothers | Whose::AnothersUnanswered => return Err(another_person()),
                 Whose::DecidedThere => return Err(decided_there()),

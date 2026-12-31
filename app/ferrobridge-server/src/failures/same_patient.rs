@@ -45,20 +45,29 @@ pub(crate) const OWN_NUMBER: &str = "needs-a-number-of-their-own";
 /// number, and does not keep.
 pub(crate) const DEATH_REFUSED: &str = "death-before-its-correction";
 
+/// The reason code of a registration that the patient index refused as another patient's, and does
+/// not keep.
+pub(crate) const REFUSED_THERE: &str = "refused-as-another-patient";
+
 /// The reason code of a message that is held because the patient index decides whose its number is.
 pub(crate) const DECIDED_IN_THE_INDEX: &str = "number-decided-in-the-patient-index";
 
 /// Every reason code of a registration with which it is open whose its number is.
-pub(crate) const OPEN_QUESTIONS: [&str; 5] = [
+pub(crate) const OPEN_QUESTIONS: [&str; 6] = [
     NUMBER_OF_ANOTHER_PERSON,
     WAITS,
     DEATH_WAITS,
     OWN_NUMBER,
     DEATH_REFUSED,
+    REFUSED_THERE,
 ];
 
 /// What each code of a registration that the patient index refused asks of a person.
-const INDEX_ASKS: [(&str, &str); 4] = [
+const INDEX_ASKS: [(&str, &str); 5] = [
+    (
+        REFUSED_THERE,
+        "the patient index refused this and keeps nothing of it: the patient who has this number there has another given name and another birth date or sex, and nobody is asked about it there. One patient: have the source send the new name first, with the birth date and the sex as the patient index has them, then the rest in a second message. Two persons: give the second one the right number at the source. Then dismiss this",
+    ),
     (
         WAITS,
         "not yet in the patient index, kept there for a data steward: this patient number is of a patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. Until then nothing of this message is in a record, and a result with another given name or birth date than the patient who has the number is held. The bridge sends this again by itself. One patient: it is stored then. Two persons: give the second one a number of their own at the source and dismiss this",

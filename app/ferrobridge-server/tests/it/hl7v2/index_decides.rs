@@ -274,7 +274,7 @@ async fn another_patient_in_the_index_needs_a_number_of_their_own() -> Result<()
 async fn a_refusal_is_told_by_its_code() -> Result<(), Box<dyn Error>> {
     for (code, reason) in [
         ("death-refused", "death-before-its-correction"),
-        ("another-patient", "feed-refused"),
+        ("another-patient", "refused-as-another-patient"),
         ("a-code-of-tomorrow", "feed-refused"),
     ] {
         let Some((backlog, _)) = asked(Some(code)).await? else {

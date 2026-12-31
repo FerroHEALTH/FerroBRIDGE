@@ -497,6 +497,7 @@ export const nl: ConsoleMessages = {
                 'death-waits-for-the-patient-index':
                     'De patiënt is overleden. Dit wacht op het antwoord in de patiëntenindex',
                 'needs-a-number-of-their-own': 'Deze persoon heeft een eigen nummer nodig',
+                'refused-as-another-patient': 'De patiëntenindex weigerde dit als een andere patiënt',
                 'death-before-its-correction': 'De patiënt is overleden, en de patiëntenindex nam het niet aan',
                 'number-decided-in-the-patient-index':
                     'Vastgehouden tot de patiëntenindex zegt van wie het nummer is',
@@ -508,6 +509,8 @@ export const nl: ConsoleMessages = {
                     'Het overlijden staat nog in geen dossier. Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Kan het niet wachten: verstuur eerst de correctie, daarna het overlijden in een nieuw bericht. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'needs-a-number-of-their-own':
                     'Een data steward zei in FerroPIX dat dit een andere patiënt is dan die het nummer heeft. Geef deze persoon bij de bron een nummer, laat alles wat voor deze persoon kwam daaronder opnieuw versturen, ook de vastgehouden uitslagen, en sluit dit.',
+                'refused-as-another-patient':
+                    'Hiervan is niets opgeslagen, en in FerroPIX wordt niemand iets gevraagd. De patiënt die dit nummer heeft verschilt in voornaam en in geboortedatum of geslacht. Eén patiënt: laat de bron eerst de nieuwe naam versturen, met de geboortedatum en het geslacht zoals FerroPIX ze heeft, daarna de rest. Twee personen: geef de tweede het juiste nummer. Sluit dit daarna.',
                 'death-before-its-correction':
                     'Het overlijden staat in geen dossier. De levende patiënt die dit nummer heeft verschilt. Eén patiënt: verstuur eerst de correctie, daarna het overlijden in een nieuw bericht. Twee personen: geef de tweede een eigen nummer. Sluit dit daarna.',
                 'number-decided-in-the-patient-index':

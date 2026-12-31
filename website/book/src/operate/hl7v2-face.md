@@ -855,6 +855,9 @@ faster than the bridge applies them, as when an interface engine sends what it k
     the patient index holds, asks nobody: have the source register the person whole first, as with an A31.
   - **A result that leaves out the given name or the birth date is compared with nobody.** It is stored for the patient who has the
     number, also while the question is open.
+  - Another patient under a number of an `authoritative` domain reads `refused-as-another-patient`: FerroPIX keeps nothing and asks
+    nobody. The entry says what the source has to send.
+  - A message that states a death is not stored either when only the given name or only the birth date differs.
   - A death that FerroPIX does not keep, under a number of an `authoritative` domain, reads `death-before-its-correction`: send the
     correction first, then the death in a new message.
   - A merge of a patient who is another person stays a question for an operator here, since FerroPIX does not ask about it.

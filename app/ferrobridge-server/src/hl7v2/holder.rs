@@ -156,11 +156,13 @@ impl Face {
             repeat::written(&self.facade.store().digest(PEOPLE, people.expose_secret()))
         });
         let store = self.facade.store();
-        let whose = whose((settings, store), patient, found.compared).await;
+        // The death would stand under the number, and go with the next message of who has it.
+        let died = intake::trigger(message).is_some() && death::said(message) == Said::Died;
+        let whose = whose((settings, store), patient, (found.compared, died)).await;
         let whose = whose.map_err(Settled::Refused)?;
         if whose == Whose::DecidedThere {
             if let Some(sent) = &sent
-                && found.compared == Compared::Another
+                && (died || found.compared == Compared::Another)
             {
                 self.ask_there(message, bundle, (sent.routed, sent.key))
                     .await?;

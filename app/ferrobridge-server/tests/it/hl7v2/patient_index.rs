@@ -684,16 +684,17 @@ async fn an_update_older_than_the_last_one_is_told_at_its_time() -> Result<(), B
 }
 
 /// A refused message of another person has the index asked whose the number is. The death it states
-/// is of that person alone: it never goes with the next message of the patient who has the number,
-/// and a message sent again before the answer is refused again.
+/// is of that person alone, also when one thing differs: it never goes with the next message of the
+/// patient who has the number, and a message sent again before the answer is refused again.
 #[tokio::test]
 async fn a_death_of_another_person_never_goes_with_the_next_message_of_the_holder()
 -> Result<(), Box<dyn Error>> {
-    for event in ["A08", "A31"] {
+    for (event, given) in [("A08", "Bo"), ("A31", "Bo"), ("A03", "Bo"), ("A31", "Sam")] {
         let Some(desk) = Desk::open().await? else {
             return Ok(());
         };
-        desk.running.number_is_of(("Bo", "1951-07-23"), 1).await;
+        let of = format!("{event} of {given}");
+        desk.running.number_is_of((given, "1951-07-23"), 1).await;
         super::index_decides::mount_statement(&desk.running.cdr).await;
         let died = Adt {
             event,
@@ -702,28 +703,23 @@ async fn a_death_of_another_person_never_goes_with_the_next_message_of_the_holde
         };
         for time in ["first", "again"] {
             let ack = desk.send(died).await?;
-            assert!(ack.contains("MSA|AE"), "{event} {time}: {ack}");
+            assert!(ack.contains("MSA|AE"), "{of}, {time}: {ack}");
         }
         let (events, patient) = desk.handed().await?;
-        assert_eq!(1, events, "{event}: it is asked once");
-        assert_eq!(json!(true), patient["deceasedBoolean"], "{event}");
+        assert_eq!(1, events, "{of}: it is asked once");
+        assert_eq!(json!(true), patient["deceasedBoolean"], "{of}");
         let holder = Adt {
-            event,
             minute: 30,
             ..UPDATE
         };
-        let holder = holder.message().replace("^Sam^", "^Bo^");
+        let holder = holder.message().replace("^Sam^", &format!("^{given}^"));
         let holder = holder.replace("|19800101|", "|19510723|");
         let ack = desk.running.send(holder.as_bytes()).await?;
-        assert!(ack.contains("MSA|AA"), "{event}: {ack}");
+        assert!(ack.contains("MSA|AA"), "{of}: {ack}");
         let (events, patient) = desk.handed().await?;
-        assert_eq!(2, events, "{event}");
-        assert_eq!(json!("Bo"), patient["name"][0]["given"][0], "{event}");
-        assert_eq!(
-            Value::Null,
-            patient["deceasedBoolean"],
-            "{event}: they live"
-        );
+        assert_eq!(2, events, "{of}");
+        assert_eq!(json!("1951-07-23"), patient["birthDate"], "{of}");
+        assert_eq!(Value::Null, patient["deceasedBoolean"], "{of}: they live");
         desk.running.stop().await?;
     }
     Ok(())

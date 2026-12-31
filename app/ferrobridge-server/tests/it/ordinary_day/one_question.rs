@@ -191,10 +191,10 @@ async fn one_of_the_two_products_asks_whose_a_number_is() -> Result<(), Box<dyn 
     .await
 }
 
-/// A number of a domain that the index holds to be authoritative: a death is refused and kept
-/// nowhere, so the entry asks for the correction first.
+/// A number of a domain that the index holds to be authoritative: it refuses another patient, asks
+/// nobody and keeps nothing, and the entry says what to do.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_death_under_an_authoritative_number_asks_for_its_correction()
+async fn another_patient_under_an_authoritative_number_is_kept_nowhere()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -206,7 +206,7 @@ async fn a_death_under_an_authoritative_number_asks_for_its_correction()
             if !index_decides(hospital).await {
                 return is_the_first(hospital, "4700961").await;
             }
-            let code = "death-before-its-correction";
+            let code = "refused-as-another-patient";
             asked(hospital, "4700961", code).await.map(drop)
         },
     ))

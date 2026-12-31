@@ -41,7 +41,7 @@ use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
 use crate::failures::same_patient::{
-    DEATH_REFUSED, DEATH_WAITS, NUMBER_OF_ANOTHER_PERSON, OWN_NUMBER, WAITS,
+    DEATH_REFUSED, DEATH_WAITS, NUMBER_OF_ANOTHER_PERSON, OWN_NUMBER, REFUSED_THERE, WAITS,
 };
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::store::Store;
@@ -780,6 +780,7 @@ fn refused_whose(error: &FeedError, patient: &Value) -> Option<Failed> {
         Refusal::Kept if says_death(patient) => DEATH_WAITS,
         Refusal::Kept => WAITS,
         Refusal::SaidAnother => OWN_NUMBER,
+        Refusal::Another => REFUSED_THERE,
         Refusal::Death => DEATH_REFUSED,
     }))
 }
