@@ -26,7 +26,6 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Settings;
 use crate::facade::outcome::{Issue, IssueType};
 use crate::facade::patients::{Named, Patients, refused};
-use crate::identity::PersonId;
 use crate::identity::ehr;
 use crate::identity::person::Person;
 use crate::identity::store::{Asked, Store};
@@ -586,22 +585,6 @@ impl Ingest<'_> {
             settled.push(number);
         }
         Ok(())
-    }
-
-    /// Returns the pseudonym that is kept of `subject` with the EHR the identity map holds for it,
-    /// and asks neither the identity source nor the CDR.
-    ///
-    /// It is read beside the question whose the number is, and used only when the answer leads to
-    /// the same pseudonym.
-    pub(super) async fn kept_ehr(&self, subject: &Subject) -> Option<(PersonId, EhrId)> {
-        let Subject::Identified(number) = subject else {
-            return None;
-        };
-        let person = self.settings.subject.identity().kept(number)?;
-        // NOTE: no specification governs this: our own design; a store that fails is asked again
-        // for the write itself, and refuses it then.
-        let ehr = self.store.ehr_of(person.current()).await.ok()??;
-        Some((person.current().clone(), ehr))
     }
 
     /// Returns the EHRs `person` has, that of the current pseudonym first and

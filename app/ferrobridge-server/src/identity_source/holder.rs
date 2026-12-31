@@ -24,7 +24,6 @@ use secrecy::{ExposeSecret as _, SecretString};
 use super::cache::{PseudonymCache, Since};
 use super::demographics::DemographicsError;
 use super::{IdentitySource, PseudonymError, day};
-use crate::identity::person::Person;
 
 /// The messages and events whose patient differs from the patient index, by what differs: it
 /// names no patient, no number and no sender.
@@ -633,15 +632,6 @@ impl IdentitySource {
     pub fn is_confirmed(&self, number: &SourceIdentifier, stated: &Stated) -> bool {
         let cache = self.cache.as_ref();
         cache.is_some_and(|cache| cache.is_confirmed(number, &stated.written()))
-    }
-
-    /// Returns the pseudonym that is kept of the `number`, and asks nobody.
-    ///
-    /// The number can be another patient's since, so nothing is written for it before the identity
-    /// source named the same one.
-    #[must_use]
-    pub fn kept(&self, number: &SourceIdentifier) -> Option<Person> {
-        self.cache.as_ref()?.get(number)
     }
 
     /// Asks for the pseudonym of the `number` ahead of whoever needs it, when the answer would be

@@ -330,14 +330,16 @@ impl Ingest<'_> {
         })?;
         // The mapping and its check need no patient, so they run beside the question whose the
         // number is. The CDR is sent nothing before the answer, no read either: it records each
-        // under the patient it is of. The EHR read beside it is of the bridge's own identity map.
+        // under the patient it is of.
         let written = just_written();
         let is_linking = matches!(linking, Linking::Commit);
         let resources = [inbound.document()];
-        let (is_theirs, kept, mapped) = tokio::join!(
+        let (is_theirs, mapped) = tokio::join!(
             Box::pin(self.about_the_holder(&resources)),
-            Box::pin(self.kept_ehr(&subject)),
             Box::pin(async {
+                // The mapping holds its thread, and the connection that sends the question waits for
+                // that thread: it goes first.
+                tokio::task::yield_now().await;
                 let of_its_own = (None, &written, is_linking);
                 let first = self
                     .first_run(program, inbound, provenance, of_its_own, &engine_refusal)
@@ -357,15 +359,10 @@ impl Ingest<'_> {
         {
             return Ok(written);
         }
-        let ehr_id = match kept {
-            Some((of, ehr_id)) if of == *subject.current() => ehr_id,
-            Some(_) | None => {
-                ehr::resolve(&self.client, self.store, &subject, self.settings.ehr_policy)
-                    .await
-                    .map_err(|error| ehr_refusal(&error))?
-                    .id
-            }
-        };
+        let ehr_id = ehr::resolve(&self.client, self.store, &subject, self.settings.ehr_policy)
+            .await
+            .map_err(|error| ehr_refusal(&error))?
+            .id;
         let (first, checked) = mapped?;
         let built = self
             .build_linked(
