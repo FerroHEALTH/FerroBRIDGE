@@ -661,10 +661,7 @@ async fn the_same_message_stores_the_allergies_the_cdr_refused_once_the_cause_is
             "the visit beside them: {stored:?}"
         );
         // The composer of the visit carries no identifier.
-        stored.retain(|row| {
-            let identifier = row.pointer("/0/identifiers/0/id");
-            identifier.and_then(|one| one.as_str()) == Some("LAB")
-        });
+        stored.retain(|row| row[0]["identifiers"][0]["id"] == "LAB");
         assert_eq!(of_the_system, stored.len(), "{ack}");
         serving.stop().await?;
     }
