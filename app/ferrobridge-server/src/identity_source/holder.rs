@@ -766,6 +766,13 @@ impl IdentitySource {
 }
 
 impl Compared {
+    /// Whether a registration that is on its way can settle it: it corrects who has the number, or
+    /// ends the number of one of the two.
+    #[must_use]
+    pub const fn can_be_settled(self) -> bool {
+        matches!(self, Self::InDoubt | Self::TwoPatients)
+    }
+
     /// Returns what differs, as the log names it.
     const fn differs(self) -> &'static str {
         match self {

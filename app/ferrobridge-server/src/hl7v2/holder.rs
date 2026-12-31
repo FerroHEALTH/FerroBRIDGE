@@ -161,6 +161,26 @@ impl Face {
         }
     }
 
+    /// Compares each of `patients` as [`Face::compared_as`] does, and returns what is found of the
+    /// first who is not the holder: every PID can name somebody else under the same number. What was
+    /// said `ahead` is of the first.
+    async fn first_unlike(
+        &self,
+        (settings, patients): (&Settings, &[&Value]),
+        asked: Option<Asked>,
+        (done, mut ahead): (&[String], Option<Ahead>),
+    ) -> Result<Found, Refused> {
+        let mut found = Found::from(Compared::Same);
+        for patient in patients {
+            let of = (settings, *patient);
+            found = self.compared_as(of, asked, (done, ahead.take())).await?;
+            if found.compared != Compared::Same {
+                break;
+            }
+        }
+        Ok(found)
+    }
+
     /// Returns what is open about whose the number of `patient` is once the registration that is
     /// on its way arrived, for which this waits as `Face::since_registered` does. A correction with
     /// a result right behind it is not held then.
@@ -240,16 +260,8 @@ impl Face {
         let entries = bundle.get("entry").and_then(Value::as_array);
         let entries = entries.unwrap_or_default().iter();
         let done = day::done(entries.filter_map(|entry| entry.get("resource")));
-        let mut compared = self.compared_as(of, asked, (&done, ahead)).await;
-        // Every other PID can name somebody else under the same number.
-        for other in patients.iter().skip(1) {
-            if !matches!(&compared, Ok(found) if found.compared == Compared::Same) {
-                break;
-            }
-            compared = self
-                .compared_as((settings, other), asked, (&done, None))
-                .await;
-        }
+        let each = (settings, patients.as_slice());
+        let mut compared = self.first_unlike(each, asked, (&done, ahead)).await;
         if matches!(&compared, Ok(found) if found.compared == Compared::Same) {
             return Ok(false);
         }
@@ -261,13 +273,10 @@ impl Face {
             return Ok(false);
         }
         if asked == Some(Asked::Coming)
-            && matches!(
-                &compared,
-                Ok(found) if matches!(found.compared, Compared::InDoubt | Compared::TwoPatients)
-            )
+            && matches!(&compared, Ok(found) if found.compared.can_be_settled())
         {
             asked = self.asked_after_it_came(of).await?;
-            compared = self.compared_as(of, asked, (&done, None)).await;
+            compared = self.first_unlike(each, asked, (&done, None)).await;
         }
         let found = compared.map_err(Settled::Refused)?;
         let people = found.people.as_ref().filter(|_| sent.is_some());

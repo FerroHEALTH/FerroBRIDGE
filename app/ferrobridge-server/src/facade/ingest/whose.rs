@@ -513,8 +513,7 @@ impl Ingest<'_> {
             } else {
                 compared(self.settings, (patient, &done, None), &self.on_behalf).await?
             };
-            let is_open = matches!(found.compared, Compared::InDoubt | Compared::TwoPatients);
-            if asked == Some(Asked::Coming) && is_open {
+            if asked == Some(Asked::Coming) && found.compared.can_be_settled() {
                 return Err(before_its_registration());
             }
             match whose(self.settings, asked, (&found, false)).await {

@@ -145,6 +145,6 @@ mod tests {
         let resources = resources.as_array().expect("a list");
         let stated = ["2026-02-03T10:00:00+01:00", "2025-12-20T08:00:00Z"];
         assert_eq!(stated.as_slice(), done(resources.iter()).as_slice());
-        assert!(done(resources.iter().skip(2)).is_empty());
+        assert_eq!(0, done(resources.iter().skip(2)).len());
     }
 }

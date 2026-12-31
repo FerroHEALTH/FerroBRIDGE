@@ -262,3 +262,21 @@ async fn a_second_patient_under_the_same_number_is_compared_too() -> Result<(), 
     assert_eq!(0, running.contributions().await);
     running.stop().await
 }
+
+#[tokio::test]
+async fn a_second_patient_is_compared_again_once_the_registration_was_waited_for()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    running.is_open(Asked::Coming)?;
+    mount_holders(&running.cdr, &[(HOLDER, true)], 1).await;
+    let first = String::from_utf8(oru_r01(CONTROL_ID))?;
+    let (_, group) = first.split_once("PID|1|").ok_or("a PID")?;
+    let second = format!("PID|2|{group}")
+        .replace(NAMED, "Synthetic^Bo^^^^^L||19800101|M")
+        .replace("PLC-1", "PLC-2")
+        .replace("FIL-1", "FIL-2");
+    let ack = running.send(format!("{first}{second}").as_bytes()).await?;
+    assert_eq!(Some("AE"), code(&ack), "{ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
