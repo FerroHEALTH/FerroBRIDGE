@@ -1,0 +1,1 @@
+- **The HL7 v2 quickstart (`compose.quickstart.yaml`) runs FerroPIX 0.0.79** in place of 0.0.78. When you keep its volumes, back up the database of FerroPIX first: the first start migrates it, and the way back is that backup (#3847).

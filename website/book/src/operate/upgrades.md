@@ -150,9 +150,9 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
 
-### FerroPIX decides whose a number is (0.0.51)
+### FerroPIX decides whose a number is (0.0.52)
 
-**Upgrade FerroBRIDGE to v0.0.51 first, then FerroPIX to v0.0.79.** Stop every replica of FerroBRIDGE v0.0.50 before the first new one
+**Upgrade FerroBRIDGE to v0.0.52 first, then FerroPIX to v0.0.79.** Stop every replica of FerroBRIDGE v0.0.51 before the first new one
 starts: it knows nothing of the question in FerroPIX, and asks its own operator.
 
 With FerroPIX v0.0.79 a data steward says there, under **Same patient?**, whether both persons under a number are one
