@@ -217,6 +217,40 @@ const fn change_text(change: Change) -> &'static str {
     }
 }
 
+/// What becomes of an item its worker gives back. `waits` says that the patient index keeps it, so
+/// that it stays in question in between.
+const GIVEN_BACK: &str = "UPDATE inbound_work w SET \
+       state = CASE \
+         WHEN kept.waits THEN 'parked' \
+         WHEN $5 IN ('defer', 'await') OR generation <> $4 THEN 'pending' \
+         WHEN $5 = 'done' THEN 'done' \
+         WHEN $5 = 'park' THEN 'parked' \
+         ELSE 'pending' END, \
+       attempts = CASE \
+         WHEN kept.waits THEN 0 \
+         WHEN $5 = 'defer' THEN attempts \
+         WHEN $5 = 'done' OR generation <> $4 THEN 0 \
+         ELSE attempts + 1 END, \
+       next_at = CASE \
+         WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
+         ELSE now() + $6 * interval '1 millisecond' END, \
+       looks_again_at = CASE WHEN kept.waits AND $10 \
+         THEN now() + $6 * interval '1 millisecond' END, \
+       index_asked_at = CASE WHEN kept.waits THEN COALESCE(index_asked_at, now()) \
+         WHEN $5 = 'retry' THEN index_asked_at END, \
+       park_reason = CASE WHEN kept.waits THEN COALESCE($7, park_reason) \
+         WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
+       is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
+       holder = NULL, leased_until = NULL, updated_at = now() \
+     FROM (SELECT o.source_id, o.tenant, o.entity_key, o.generation = $4 \
+         AND (CASE WHEN $7::text IS NULL THEN $5 IN ('defer', 'await') \
+           AND o.index_asked_at IS NOT NULL ELSE $5 = 'await' END) AS waits \
+       FROM inbound_work o WHERE o.source_id = $1 AND o.tenant = $2 \
+         AND o.entity_key = $3 FOR UPDATE) AS kept \
+     WHERE w.source_id = kept.source_id AND w.tenant = kept.tenant \
+       AND w.entity_key = kept.entity_key AND holder = $8 AND state = 'running' \
+     RETURNING w.generation = $4, event_id";
+
 /// The columns of a claimed row.
 type ClaimedRow = (
     Uuid,
@@ -428,52 +462,19 @@ impl InboxStore {
             Returned::AwaitIndex(reason, again) => ("await", again.unwrap_or(LOOKS_AGAIN), reason),
         };
         let mut tx = self.pool.begin().await?;
-        // `waits` says that the patient index keeps it, so that it stays in question in between.
-        let kept: Option<(bool, Option<Uuid>)> = sqlx::query_as(
-            "UPDATE inbound_work w SET \
-               state = CASE \
-                 WHEN kept.waits THEN 'parked' \
-                 WHEN $5 IN ('defer', 'await') OR generation <> $4 THEN 'pending' \
-                 WHEN $5 = 'done' THEN 'done' \
-                 WHEN $5 = 'park' THEN 'parked' \
-                 ELSE 'pending' END, \
-               attempts = CASE \
-                 WHEN kept.waits THEN 0 \
-                 WHEN $5 = 'defer' THEN attempts \
-                 WHEN $5 = 'done' OR generation <> $4 THEN 0 \
-                 ELSE attempts + 1 END, \
-               next_at = CASE \
-                 WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
-                 ELSE now() + $6 * interval '1 millisecond' END, \
-               looks_again_at = CASE WHEN kept.waits AND $10 \
-                 THEN now() + $6 * interval '1 millisecond' END, \
-               index_asked_at = CASE WHEN kept.waits THEN COALESCE(index_asked_at, now()) \
-                 WHEN $5 = 'retry' THEN index_asked_at END, \
-               park_reason = CASE WHEN kept.waits THEN COALESCE($7, park_reason) \
-                 WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
-               is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
-               holder = NULL, leased_until = NULL, updated_at = now() \
-             FROM (SELECT o.source_id, o.tenant, o.entity_key, o.generation = $4 \
-                 AND (CASE WHEN $7::text IS NULL THEN $5 IN ('defer', 'await') \
-                   AND o.index_asked_at IS NOT NULL ELSE $5 = 'await' END) AS waits \
-               FROM inbound_work o WHERE o.source_id = $1 AND o.tenant = $2 \
-                 AND o.entity_key = $3 FOR UPDATE) AS kept \
-             WHERE w.source_id = kept.source_id AND w.tenant = kept.tenant \
-               AND w.entity_key = kept.entity_key AND holder = $8 AND state = 'running' \
-             RETURNING w.generation = $4, event_id",
-        )
-        .bind(item.key.source_id)
-        .bind(&item.key.tenant)
-        .bind(&item.key.entity)
-        .bind(item.generation)
-        .bind(how)
-        .bind(millis(delay))
-        .bind(reason.as_deref())
-        .bind(holder)
-        .bind(is_applied)
-        .bind(looks_again)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let kept: Option<(bool, Option<Uuid>)> = sqlx::query_as(GIVEN_BACK)
+            .bind(item.key.source_id)
+            .bind(&item.key.tenant)
+            .bind(&item.key.entity)
+            .bind(item.generation)
+            .bind(how)
+            .bind(millis(delay))
+            .bind(reason.as_deref())
+            .bind(holder)
+            .bind(is_applied)
+            .bind(looks_again)
+            .fetch_optional(&mut *tx)
+            .await?;
         let same = kept.map(|(same, _)| same);
         if is_applied && same.is_some() {
             answered(&mut tx, &item.key, true).await?;

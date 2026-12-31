@@ -438,6 +438,7 @@ async fn a_failure_shows_whole_with_its_history() {
         waiting: 0,
         merge: None,
         behind: None,
+        sent_again_at: None,
     };
     mount(
         &console.bridge,
@@ -799,6 +800,7 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
         waiting: 0,
         merge: None,
         behind: None,
+        sent_again_at: None,
     };
     failure.summary.mapping = Some(String::from("no_such_mapping"));
     mount(
@@ -927,6 +929,7 @@ async fn an_allergy_in_words_names_its_compositions_and_no_word() {
         waiting: 0,
         merge: None,
         behind: None,
+        sent_again_at: None,
     };
     for (at, answer) in [
         (

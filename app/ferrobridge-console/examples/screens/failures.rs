@@ -376,6 +376,7 @@ fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
         waiting: 0,
         merge: None,
         behind: None,
+        sent_again_at: None,
     }
 }
 
@@ -461,6 +462,7 @@ fn in_words(fixture: &Fixture, asks: &[(&str, &str, Option<Says>)]) -> Failure {
         waiting: asks.iter().map(|one| u64::from(one.says.is_none())).sum(),
         merge: None,
         behind: None,
+        sent_again_at: None,
         asks,
     }
 }
@@ -568,6 +570,7 @@ fn failure() -> Failure {
         waiting: 0,
         merge: None,
         behind: None,
+        sent_again_at: None,
     }
 }
 

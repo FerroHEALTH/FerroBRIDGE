@@ -3,9 +3,9 @@
 
 //! Whether the patient index itself decides whose a number is, and what it says of a refused feed.
 //!
-//! A FerroPIX states in its `CapabilityStatement` that it never writes a registration over another
+//! A `FerroPIX` states in its `CapabilityStatement` that it never writes a registration over another
 //! person, and names in a code why it refused one. Both are read here alone. No specification
-//! governs either: our own design, and that of FerroPIX.
+//! governs either: our own design, and that of `FerroPIX`.
 
 use ihe_iti::pixm::capabilities::CapabilitiesError;
 use ihe_iti::pixm::refusal::{FEED_REFUSAL, FeedRefusal, NumberHolder};

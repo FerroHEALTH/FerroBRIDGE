@@ -293,13 +293,13 @@ pub(crate) async fn index_answered(
 }
 
 /// How long the bridge sends a registration again that the patient index keeps.
-const SENT_AGAIN_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+const SENT_AGAIN_FOR: Duration = Duration::from_hours(30 * 24);
 
 /// The least time between two of these.
-const SENT_AGAIN_AFTER: Duration = Duration::from_secs(15 * 60);
+const SENT_AGAIN_AFTER: Duration = Duration::from_mins(15);
 
 /// The most time between two of these.
-const SENT_AGAIN_WITHIN: Duration = Duration::from_secs(24 * 60 * 60);
+const SENT_AGAIN_WITHIN: Duration = Duration::from_hours(24);
 
 /// Returns after how long a registration is sent again that the patient index keeps for `waited`
 /// already: 15 minutes at first, each time twice as long up to a day, `None` after 30 days.
@@ -345,17 +345,16 @@ mod tests {
     #[test]
     fn what_the_index_keeps_is_sent_again_ever_later_and_not_for_ever() {
         let mut waited = Duration::ZERO;
-        let mut minutes = Vec::new();
+        let mut delays = Vec::new();
         while let Some(delay) = sent_again(waited) {
-            minutes.push(delay.as_secs() / 60);
+            delays.push(delay);
             waited += delay;
         }
-        assert_eq!(
-            Some(&[15, 30, 60, 120, 240, 480, 960, 1440, 1440][..]),
-            minutes.get(..9)
-        );
-        assert!(minutes.iter().skip(7).all(|one| *one == 1440), "once a day");
-        let days = waited.as_secs() / 86_400;
-        assert!((30..32).contains(&days), "it ends after 30 days: {days}");
+        let first = [15, 30, 60, 120, 240, 480, 960, 1440, 1440].map(Duration::from_mins);
+        assert_eq!(Some(&first[..]), delays.get(..first.len()));
+        let a_day = Duration::from_hours(24);
+        assert!(delays.iter().skip(7).all(|one| *one == a_day), "once a day");
+        let ends = Duration::from_hours(30 * 24)..Duration::from_hours(32 * 24);
+        assert!(ends.contains(&waited), "it ends after 30 days: {waited:?}");
     }
 }
