@@ -146,18 +146,18 @@ impl Face {
     }
 
     /// Compares `patient` with the one who has their number, as strictly as `asked` needs, what is
-    /// open about whose it is. What was said `ahead`, and the `earliest` day of what is said of them,
-    /// count only while nothing is.
+    /// open about whose it is. What was said `ahead`, and when what is said of them was `done`, count
+    /// only while nothing is.
     async fn compared_as(
         &self,
         (settings, patient): (&Settings, &Value),
         asked: Option<Asked>,
-        (earliest, ahead): (Option<&str>, Option<Ahead>),
+        (done, ahead): (&[String], Option<Ahead>),
     ) -> Result<Found, Refused> {
         if asked.is_some() {
             compared_while_open(settings, patient, &OnBehalfOf::System).await
         } else {
-            compared(settings, (patient, earliest, ahead), &OnBehalfOf::System).await
+            compared(settings, (patient, done, ahead), &OnBehalfOf::System).await
         }
     }
 
@@ -239,16 +239,15 @@ impl Face {
         let of = (settings, patient);
         let entries = bundle.get("entry").and_then(Value::as_array);
         let entries = entries.unwrap_or_default().iter();
-        let earliest = day::earliest(entries.filter_map(|entry| entry.get("resource")));
-        let earliest = earliest.as_deref();
-        let mut compared = self.compared_as(of, asked, (earliest, ahead)).await;
+        let done = day::done(entries.filter_map(|entry| entry.get("resource")));
+        let mut compared = self.compared_as(of, asked, (&done, ahead)).await;
         // Every other PID can name somebody else under the same number.
         for other in patients.iter().skip(1) {
             if !matches!(&compared, Ok(found) if found.compared == Compared::Same) {
                 break;
             }
             compared = self
-                .compared_as((settings, other), asked, (earliest, None))
+                .compared_as((settings, other), asked, (&done, None))
                 .await;
         }
         if matches!(&compared, Ok(found) if found.compared == Compared::Same) {
@@ -262,10 +261,13 @@ impl Face {
             return Ok(false);
         }
         if asked == Some(Asked::Coming)
-            && matches!(&compared, Ok(found) if found.compared == Compared::InDoubt)
+            && matches!(
+                &compared,
+                Ok(found) if matches!(found.compared, Compared::InDoubt | Compared::TwoPatients)
+            )
         {
             asked = self.asked_after_it_came(of).await?;
-            compared = self.compared_as(of, asked, (earliest, None)).await;
+            compared = self.compared_as(of, asked, (&done, None)).await;
         }
         let found = compared.map_err(Settled::Refused)?;
         let people = found.people.as_ref().filter(|_| sent.is_some());
@@ -280,6 +282,15 @@ impl Face {
         // A death would stand under the number, and go with the next message of who has it.
         let whose = whose(settings, asked, (&found, died)).await;
         if whose == Whose::OfOneOfTwo {
+            // Nobody is asked whether it is one patient: that does not say whose the pseudonym is.
+            tally.people = None;
+            // What the index refused and keeps nowhere is ended by a correction alone.
+            if asked == Some(Asked::Nobody)
+                && let Some(sent) = &sent
+            {
+                self.ask_there(message, bundle, (sent.routed, sent.key))
+                    .await?;
+            }
             return Err(Settled::Refused(two_patients()));
         }
         if matches!(whose, Whose::DecidedThere | Whose::RefusedThere) {
@@ -347,12 +358,19 @@ impl Face {
                     return;
                 }
             };
-            if matches!(
-                whose(settings, asked, (&found, false)).await,
-                Whose::DecidedThere | Whose::RefusedThere
-            ) {
-                tally.unsure = Some(decided_there());
-                return;
+            match whose(settings, asked, (&found, false)).await {
+                Whose::DecidedThere | Whose::RefusedThere => {
+                    tally.unsure = Some(decided_there());
+                    return;
+                }
+                Whose::OfOneOfTwo => {
+                    tally.unsure = Some(two_patients());
+                    return;
+                }
+                Whose::OfTheHolder
+                | Whose::Anothers
+                | Whose::AnothersUnanswered
+                | Whose::InDoubt => {}
             }
             let control = message.control_id().unwrap_or_default();
             let own = failed::numbered(sender_of(routed), control);
@@ -442,7 +460,7 @@ impl Face {
             found = again.map_err(Settled::Refused)?;
         }
         // Nothing says that they are two persons when nothing is open and nothing can be compared.
-        let is_unopposed = found.is_blind && !found.is_another && asked.is_none();
+        let is_unopposed = found.is_blind && !found.is_of_two && asked.is_none();
         if found.compared == Compared::Same || is_unopposed {
             return Ok(());
         }
@@ -455,11 +473,17 @@ impl Face {
             let alone = found.is_blind.then_some(own.as_str());
             repeat::written(&self.digest_of(people, alone))
         });
-        tally.people = people;
         tally.holds = holds;
         let whose = whose(&settings, asked, (&found, false)).await;
-        let is_decided_there = matches!(whose, Whose::DecidedThere | Whose::RefusedThere);
-        if !is_decided_there {
+        let refused = match whose {
+            Whose::DecidedThere | Whose::RefusedThere => Some(decided_there()),
+            Whose::OfOneOfTwo => Some(two_patients()),
+            Whose::OfTheHolder | Whose::Anothers | Whose::AnothersUnanswered | Whose::InDoubt => {
+                None
+            }
+        };
+        tally.people = people;
+        if refused.is_none() {
             tally.said = self
                 .said_the_same(tally.people.as_deref(), Some(&own))
                 .await;
@@ -473,11 +497,7 @@ impl Face {
         }
         let is_stored = |text: &str| [OTHER_NAME, OTHER_BIRTH].contains(&text);
         tally.notices.retain(|(_, text)| !is_stored(text));
-        Err(Settled::Refused(if is_decided_there {
-            decided_there()
-        } else {
-            in_doubt()
-        }))
+        Err(Settled::Refused(refused.unwrap_or_else(in_doubt)))
     }
 
     /// Whether an earlier delivery of the `message` that was `sent`, whose maps wrote `bundle`,

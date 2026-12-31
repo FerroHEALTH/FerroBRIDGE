@@ -35,7 +35,7 @@ use crate::inbound::apply::{FEED_PATH, Holding, TENANT, Upstreams};
 use crate::inbound::store::{create, replica, sources, webhook};
 use crate::support::{
     PDQ_PATH, PIX_PATH, SOURCE_DOMAIN, mount_holder, mount_holder_from, mount_holders,
-    mount_no_search, mount_nobody_once, without_patient_search,
+    mount_matches, mount_no_search, mount_nobody_once, without_patient_search,
 };
 
 /// The patient the fixture's PID names.
@@ -215,6 +215,79 @@ async fn a_result_without_a_birth_date_is_stored_for_neither_of_two_active_patie
     running.stop().await
 }
 
+/// Returns the result of the fixture with `patient` as PID-5 to PID-8.
+fn of_patient(patient: &str) -> Result<Vec<u8>, Box<dyn Error>> {
+    let text = String::from_utf8(oru_r01(CONTROL_ID))?;
+    let named = "Synthetic^Sam^^^^^L||19800101|M";
+    assert!(text.contains(named), "the fixture's PID-5 to PID-8");
+    Ok(text.replacen(named, patient, 1).into_bytes())
+}
+
+#[tokio::test]
+async fn a_result_that_does_not_state_what_tells_two_active_patients_apart_is_stored_for_neither()
+-> Result<(), Box<dyn Error>> {
+    // The result agrees with both, and the two differ in what it leaves out, or in no more than an
+    // initial and a birth year say.
+    let whole = "Synthetic^Sam^^^^^L||19800101|M";
+    for (second, stated) in [
+        ((NAMED.0, OTHER.1), "Synthetic^Sam^^^^^L|||M"),
+        ((OTHER.0, NAMED.1), "Synthetic|||M"),
+        ((OTHER.0, NAMED.1), "Synthetic||19800101|M"),
+        (("S", NAMED.1), whole),
+        ((NAMED.0, "1980"), whole),
+        ((NAMED.0, ""), whole),
+    ] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        mount_holders(&running.cdr, &[(NAMED, true), (second, true)], 1).await;
+        let ack = running.send(&of_patient(stated)?).await?;
+        let told = format!("{second:?} and {stated}: {ack}");
+        assert_eq!(Some("AE"), code(&ack), "{told}");
+        assert!(ack.contains("two patients"), "{told}");
+        assert_eq!(0, running.contributions().await, "{told}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_result_without_a_sex_is_stored_for_neither_of_two_who_differ_in_it()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    let twins = ["female", "male"].map(|sex| {
+        json!({
+            "resourceType": "Patient",
+            "id": sex,
+            "active": true,
+            "identifier": [{"system": SOURCE_DOMAIN, "value": NUMBER.1}],
+            "name": [{"family": "Synthetic", "given": [NAMED.0]}],
+            "gender": sex,
+            "birthDate": NAMED.1
+        })
+    });
+    mount_matches(&running.cdr, &twins, 1).await;
+    let ack = running
+        .send(&of_patient("Synthetic^Sam^^^^^L||19800101|")?)
+        .await?;
+    assert_eq!(Some("AE"), code(&ack), "{ack}");
+    assert!(ack.contains("two patients"), "{ack}");
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+#[tokio::test]
+async fn a_result_that_states_less_is_stored_for_one_patient_who_stands_twice()
+-> Result<(), Box<dyn Error>> {
+    for stated in ["Synthetic^Sam^^^^^L|||M", "Synthetic||19800101|M"] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        mount_holders(&running.cdr, &[(NAMED, true), (NAMED, true)], 1).await;
+        let ack = running.send(&of_patient(stated)?).await?;
+        assert_eq!(Some("AA"), code(&ack), "{stated}: {ack}");
+        assert_eq!(1, running.contributions().await, "{stated}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_result_without_a_birth_date_is_stored_when_the_index_has_no_such_question()
 -> Result<(), Box<dyn Error>> {
@@ -251,6 +324,38 @@ async fn a_result_from_before_the_number_was_theirs_is_stored_only_for_the_same_
         if expected == "AE" {
             assert!(ack.contains("before the first day"), "{told}");
         }
+        let stored = usize::from(expected == "AA");
+        assert_eq!(stored, running.contributions().await, "{told}");
+        running.stop().await?;
+    }
+    Ok(())
+}
+
+/// The day a number passes is written in one zone and the result in another. No clock is read: every
+/// moment is stated.
+#[tokio::test]
+async fn a_result_around_the_first_day_of_a_number_is_compared_whatever_the_zone()
+-> Result<(), Box<dyn Error>> {
+    let unnamed = String::from_utf8(without_a_birth_date()?)?;
+    for (first, taken, expected) in [
+        // 20:00 on 31 December in New York.
+        ("2026-01-01", "20260101010000+0000", "AE"),
+        ("2026-01-01", "20260101130000+0000", "AA"),
+        // An index in Amsterdam that writes the start of 1 January.
+        ("2025-12-31T23:00:00Z", "20251231235000+0100", "AE"),
+        ("2025-12-31T23:00:00Z", "20260101001000+0100", "AA"),
+        ("2026-01-01", "20251231235000+0100", "AE"),
+        ("2026-01-01", "20260101001000+0100", "AA"),
+    ] {
+        let running = Running::start(true, Duration::ZERO).await?;
+        mount_holder_from(&running.cdr, OTHER, (NUMBER, first), 1).await;
+        let sent = unnamed
+            .replace("20260925120000+0200", taken)
+            .replace("20260925130000+0200", taken);
+        assert!(sent.contains(taken), "the fixture's times");
+        let ack = running.send(sent.as_bytes()).await?;
+        let told = format!("taken at {taken}, theirs from {first}: {ack}");
+        assert_eq!(Some(expected), code(&ack), "{told}");
         let stored = usize::from(expected == "AA");
         assert_eq!(stored, running.contributions().await, "{told}");
         running.stop().await?;
@@ -442,7 +547,7 @@ async fn a_message_sent_again_is_answered_as_the_first_time_whoever_has_the_numb
 }
 
 /// Returns the numbers of the open entries of `queue` with the reason code `code`.
-async fn open(queue: &Queue, code: &str) -> Result<Vec<u64>, Box<dyn Error>> {
+pub(super) async fn open(queue: &Queue, code: &str) -> Result<Vec<u64>, Box<dyn Error>> {
     let filter = Filter {
         limit: 50,
         ..Filter::default()

@@ -391,7 +391,11 @@ pub(crate) async fn mount_unnamed(server: &MockServer, id: &str, priority: u8) {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn mount_matches(server: &MockServer, patients: &[serde_json::Value], priority: u8) {
+pub(crate) async fn mount_matches(
+    server: &MockServer,
+    patients: &[serde_json::Value],
+    priority: u8,
+) {
     let entries: Vec<serde_json::Value> = patients
         .iter()
         .map(|patient| {

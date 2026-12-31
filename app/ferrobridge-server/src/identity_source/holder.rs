@@ -106,8 +106,11 @@ pub struct Found {
     /// it holds for the one message alone.
     pub is_blind: bool,
     /// Whether no given name is shared and the birth date is another one, however strictly it was
-    /// compared, or the number has two active patients and this is not surely both.
+    /// compared.
     pub is_another: bool,
+    /// Whether the number has two active patients and this is not surely both, so that nobody can
+    /// say that it is of the one whose pseudonym is used.
+    pub is_of_two: bool,
 }
 
 impl From<Compared> for Found {
@@ -117,6 +120,7 @@ impl From<Compared> for Found {
             people: None,
             is_blind: false,
             is_another: compared == Compared::Another,
+            is_of_two: compared == Compared::TwoPatients,
         }
     }
 }
@@ -130,8 +134,8 @@ pub struct Stated {
     birth: Option<String>,
     /// The sex, `None` when it is unknown.
     sex: Option<String>,
-    /// The earliest day on which something was done that is said of them.
-    earliest: Option<String>,
+    /// When what is said of them was done.
+    done: Vec<String>,
 }
 
 impl std::fmt::Debug for Stated {
@@ -202,11 +206,11 @@ impl Stated {
         }
     }
 
-    /// Returns this about something that was done on the day `earliest` or later.
+    /// Returns this about something that was `done` then, as it is stated.
     #[must_use]
-    pub fn done_from(self, earliest: Option<&str>) -> Self {
+    pub fn done_at(self, done: &[String]) -> Self {
         Self {
-            earliest: earliest.map(str::to_owned),
+            done: done.to_vec(),
             ..self
         }
     }
@@ -312,6 +316,22 @@ impl Stated {
             && !is_other_sex
     }
 
+    /// Whether this and `other`, two patients under one number, are one patient who stands there
+    /// twice: both state a whole birth date and a given name, and neither those nor the sex differ.
+    ///
+    /// An initial or a birth year is the same for many, so neither makes two people one.
+    fn stands_twice_as(&self, other: &Self) -> bool {
+        let is_whole = |one: &Self| one.birth.as_ref().is_some_and(|birth| birth.len() == 10);
+        let are_in = |few: &Self, all: &Self| {
+            few.given.iter().all(|one| all.given.contains(one))
+                && few.given.iter().any(|one| one.chars().count() > 1)
+        };
+        is_whole(self)
+            && self.is_the_same_as(other)
+            && self.birth == other.birth
+            && (are_in(self, other) || are_in(other, self))
+    }
+
     /// Compares this with each of `held`, whom the number names or named, and returns what the
     /// nearest of them says: a merged patient is still who they were.
     fn nearest<'a>(&self, held: impl Iterator<Item = &'a Self>) -> Compared {
@@ -357,7 +377,8 @@ impl Named {
 /// Compares `stated` with everybody `held` names for one number.
 ///
 /// Of two active patients nothing says whose the pseudonym is, as around the day a number is
-/// handed on, so only what is stated of both alike is surely about the right one. A merged patient
+/// handed on, so only what is stated of one patient who stands there twice is surely about the right
+/// one. A merged patient
 /// of whom too little is stated to tell two persons apart vouches for nobody. What was done before
 /// the first day of who has the number can be of the one before, so it has to be surely theirs.
 fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
@@ -366,24 +387,35 @@ fn compared_with(stated: &Stated, held: &[Named]) -> Compared {
     if nearest == Compared::Another || is_surely_held_by(stated, held) {
         return nearest;
     }
-    if held.iter().filter(|one| one.is_active).count() > 1 {
+    if are_several(held) {
         return Compared::TwoPatients;
     }
     let first_day = held.iter().find(|one| one.is_active);
     let first_day = first_day.and_then(|one| one.first_day.as_deref());
-    match (stated.earliest.as_deref(), first_day) {
-        (Some(earliest), Some(first)) if day::is_before(earliest, first) => Compared::BeforeTheirs,
+    match first_day {
+        Some(first) if stated.done.iter().any(|one| day::is_before(one, first)) => {
+            Compared::BeforeTheirs
+        }
         _ => nearest,
     }
 }
 
-/// Whether nothing that is `stated` differs from what `held` says of who has the number, while a
-/// registration under it is open: from none of several active patients, and otherwise from the
-/// holder or from a patient merged into them.
+/// Whether `held` names more than one active patient.
+fn are_several(held: &[Named]) -> bool {
+    held.iter().filter(|one| one.is_active).count() > 1
+}
+
+/// Whether nothing that is `stated` differs from what `held` says of who has the number: from the
+/// holder or from a patient merged into them. Several active patients have to be one who stands
+/// there several times, since what is not stated can be what tells them apart.
 fn is_surely_held_by(stated: &Stated, held: &[Named]) -> bool {
-    let mut active = held.iter().filter(|one| one.is_active);
-    if active.clone().count() > 1 {
-        return active.all(|one| stated.is_the_same_as(&one.stated));
+    if are_several(held) {
+        let active = held.iter().filter(|one| one.is_active);
+        let active: Vec<&Stated> = active.map(|one| &one.stated).collect();
+        let is_one = |one: &Stated| active.iter().all(|other| one.stands_twice_as(other));
+        return active
+            .iter()
+            .all(|one| stated.is_the_same_as(one) && is_one(one));
     }
     held.iter()
         .filter(|one| one.is_active || one.stated.tells())
@@ -526,13 +558,16 @@ impl IdentitySource {
             is_blind: compared == Compared::BeforeTheirs
                 && !held.iter().any(|one| stated.can_be_told_from(&one.stated)),
             is_another: compared == Compared::Another,
+            is_of_two: compared != Compared::Same && are_several(&held),
         }
     }
 
     /// Compares as [`IdentitySource::judged`] does while a registration under the `number` is open,
     /// so that the identity source may name the wrong one for it: one difference in the given name,
     /// the birth date or the sex is [`Compared::InDoubt`], and so is a patient of whom neither a
-    /// name nor a birth date can be compared.
+    /// name nor a birth date can be compared. Two active patients are
+    /// [`Compared::TwoPatients`] all the same, and `people` is then `None`: a person who says that
+    /// this is one of them does not say whose the pseudonym is.
     ///
     /// A number nobody has is nobody else's.
     pub async fn judged_while_open(
@@ -540,11 +575,15 @@ impl IdentitySource {
         (number, stated): (&SourceIdentifier, &Stated),
         Held { since, named }: Held,
     ) -> Found {
+        let mut compared = Compared::InDoubt;
         let mut is_another = false;
         if let Some(held) = &named {
             // It forgets a pseudonym that is kept of somebody else, for one who is the holder too.
             let nearest = self.nearest_holder((number, stated), held, since).await;
-            is_another = matches!(nearest, Compared::Another | Compared::TwoPatients);
+            is_another = nearest == Compared::Another;
+            if nearest == Compared::TwoPatients {
+                compared = nearest;
+            }
             if held.is_empty() || is_surely_held_by(stated, held) {
                 return Compared::Same.into();
             }
@@ -557,11 +596,13 @@ impl IdentitySource {
             format!("{}\u{1f}{sex}", one.written())
         };
         let all = held.iter().map(|one| with_sex(&one.stated)).collect();
+        let is_of_two = are_several(&held);
         Found {
-            compared: Compared::InDoubt,
-            people: Some(people_of((number, with_sex(stated)), all)),
+            compared,
+            people: (!is_of_two).then(|| people_of((number, with_sex(stated)), all)),
             is_blind: !held.iter().any(|one| stated.can_be_told_from(&one.stated)),
             is_another,
+            is_of_two,
         }
     }
 

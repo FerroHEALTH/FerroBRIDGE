@@ -8,12 +8,20 @@
 
 use std::error::Error;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
+use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_server::identity::store::Asked;
+use ferrobridge_testkit::containers;
+use http::StatusCode;
 use ihe_iti::pixm::identifier::SourceIdentifier;
+use wiremock::ResponseTemplate;
 
-use super::{CONTROL_ID, FIXTURES, Running, face_settings, oru_r01, segments};
+use super::another_person::open;
+use super::correction_record::disputed::Desk;
+use super::{CONTROL_ID, FIXTURES, Running, adt_a01, face_settings, oru_r01, segments};
+use crate::facade::ehr_body;
 use crate::support::{PDQ_PATH, mount_holders, mount_no_search, without_patient_search};
 
 /// The PID-5 to PID-8 of the fixture's patient.
@@ -68,6 +76,85 @@ async fn is_held(patient: &str) -> Result<(), Box<dyn Error>> {
         assert_eq!(0, stored, "{asked:?}");
     }
     Ok(())
+}
+
+/// Somebody else, who has the number too around the day it is handed on.
+const NEXT: (&str, &str) = ("Bo", "1951-07-23");
+
+/// Asserts that `ack` refuses a message for a number of two active patients.
+fn is_of_two(ack: &str) {
+    assert_eq!(Some("AE"), code(ack), "{ack}");
+    assert!(ack.contains("|PID^1^3"), "{ack}");
+    assert!(ack.contains("has two patients under"), "{ack}");
+}
+
+#[tokio::test]
+async fn a_number_of_two_active_patients_is_told_as_that_while_a_registration_is_open()
+-> Result<(), Box<dyn Error>> {
+    for asked in [Asked::Here, Asked::Coming] {
+        for patient in [NAMED, "Synthetic|||M", "Synthetic^Cato^^^^^L||19630412|M"] {
+            let running = Running::start(true, Duration::ZERO).await?;
+            running.is_open(asked)?;
+            mount_holders(&running.cdr, &[(HOLDER, true), (NEXT, true)], 1).await;
+            is_of_two(&running.send(&about(CONTROL_ID, patient)?).await?);
+            assert_eq!(0, running.contributions().await, "{asked:?}: {patient}");
+            running.stop().await?;
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn what_a_registration_brings_under_a_number_of_two_active_patients_is_told_as_that()
+-> Result<(), Box<dyn Error>> {
+    let running = Running::start(true, Duration::ZERO).await?;
+    running.is_open(Asked::Here)?;
+    mount_holders(&running.cdr, &[(HOLDER, true), (NEXT, true)], 1).await;
+    let brings = String::from_utf8(adt_a01(CONTROL_ID))?;
+    let brings = brings.replacen("ADT^A01^ADT_A01", "ADT^A31^ADT_A05", 1);
+    is_of_two(&running.send(brings.as_bytes()).await?);
+    assert_eq!(0, running.contributions().await);
+    running.stop().await
+}
+
+/// Who says that the result is of the patient the index shows does not say whose the pseudonym is.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's wire assertions are JSON"
+)]
+#[tokio::test]
+async fn an_operator_who_says_one_patient_stores_nothing_under_a_number_of_two()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let mut lane = face_settings(true);
+    lane.failures = Some(Arc::clone(&queue));
+    let lookup = ResponseTemplate::new(200).set_body_string(ehr_body());
+    let running = Running::start_with(lane, lookup).await?;
+    running.is_open(Asked::Here)?;
+    mount_holders(&running.cdr, &[(HOLDER, true), (NEXT, true)], 1).await;
+    let another = "Synthetic^Cato^^^^^L||19630412|M";
+    for (control, patient) in [(CONTROL_ID, NAMED), ("MSG-ANOTHER", another)] {
+        is_of_two(&running.send(&about(control, patient)?).await?);
+    }
+    assert!(open(&queue, "number-of-another-person").await?.is_empty());
+    let listed = open(&queue, "number-of-two-patients").await?;
+    assert_eq!(2, listed.len(), "both wait");
+
+    let desk = Desk::open(&queue).await;
+    let body = serde_json::json!({"ids": listed, "reason": "one patient"});
+    let path = "/operator/failures/same-patient";
+    let (status, answer) = desk.post(&running.facade, path, &body).await?;
+    assert_eq!(StatusCode::OK, status, "{answer}");
+    for (control, patient) in [(CONTROL_ID, NAMED), ("MSG-ANOTHER", another)] {
+        is_of_two(&running.send(&about(control, patient)?).await?);
+    }
+    assert_eq!(0, running.contributions().await, "{answer}");
+    running.stop().await
 }
 
 #[tokio::test]
