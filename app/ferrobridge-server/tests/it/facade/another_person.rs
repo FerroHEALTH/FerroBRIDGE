@@ -20,10 +20,12 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 use serde_json::{Value, json};
 use wiremock::{Mock, ResponseTemplate, matchers};
 
-use super::stub::{ECHOED, Echo, mount_echo, mount_ehr, mount_read, mount_version_two};
+use super::stub::{
+    ECHOED, Echo, mount_create, mount_echo, mount_ehr, mount_read, mount_version_two,
+};
 use super::{
     EHR_ID, VERSION_ONE, call, condition, create_one, ehr_body, harness, harness_remembering,
-    named, revised_condition,
+    named, post_condition, revised_condition,
 };
 use crate::pseudonym_cache::confirmed;
 use crate::support::{PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, mount_holder, pseudonym_answer};
@@ -333,10 +335,17 @@ async fn a_write_by_the_number_alone_is_held_while_a_registration_is_open()
 #[tokio::test]
 async fn a_write_by_the_number_alone_is_stored_while_nothing_is_open() -> Result<(), Box<dyn Error>>
 {
-    for (named, path, body) in numbered() {
-        let (status, answer, committed, _) = posted((path, &body), NAMED).await?;
-        assert!(status.is_success(), "{named}: {status} {answer}");
-        assert_eq!(1, committed, "{named}: {answer}");
-    }
+    let mut writes = numbered().into_iter();
+    let (_, path, body) = writes.next().ok_or("the transaction")?;
+    let (status, answer, committed, _) = posted((path, &body), NAMED).await?;
+    assert!(status.is_success(), "an entry: {status} {answer}");
+    assert_eq!(1, committed, "an entry: {answer}");
+
+    let (_, _, alone) = writes.next().ok_or("the resource")?;
+    let harness = harness().await;
+    mount_ehr(&harness.cdr).await;
+    mount_create(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    let (status, answer) = call(harness.app(), post_condition(&alone)).await?;
+    assert_eq!(StatusCode::CREATED, status, "alone: {answer}");
     Ok(())
 }

@@ -744,7 +744,7 @@ mod tests {
     fn while_a_registration_is_open_one_difference_is_enough() {
         let of = |given: &[&str], birth: &str, sex: &str| stated(given, birth).of_sex(Some(sex));
         let holder = of(&["Anna", "Maria"], "1940-01-01", "female");
-        for (given, birth, sex, is_same) in [
+        for (nth, (given, birth, sex, is_same)) in [
             (&["Anna", "Maria"][..], "1940-01-01", "female", true),
             (&["Maria"], "1940", "unknown", true),
             (&["A.M."], "1940-01-01", "female", true),
@@ -758,11 +758,17 @@ mod tests {
             (&["Bram"], "", "female", false),
             (&[], "1985", "female", false),
             (&[], "", "female", false),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let message = of(given, birth, sex);
-            let told = format!("{given:?} {birth} {sex}");
-            assert_eq!(is_same, message.is_the_same_as(&holder), "{told}");
-            assert_eq!(is_same, holder.is_the_same_as(&message), "{told}");
+            assert_eq!(is_same, message.is_the_same_as(&holder), "row {nth}");
+            assert_eq!(
+                is_same,
+                holder.is_the_same_as(&message),
+                "row {nth}, turned"
+            );
         }
     }
 
