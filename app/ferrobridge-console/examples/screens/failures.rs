@@ -623,6 +623,7 @@ fn to_look_at(patients: &[(&str, &str, &[NoticeKind], &str)]) -> PatientsToLookA
         ("northhosp-adt", NoticeKind::BirthDate, 3),
         ("northhosp-adt", NoticeKind::Patient, 6),
         ("northhosp-adt", NoticeKind::Number, 41_872),
+        ("northhosp-adt", NoticeKind::LastDay, 1),
         ("ons-homecare", NoticeKind::GivenName, 1),
     ];
     PatientsToLookAt {
@@ -650,8 +651,8 @@ fn to_look_at(patients: &[(&str, &str, &[NoticeKind], &str)]) -> PatientsToLookA
     }
 }
 
-/// Mounts the patients to look at on `bridge`: those who can be another person, and those the
-/// index does not find by a number.
+/// Mounts the patients to look at on `bridge`: those who can be another person, those the
+/// index does not find by a number, and those whose number is over.
 async fn mount_patients(bridge: &MockServer) {
     let another = to_look_at(&[
         (
@@ -687,6 +688,12 @@ async fn mount_patients(bridge: &MockServer) {
             "2026-12-08T08:40:57Z",
         ),
     ]);
+    let over = to_look_at(&[(
+        "northhosp-adt",
+        "SYN-0046127",
+        &[NoticeKind::LastDay],
+        "2026-12-08T06:52:31Z",
+    )]);
     Mock::given(method("GET"))
         .and(path("/operator/patients-to-look-at"))
         .respond_with(ResponseTemplate::new(200).set_body_json(another))
@@ -696,6 +703,13 @@ async fn mount_patients(bridge: &MockServer) {
         .and(path("/operator/patients-to-look-at"))
         .and(query_param("kind", "number"))
         .respond_with(ResponseTemplate::new(200).set_body_json(numbers))
+        .with_priority(1)
+        .mount(bridge)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/patients-to-look-at"))
+        .and(query_param("kind", "last-day"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(over))
         .with_priority(1)
         .mount(bridge)
         .await;
