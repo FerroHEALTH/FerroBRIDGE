@@ -32,6 +32,7 @@ use super::asks::{
     AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, NUMBER_IN_QUESTION,
     OLDER_THAN_APPLIED,
 };
+use super::ended;
 use super::event::Change;
 use super::notices::warned;
 use super::question::{Merge, Turn};
@@ -42,10 +43,11 @@ use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
 use crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON;
 use crate::identity::ehr::{self, EhrError, Policy};
+use crate::identity::person::Person;
 use crate::identity::store::Store;
-use crate::identity_source::IdentitySource;
 use crate::identity_source::demographics::DemographicsError;
 use crate::identity_source::holder::{Compared, Stated};
+use crate::identity_source::{IdentitySource, PseudonymError};
 use crate::retry::Failure;
 use crate::sources::Source;
 use crate::sources::document::{Document, Tenant};
@@ -373,7 +375,7 @@ impl Apply {
             return Ok(());
         }
         self.hold_on(item).await?;
-        self.ensure_ehr(&local).await
+        self.ensure_ehr(source, tenant, (entity, resolved)).await
     }
 
     /// Holds `item` for another lease, or fails when another worker took it over since.
@@ -506,21 +508,38 @@ impl Apply {
         asked.map_err(|_unread| unavailable())
     }
 
-    /// Asks the pseudonym of `local` and ensures its one EHR, recording a
-    /// create.
-    async fn ensure_ehr(&self, local: &SourceIdentifier) -> Result<(), Failed> {
-        let person = self
+    /// Asks the pseudonym of the patient `fed` under `entity` in the domain of `tenant`, and
+    /// ensures its one EHR, recording a create.
+    ///
+    /// Nobody has a number whose last day is over, so a registration that states that day has done
+    /// its work with the feed. Its patient is then given their EHR under another number the
+    /// registration states, when the identity source names them by one, and none otherwise.
+    async fn ensure_ehr(
+        &self,
+        source: &Source,
+        tenant: &Tenant,
+        (entity, fed): (&str, &Value),
+    ) -> Result<(), Failed> {
+        let number = (tenant.identifier_system.as_str(), entity);
+        let asked = self
             .identity
-            .pseudonym(local, &OnBehalfOf::System)
-            .await
-            .map_err(|error| Failed {
-                failure: if error.transient() {
-                    Failure::Transient
-                } else {
-                    Failure::Poisoned
-                },
-                reason: Cow::Borrowed("pseudonym-refused"),
-            })?;
+            .pseudonym(&local_of(tenant, entity)?, &OnBehalfOf::System)
+            .await;
+        let person = match asked {
+            Err(PseudonymError::NotFound { .. })
+                if ended::is_over(fed, number, jiff::Timestamp::now()) =>
+            {
+                let Some(person) = self.by_another_number(fed, number).await? else {
+                    tracing::info!(
+                        source = %source.name,
+                        "a registration states the last day of its patient number and the patient index names nobody by it any more: the registration is applied and no EHR was asked for"
+                    );
+                    return Ok(());
+                };
+                person
+            }
+            asked => asked.map_err(|error| unnamed(&error))?,
+        };
         let place = self.reserve().await?;
         let ensured = ehr::resolve(
             &self.client,
@@ -542,6 +561,26 @@ impl Apply {
             ensured.id.as_str(),
         );
         record(log, place, exchange).await
+    }
+
+    /// Returns the person the identity source names by a number `fed` states beside `ended`, `None`
+    /// when it names nobody by any.
+    async fn by_another_number(
+        &self,
+        fed: &Value,
+        ended: (&str, &str),
+    ) -> Result<Option<Person>, Failed> {
+        for (system, value) in ended::others(fed, ended) {
+            let Ok(number) = SourceIdentifier::new(system, SecretString::from(value)) else {
+                continue;
+            };
+            match self.identity.pseudonym(&number, &OnBehalfOf::System).await {
+                Ok(person) => return Ok(Some(person)),
+                Err(PseudonymError::NotFound { .. } | PseudonymError::DomainUnknown { .. }) => {}
+                Err(error) => return Err(unnamed(&error)),
+            }
+        }
+        Ok(None)
     }
 
     /// Takes the place of one record before a step, so a step whose record
@@ -735,6 +774,18 @@ fn fed_failed(error: &FeedError) -> Failed {
             reason: Cow::Borrowed("feed-unavailable"),
         },
         Failure::Poisoned => refused("feed-refused"),
+    }
+}
+
+/// Returns how a pseudonym that was not had fails the item.
+fn unnamed(error: &PseudonymError) -> Failed {
+    Failed {
+        failure: if error.transient() {
+            Failure::Transient
+        } else {
+            Failure::Poisoned
+        },
+        reason: Cow::Borrowed("pseudonym-refused"),
     }
 }
 
