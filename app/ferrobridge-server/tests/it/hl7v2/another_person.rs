@@ -54,7 +54,7 @@ fn warned(ack: &str) -> Vec<String> {
 }
 
 /// Returns the acknowledgment code of `ack`.
-fn code(ack: &str) -> Option<&str> {
+pub(super) fn code(ack: &str) -> Option<&str> {
     segments(ack, "MSA").first()?.split('|').nth(1)
 }
 

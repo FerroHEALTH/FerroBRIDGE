@@ -511,6 +511,8 @@ pub(crate) fn identified_id(key: &str, value: &str) -> Result<FhirResourceId, St
 /// The tables, as one map each.
 #[derive(Debug, Default)]
 struct Tables {
+    /// Who is asked whose a patient number is, by its system and its value.
+    asked: BTreeMap<(String, String), Asked>,
     /// Patient identifier to `ehr_id`.
     patients: BTreeMap<String, String>,
     /// `ehr_id` to the person it was first recorded for.
@@ -546,7 +548,23 @@ fn same_number(one: &SourceIdentifier, other: &SourceIdentifier) -> bool {
     one.system() == other.system() && one.value().expose_secret() == other.value().expose_secret()
 }
 
+/// Returns the system and the value of `number`.
+fn stated(number: &SourceIdentifier) -> (String, String) {
+    let value = number.value().expose_secret().to_owned();
+    (number.system().to_owned(), value)
+}
+
 impl MemoryStore {
+    /// Has `asked` be asked whose `number` is, as an open registration would.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when a writer panicked before.
+    pub fn ask_whose(&self, number: &SourceIdentifier, asked: Asked) -> Result<(), StoreError> {
+        self.with(|tables| tables.asked.insert(stated(number), asked))
+            .map(drop)
+    }
+
     /// Runs `f` over the tables.
     fn with<T>(&self, f: impl FnOnce(&mut Tables) -> T) -> Result<T, StoreError> {
         let mut guard = self
@@ -589,9 +607,8 @@ impl Store for MemoryStore {
         sha2::Sha256::digest(format!("{purpose}\u{1f}{value}")).to_vec()
     }
 
-    async fn asked_whose(&self, _number: &SourceIdentifier) -> Result<Option<Asked>, StoreError> {
-        // It keeps no intake, so no registration waits here.
-        Ok(None)
+    async fn asked_whose(&self, number: &SourceIdentifier) -> Result<Option<Asked>, StoreError> {
+        self.with(|tables| tables.asked.get(&stated(number)).copied())
     }
 
     async fn numbers_of(
