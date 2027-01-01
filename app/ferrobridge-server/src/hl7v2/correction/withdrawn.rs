@@ -633,8 +633,7 @@ impl Settling<'_> {
         let leaves: Vec<(&Stored, Keeps)> = leaves.into_iter().zip(ways).collect();
         let marked = marked(&leaves, standing.as_ref().filter(|_| is_repeated));
         let latest_own = latest.as_ref().filter(|_| is_own || !marked.is_empty());
-        let at = latest_own.map(ObjectVersionId::value);
-        let at = at.or(report.version.as_deref());
+        let at = latest_own.map_or(report.version.as_deref(), |own| Some(own.value()));
         self.tell_out(&units, &marked, at.unwrap_or(container.value()));
         if is_repeated {
             self.leave_again(reports, place, latest.is_some());

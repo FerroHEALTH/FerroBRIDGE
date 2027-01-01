@@ -3,7 +3,7 @@
 
 //! A result that its laboratory takes back in a report that somebody else changed (#3770).
 //!
-//! openEHR CLUSTER.laboratory_test_analyte.v1, at0022 "Entered in error": "The Test Result has been
+//! openEHR `CLUSTER.laboratory_test_analyte.v1`, at0022 "Entered in error": "The Test Result has been
 //! withdrawn following previous Final release". The cases run only when `FERROBRIDGE_E2E=1`
 //! admits the harness.
 
@@ -58,8 +58,9 @@ async fn a_result_nobody_changed_is_taken_back_beside_a_changed_one() -> Result<
 #[tokio::test]
 async fn a_changed_result_that_is_taken_back_stands_as_entered_in_error()
 -> Result<(), Box<dyn Error>> {
+    let edits: [fn(&mut Value); 2] = [annotate, rewrite];
     for (first, others) in [(OBSERVED, true), (ALONE, false)] {
-        for edit in [annotate as fn(&mut Value), rewrite] {
+        for edit in edits {
             let Some(laboratory) = Laboratory::open_edited(first, edit).await? else {
                 return Ok(());
             };

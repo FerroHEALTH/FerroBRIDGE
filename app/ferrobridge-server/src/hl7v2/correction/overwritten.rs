@@ -527,7 +527,7 @@ impl Settling<'_> {
     }
 
     /// Notes each result of `planned` that stands with what somebody else wrote of it after the
-    /// message. None does when `is_whole`, which [`Self::tell_overwritten`] explains.
+    /// message. None does when `is_whole`: the report of the message takes the place of all of it.
     pub(super) fn share(
         &mut self,
         overwritten: &Overwritten,

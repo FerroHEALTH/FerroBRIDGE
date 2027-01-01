@@ -684,6 +684,9 @@ async fn a_composition_the_bridge_moved_is_its_own() -> Result<(), Box<dyn Error
         let (_, mut row) = laboratory.row().await?;
         for report in &mut row.record.reports {
             report.version = Some(version.to_owned());
+            for stored in &mut report.results {
+                stored.set_in = Some(version.to_owned());
+            }
         }
         laboratory.put_row(&row.record).await?;
         let (answered, ack) = laboratory.send(TAKEN).await?;
