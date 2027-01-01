@@ -210,6 +210,8 @@ pub enum Cause {
     TwoRecords,
     /// The author of the composition is still writing its latest version.
     BeingWritten,
+    /// The composition is marked as no longer valid for use.
+    MarkedInactive,
     /// Another delivery of the same source is being stored.
     InFlight,
     /// Another delivery took what this one holds, or made the record it goes into, so

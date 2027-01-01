@@ -22,6 +22,10 @@ pub(super) const TWO_RECORDS: &str = "the patient was merged and has two records
 /// open for days, and a sender that repeats would hold up its other messages.
 pub(super) const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish the draft, or store the last finished version again as complete, then send the message again. Deleting the draft takes the whole composition away";
 
+/// What a person has to do about a change of a composition that somebody marked as no longer
+/// valid for use.
+pub(super) const MARKED_INACTIVE: &str = "somebody marked this composition as no longer valid for use in the record (inactive), and the message would make it current again: look at what the message changes. When the composition holds after all, store its content as complete and send the message again; else close this entry";
+
 /// What a person has to know of a message whose withdrawal another writer was ahead of.
 pub(super) const CHANGED_MEANWHILE: &str = "nothing of the message is stored and nothing is withdrawn: somebody else changed the composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
 

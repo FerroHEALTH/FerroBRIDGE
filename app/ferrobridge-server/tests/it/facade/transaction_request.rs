@@ -234,22 +234,35 @@ async fn a_put_entry_that_follows_another_version_refuses_the_bundle() -> Result
 }
 
 #[tokio::test]
+async fn a_put_entry_over_a_draft_refuses_the_bundle_and_writes_nothing()
+-> Result<(), Box<dyn Error>> {
+    assert_bundle_refused(
+        super::stub::INCOMPLETE,
+        "a draft of this composition is open",
+    )
+    .await
+}
+
+/// The update in it would make the composition current again (#3905).
+#[tokio::test]
+async fn a_put_entry_over_an_inactive_version_refuses_the_bundle_and_writes_nothing()
+-> Result<(), Box<dyn Error>> {
+    assert_bundle_refused(super::drafts::INACTIVE, "marked as no longer valid for use").await
+}
+
+/// Asserts that a Bundle with an update over a latest version in `state` is refused with `why`, and
+/// that nothing of it is written.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn a_put_entry_over_a_draft_refuses_the_bundle_and_writes_nothing()
--> Result<(), Box<dyn Error>> {
+async fn assert_bundle_refused(state: &str, why: &str) -> Result<(), Box<dyn Error>> {
     // openEHR RM 1.1.0 Common, §Version Lifecycle: an update commits a complete
     // version, which would finish the draft in its author's place (#3248).
     let (harness, id) = created().await?;
     super::stub::version_mock(
         "version",
-        (
-            super::VERSION_TWO,
-            super::stub::INCOMPLETE,
-            super::stub::COMMITTED,
-        ),
+        (super::VERSION_TWO, state, super::stub::COMMITTED),
         Some(&harness.composition()),
     )
     .with_priority(1)
@@ -263,11 +276,7 @@ async fn a_put_entry_over_a_draft_refuses_the_bundle_and_writes_nothing()
     )]);
     let (status, body) = post_transaction(&harness, &bundle).await?;
     assert_eq!(StatusCode::CONFLICT, status, "{body}");
-    assert!(
-        body.to_string()
-            .contains("a draft of this composition is open"),
-        "{body}"
-    );
+    assert!(body.to_string().contains(why), "{body}");
     assert_eq!(before, harness.received("POST", &contributions).await);
     Ok(())
 }

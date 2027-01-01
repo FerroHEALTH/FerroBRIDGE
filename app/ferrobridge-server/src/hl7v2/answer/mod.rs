@@ -414,6 +414,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         }
         Cause::ChangedSince => Some(("changed-while-stored", unstored::CHANGED_WHILE_STORED)),
         Cause::BeingWritten => Some((DRAFT, unstored::DRAFT_OPEN)),
+        Cause::MarkedInactive => Some(("marked-inactive", unstored::MARKED_INACTIVE)),
         Cause::NothingMapped
         | Cause::ConsumedInPart
         | Cause::TemplateHeld

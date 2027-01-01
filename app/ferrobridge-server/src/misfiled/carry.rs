@@ -33,6 +33,7 @@ use openehr_term::codes::VersionLifecycleState;
 use super::judge::Verdict;
 use super::{CheckError, Misfiled, found_at};
 use crate::cdr::drafts::is_draft;
+use crate::cdr::drafts::is_withheld;
 use crate::cdr::error::CdrError;
 use crate::cdr::held::Held;
 use crate::cdr::ids::{ContributionUid, EhrId};
@@ -84,6 +85,11 @@ pub enum CarryError {
         "a draft of this composition is open: it can be moved when the draft is finished, or the last finished version is stored again as complete"
     )]
     Draft,
+    /// Somebody marked the composition as no longer valid for use.
+    #[error(
+        "this composition is marked as no longer valid for use (inactive), and its copy would be current: it can be moved when its content is stored again as complete"
+    )]
+    Inactive,
     /// The identity source, the map or the queue did not answer.
     #[error("the composition could not be checked again")]
     Check(#[from] CheckError),
@@ -528,7 +534,8 @@ impl Misfiled {
     /// # Errors
     ///
     /// Returns [`CarryError::Draft`] for a draft: a copy would be committed as
-    /// finished, and the finished version below it would stay behind.
+    /// finished, and the finished version below it would stay behind. Returns
+    /// [`CarryError::Inactive`] for one that is no longer valid for use.
     pub(super) async fn latest(
         &self,
         ehr: &EhrId,
@@ -542,6 +549,7 @@ impl Misfiled {
             .map_err(unanswered(READ))?
         {
             Held::Extant(stored) if is_draft(stored.state) => Err(CarryError::Draft),
+            Held::Extant(stored) if is_withheld(stored.state) => Err(CarryError::Inactive),
             Held::Extant(stored) => {
                 let mut composition = stored.composition;
                 // NOTE: the uid names the version it was read at; the CDR gives the copy its own.

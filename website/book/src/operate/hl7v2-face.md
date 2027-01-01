@@ -1955,7 +1955,7 @@ ERR-8.
 | The routes cannot be read | `AR` | `207` |
 | A patient trigger's event cannot be stored in the inbound intake, or the state store does not say what was stored before | `AR` | `207` |
 | Another delivery of the same message is still being stored | `AR` | `207`, naming the entries |
-| Somebody has a draft of the composition open that the message would change | `AE` | `207`. Nothing is wrong with the message, but a draft can stay open for days, and a sender that repeats would hold up its other messages |
+| Somebody has a draft of the composition open that the message would change, or marked it `inactive` | `AE` | `207`. Nothing is wrong with the message, but that can last for days, and a sender that repeats would hold up its other messages |
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
 | The name of the assigning authority is registered for a system in `patient_domains`, and its OID or UUID is registered nowhere ([a name without its OID](#a-registered-name-without-its-oid)) | `AR` | `207` at the number |
 | The OID of the assigning authority is in `patient_domains` and has no type `ISO`, and its name is registered for another system ([an OID without its type](#an-oid-without-its-type)) | `AE` | `207` at the number |
@@ -3128,6 +3128,7 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 | `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
 | `number-of-another-patient-now` | What the message changes came in under a patient number that is another patient's now. Nothing is stored. Look whose the visit or the report in the record is, and whom the message is about. The patient who has the number now: the sender uses a visit number or an order number of its own. The one who had it before: close the entry of the composition in the lane **Patient record** first, have the message sent again under the number they have now, and only then close this entry. When no such entry is there, correct the record by hand ([a number that was given to the next patient](undone-merge.md#a-number-that-was-given-to-the-next-patient)) |
 | `draft-open` | Somebody is still writing in the composition. Send the message again when they are done. The message can withdraw a result that stands until then, so the entry comes before all others, as one that needs a decision |
+| `marked-inactive` | Somebody marked the composition as no longer valid for use, and the message would make it current again. Look at what the message changes. When the composition holds after all, store its content as `complete` and send the message again. Else close the entry |
 | `withdrawal-older` | The message is dated before the one that set the result. Ask the laboratory whether it holds |
 | `withdrawal-other-patient` | The result is in the record of another patient. Ask the laboratory whose it is |
 | `withdrawal-unnumbered` | The order has no filler number. Correct the record by hand |

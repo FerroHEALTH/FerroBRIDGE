@@ -64,7 +64,12 @@ impl Settling<'_> {
         // Somebody wrote what stands meanwhile, or a message cannot replace what it holds.
         let is_of_change = matches!(
             refused.cause(),
-            None | Some(Cause::WrittenSince | Cause::ChangedSince | Cause::BeingWritten)
+            None | Some(
+                Cause::WrittenSince
+                    | Cause::ChangedSince
+                    | Cause::BeingWritten
+                    | Cause::MarkedInactive
+            )
         ) && !is_no_answer(refused.upstream().unwrap_or(refused.status()));
         is_of_change && self.turn_away_changes(Word::NotChanged, |_, _| true)
     }

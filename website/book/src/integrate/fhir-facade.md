@@ -722,6 +722,13 @@ the document was made in error, and `superseded` that another one took its place
 step (`ACTION`) in an inactive composition still counts for the status of the plan it
 belongs to, because it was done.
 
+Nothing changes a composition while it is `inactive`, because the bridge commits
+`complete` versions and the change would make it current again. An update, a transaction with one and a
+withdrawal answer `409`. An HL7 v2 message that changes or cancels it is answered
+`AE`, and it stands under Failures with the reason `marked-inactive`. A composition in
+the wrong record is not moved while it is `inactive`. When the content holds after all,
+store it again as a `complete` version, and send the change again.
+
 Which version each way out gives is FerroBRIDGE's own design.
 
 ## Provenance

@@ -111,8 +111,8 @@ struct World {
     refuses_deletions: u32,
     /// Whether the CDR takes the next contribution and loses the answer.
     loses_an_answer: bool,
-    /// The versions that are drafts.
-    drafts: BTreeSet<String>,
+    /// The versions that are not complete, each with the code of its state.
+    states: BTreeMap<String, &'static str>,
 }
 
 /// The stub, which shares the world with its case.
@@ -229,8 +229,7 @@ impl Stub {
         };
         let state = match data {
             None => "523",
-            Some(_) if world.drafts.contains(version) => "553",
-            Some(_) => "532",
+            Some(_) => world.states.get(version).copied().unwrap_or("532"),
         };
         let mut data = data.clone();
         if let Some(data) = &mut data {
@@ -860,7 +859,7 @@ async fn a_composition_somebody_is_writing_waits_to_be_moved() -> Result<(), Box
         .ok_or("the first version holds data")?;
     case.stub.written_by_another(A.1, Some(&misfiled), half);
     let draft = format!("{misfiled}::cdr.test::2");
-    case.stub.world().drafts.insert(draft.clone());
+    case.stub.world().states.insert(draft.clone(), "553");
     assert!(matches!(
         case.misfiled.carry(&key, DECIDED).await,
         Err(CarryError::Draft)
@@ -868,12 +867,36 @@ async fn a_composition_somebody_is_writing_waits_to_be_moved() -> Result<(), Box
     assert!(case.stub.standing(A.1).contains(&misfiled));
     assert!(case.stub.standing(B.1).is_empty(), "nothing is copied");
 
-    case.stub.world().drafts.remove(&draft);
+    case.stub.world().states.remove(&draft);
     let moved = case.misfiled.carry(&key, DECIDED).await?;
     assert_eq!(
         draft, moved.from,
         "it moves once its author has finished it"
     );
+    Ok(())
+}
+
+/// Its copy would be current in the other record, and nobody decided that it holds (#3905).
+#[tokio::test]
+async fn a_composition_marked_inactive_waits_to_be_moved() -> Result<(), Box<dyn Error>> {
+    let Some(case) = Case::start().await? else {
+        return Ok(());
+    };
+    let misfiled = case.undone().await?;
+    let (_, key) = case.entry(MISFILED).await?;
+    let latest = format!("{misfiled}::cdr.test::1");
+    case.stub.world().states.insert(latest.clone(), "800");
+    let refused = case.misfiled.carry(&key, DECIDED).await;
+    assert!(
+        refused.is_err_and(|why| why.to_string().contains("no longer valid for use")),
+        "the operator is told why"
+    );
+    assert!(case.stub.standing(A.1).contains(&misfiled));
+    assert!(case.stub.standing(B.1).is_empty(), "nothing is copied");
+
+    case.stub.world().states.remove(&latest);
+    let moved = case.misfiled.carry(&key, DECIDED).await?;
+    assert_eq!(latest, moved.from, "it moves once it is complete again");
     Ok(())
 }
 

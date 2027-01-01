@@ -506,6 +506,10 @@ const fn stopped(error: &CarryError) -> (Kind, &'static str) {
             Kind::NotMovable,
             "the patient index does not say any more that this composition belongs to the other person: its copy was deleted there, and it stays where it was",
         ),
+        CarryError::Inactive => (
+            Kind::NotMovable,
+            "this composition is marked as no longer valid for use, and its copy would be current: store its content again as complete when it holds and ask again, or delete it in the CDR",
+        ),
         CarryError::Draft => (
             Kind::NotMovable,
             "a draft of this composition is open: finish it, or store the last finished version again as complete, and ask again",

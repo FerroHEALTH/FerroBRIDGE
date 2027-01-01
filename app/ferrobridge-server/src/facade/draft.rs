@@ -32,6 +32,7 @@ use http::StatusCode;
 use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::drafts::DraftError;
+use crate::cdr::drafts::is_draft;
 use crate::facade::handlers::search::keyset_refusal;
 use crate::facade::handlers::write;
 use crate::facade::ingest::Cause;
@@ -120,14 +121,28 @@ pub(crate) fn unfinished(named: &str, state: VersionLifecycleState) -> Refused {
 /// What a change of a composition with a draft on top is refused with.
 pub(crate) const BEING_WRITTEN: &str = "a draft of this composition is open: its author has not finished the latest version, and this change would complete it. Finish the draft, or store the last finished version again as complete; deleting it takes the whole composition away";
 
-/// Returns the refusal of a change over a draft: it would commit as finished
-/// what its author has not finished.
-pub(crate) fn being_written() -> Refused {
-    Refused::new(
-        StatusCode::CONFLICT,
-        Issue::error(IssueType::Conflict).diagnosing(BEING_WRITTEN),
-    )
-    .with_cause(Cause::BeingWritten)
+/// What a change of a composition that is marked as no longer valid for use is refused with.
+pub(crate) const MARKED_INACTIVE: &str = "this composition is marked as no longer valid for use (openEHR VERSION.lifecycle_state inactive), and this change would make it current again. Store its content as complete first when it holds after all";
+
+/// Lets a change through over a composition whose latest version is in `state`.
+///
+/// # Errors
+///
+/// Returns the refusal of a change over a draft, which would commit as finished what its author has
+/// not finished, and over an inactive version, which would become current without anybody having
+/// decided that.
+// NOTE: openEHR RM development Common, §Abandoned and Inactive States: an inactive version may be
+// reactivated to `complete`; that a change does not do it is our own design.
+pub(crate) fn changeable(state: VersionLifecycleState) -> Result<(), Refused> {
+    let (why, cause) = if is_draft(state) {
+        (BEING_WRITTEN, Cause::BeingWritten)
+    } else if state == VersionLifecycleState::Inactive {
+        (MARKED_INACTIVE, Cause::MarkedInactive)
+    } else {
+        return Ok(());
+    };
+    let issue = Issue::error(IssueType::Conflict).diagnosing(why);
+    Err(Refused::new(StatusCode::CONFLICT, issue).with_cause(cause))
 }
 
 /// Returns the refusal a version that could not be read renders as.

@@ -209,10 +209,21 @@ async fn nothing_from_before_a_deletion_is_given() -> Result<(), Box<dyn Error>>
 
 #[tokio::test]
 async fn an_update_never_completes_a_draft() -> Result<(), Box<dyn Error>> {
+    assert_unchanged(INCOMPLETE, "a draft of this composition is open").await
+}
+
+/// Nobody decided that it holds again (#3905).
+#[tokio::test]
+async fn an_update_never_makes_an_inactive_composition_current() -> Result<(), Box<dyn Error>> {
+    assert_unchanged(INACTIVE, "marked as no longer valid for use").await
+}
+
+/// Asserts that no update is made over a latest version in `state`, and that the answer says `why`.
+async fn assert_unchanged(state: &str, why: &str) -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     let id = create_one(&harness).await?;
-    let draft = harness.composition_of(&revised_condition());
-    mount_draft(&harness, VERSION_TWO, INCOMPLETE, &draft).await;
+    let latest = harness.composition_of(&revised_condition());
+    mount_draft(&harness, VERSION_TWO, state, &latest).await;
     no_write(&harness).await;
     // None, the version id a vread of the draft answers, and the CDR's own.
     for if_match in [None, Some("W/\"2\""), Some(VERSION_TWO)] {
@@ -229,6 +240,7 @@ async fn an_update_never_completes_a_draft() -> Result<(), Box<dyn Error>> {
             first_issue(&body)["code"].as_str(),
             "{body}"
         );
+        assert!(body.to_string().contains(why), "{body}");
     }
     Ok(())
 }
