@@ -120,7 +120,7 @@ impl Desk {
     }
 
     /// Starts a second replica over the same state store and intake.
-    pub(super) async fn replica(&self) -> Result<Serving, Box<dyn Error>> {
+    async fn replica(&self) -> Result<Serving, Box<dyn Error>> {
         self.running
             .replica(self.wiring(), Path::new(super::FIXTURES))
             .await

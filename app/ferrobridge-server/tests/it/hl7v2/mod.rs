@@ -715,12 +715,24 @@ impl Running {
         (settings, directory): (ferrobridge_server::facade::Settings, &Path),
         wiring: Wiring,
     ) -> Result<Serving, Box<dyn Error>> {
+        let store = self.facade.store_handle();
+        self.replica_over(store, (settings, directory), wiring)
+            .await
+    }
+
+    /// Starts another replica as [`Self::replica_of`] does, over the state store `store`.
+    async fn replica_over(
+        &self,
+        store: Arc<dyn ferrobridge_server::identity::store::Store>,
+        (settings, directory): (ferrobridge_server::facade::Settings, &Path),
+        wiring: Wiring,
+    ) -> Result<Serving, Box<dyn Error>> {
         let set = programs::read_set(directory)?;
         let sets = std::slice::from_ref(&set);
         let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
         let facade = Facade::new(
             programs::compile_sets(sets, &templates)?,
-            self.facade.store_handle(),
+            store,
             self.facade.client().clone(),
             settings,
         );

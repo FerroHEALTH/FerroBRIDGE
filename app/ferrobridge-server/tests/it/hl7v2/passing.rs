@@ -12,6 +12,7 @@
 )]
 
 use std::error::Error;
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -326,12 +327,21 @@ impl Ward {
     }
 
     /// Sends the result `count` of `given`, who was born on the day of the twins, to a face that maps
-    /// results.
+    /// results and reads what is open about a number where the intake writes it.
     async fn result(&self, count: u8, given: &str) -> Result<String, Box<dyn Error>> {
         let result = String::from_utf8(super::handed_on::result(count, (given, "19920304"))?)?;
-        let result = result.replace("|LAB|NORTHLAB|", "|ADT|NORTHLAB|");
         let result = result.replace("|19920304|M", "|19920304|F");
-        let face = self.desk.replica().await?;
+        let (running, lane) = (&self.desk.running, super::face_settings(true));
+        let routes = lane.routes()?;
+        let wiring = (lane.listeners, routes, None, None);
+        let store = Arc::new(
+            ferrobridge_server::identity::state::StateStore::open(&self.desk.store).await?,
+        );
+        let settings = (
+            running.facade.settings().clone(),
+            Path::new(super::FIXTURES),
+        );
+        let face = running.replica_over(store, settings, wiring).await?;
         let ack = face.send(result.as_bytes()).await;
         face.stop().await?;
         ack
