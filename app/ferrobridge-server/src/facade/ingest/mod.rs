@@ -807,9 +807,8 @@ impl<'a> Ingest<'a> {
         self
     }
 
-    /// Returns this ingest naming `originating` as the system every
-    /// composition originated in (`originating_system_audit.system_id`), with
-    /// the bridge as the feeder system.
+    /// Returns this ingest naming `originating` as the system every composition originated in
+    /// (`originating_system_audit.system_id`), with the bridge as the feeder system.
     ///
     /// The default names none, so the bridge is the originating system.
     #[must_use]

@@ -55,6 +55,9 @@ const TAKEN_BACK: &str = "this result is taken back: the record no longer shows 
 /// What the sender and the failures queue are told of a withdrawn result that somebody else wrote of.
 const MARKED: &str = "this result is withdrawn by the laboratory, and somebody else changed it or its report in the record: it stands there as entered in error, without its value and with what they wrote beside it, and the version before still shows all of it: look at it, since what they wrote may rest on a result that does not hold";
 
+/// What the sender is told of a result that an earlier message, or this one before, took back.
+const TAKEN_ALREADY: &str = "this result is taken back already: the record no longer shows it, or it stands there as entered in error where somebody else wrote of it, and the versions before stay readable in the CDR";
+
 /// What the sender and the failures queue are told of an earlier copy of a result that is
 /// taken back.
 const COPY_STANDS: &str = "an earlier copy of this result still stands in the record: the bridge stored it before and does not find it again, so it was not taken back with this one: correct the record by hand";
@@ -441,7 +444,7 @@ impl Settling<'_> {
                                 by: by.clone(),
                             }));
                     }
-                    self.tell_taken(unit);
+                    self.tell_taken(unit, TAKEN_ALREADY);
                     self.pass_emptied(&reports, place);
                 }
                 Err(Fault::Unknown) => {

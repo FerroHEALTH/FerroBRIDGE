@@ -25,7 +25,7 @@ use super::document_since::{Since, since, since_before};
 use super::one_letter::{Letters, several};
 use super::{About, New, Note, Refusal, Settling, Unsettled, Why, answer, first, row};
 use crate::facade::Facade;
-use crate::facade::ingest::Ingest;
+use crate::facade::ingest::{Ingest, Update};
 use crate::facade::ingest::finish::Earlier;
 use crate::hl7v2::author::is_same;
 use crate::hl7v2::correction::bundle::of_kind;
@@ -496,8 +496,8 @@ impl<'f> Settling<'f> {
                 Plan::Refuse(why) => return Err(refused(why, at)),
                 plan @ (Plan::Change | Plan::Withdraw) => {
                     self.tell_of_one_left(&letters.gone, &update, &at);
-                    let since = (&mut update, plan == Plan::Withdraw);
-                    let since = since(facade, ingest, &document, since).await?;
+                    let asked = (&mut *update, plan == Plan::Withdraw);
+                    let since = since(facade, ingest, &document, asked).await?;
                     self.tell_since((since, plan), &at);
                     update.withheld = document
                         .availability

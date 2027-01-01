@@ -156,7 +156,7 @@ impl Overwritten {
             (Ok(Plan::Replace { .. }), _) => Ok(Plan::Beside),
             (Ok(_), _) => Ok(Plan::Overwritten),
             (Err(_), Since::Changed { .. }) => Err(Refusal::ChangedSince),
-            (plan, Since::Unknown) => plan,
+            (plan, Since::Beside | Since::Unknown) => plan,
         }
     }
 
