@@ -52,6 +52,7 @@ mod unnamed;
 mod untold;
 mod untraced;
 mod withdrawn;
+mod withdrawn_beside;
 
 use std::error::Error;
 use std::sync::Arc;

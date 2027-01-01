@@ -49,6 +49,10 @@ struct Passing {
     count: AtomicUsize,
     /// Whether one of them was a commit.
     is_committed: AtomicBool,
+    /// Whether the way goes silent with the next commit.
+    loses: AtomicBool,
+    /// Whether the CDR gives no answer over it.
+    is_silent: AtomicBool,
 }
 
 /// The way to a CDR.
@@ -101,6 +105,9 @@ async fn passed(
         gone.await?;
     }
     passing.is_committed.fetch_or(is_commit, Ordering::SeqCst);
+    if passing.is_silent.load(Ordering::SeqCst) {
+        return Ok(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    }
     let mut headers = parts.headers;
     for name in [
         header::HOST,
@@ -117,6 +124,10 @@ async fn passed(
         .body(body)
         .send()
         .await?;
+    if is_commit && passing.loses.swap(false, Ordering::SeqCst) {
+        passing.is_silent.store(true, Ordering::SeqCst);
+        return Ok(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    }
     let (status, mut headers) = (answered.status(), answered.headers().clone());
     headers.remove(header::CONTENT_LENGTH);
     headers.remove(header::TRANSFER_ENCODING);
@@ -140,6 +151,8 @@ impl Way {
             armed: Mutex::new(None),
             count: AtomicUsize::new(0),
             is_committed: AtomicBool::new(false),
+            loses: AtomicBool::new(false),
+            is_silent: AtomicBool::new(false),
         });
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
@@ -157,6 +170,16 @@ impl Way {
     /// Returns its base URL.
     pub(super) fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    /// Awaits `sending`, a message whose commit the CDR takes while its answer, and each one after
+    /// it, is lost until `sending` is over.
+    pub(super) async fn losing<T>(&self, sending: impl Future<Output = T>) -> T {
+        self.passing.loses.store(true, Ordering::SeqCst);
+        let sent = sending.await;
+        self.passing.loses.store(false, Ordering::SeqCst);
+        self.passing.is_silent.store(false, Ordering::SeqCst);
+        sent
     }
 
     /// Awaits `sending`, a message that is stored over this way, and `write` whenever a request

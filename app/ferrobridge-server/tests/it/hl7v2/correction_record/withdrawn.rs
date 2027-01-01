@@ -14,12 +14,19 @@ use super::super::segments;
 use super::{Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
 
 /// The potassium of [`PANEL`] taken back alone.
-const TAKEN: Oru<'static> = Oru {
+pub(super) const TAKEN: Oru<'static> = Oru {
     control: "ORU-2",
     minute: 20,
     status: "C",
     results: &[(POTASSIUM, "5.4", "W")],
     ..PANEL
+};
+
+/// The correction that takes back each result of [`PANEL`].
+pub(super) const WHOLE: Oru<'static> = Oru {
+    control: "ORU-3",
+    results: &[(POTASSIUM, "5.4", "W"), (SODIUM, "140", "W")],
+    ..TAKEN
 };
 
 /// What the sender is told of a result that is taken back.
@@ -439,29 +446,18 @@ async fn only_a_newer_message_brings_the_result_again() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test]
-async fn what_somebody_changed_or_is_writing_is_left_to_a_person() -> Result<(), Box<dyn Error>> {
-    let whole = Oru {
-        control: "ORU-3",
-        results: &[(POTASSIUM, "5.4", "W"), (SODIUM, "140", "W")],
-        ..TAKEN
+async fn what_somebody_is_writing_is_left_to_a_person() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
     };
-    for (state, why) in [
-        (
-            "532",
-            "somebody else, or an earlier release of the bridge, changed its composition",
-        ),
-        ("553", "a draft of this composition is open"),
-    ] {
-        let Some(laboratory) = Laboratory::open().await? else {
-            return Ok(());
-        };
-        laboratory.accepted(PANEL).await?;
-        laboratory.written_by_hand(state).await?;
-        for oru in [TAKEN, whole] {
-            laboratory.refused(oru, why).await?;
-            let (version, results) = laboratory.report().await?;
-            assert_eq!(("2", 2), (version.as_str(), results.len()), "{state}");
-        }
+    laboratory.accepted(PANEL).await?;
+    laboratory.written_by_hand("553").await?;
+    for oru in [TAKEN, WHOLE] {
+        laboratory
+            .refused(oru, "a draft of this composition is open")
+            .await?;
+        let (version, results) = laboratory.report().await?;
+        assert_eq!(("2", 2), (version.as_str(), results.len()));
     }
     Ok(())
 }

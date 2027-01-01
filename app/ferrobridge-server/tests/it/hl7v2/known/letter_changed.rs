@@ -9,6 +9,8 @@ use std::error::Error;
 use std::sync::Arc;
 
 use ferrobridge_server::failures::queue::Queue;
+use ferrobridge_server::identity::document::Documents;
+use ferrobridge_server::identity::placed::{self, Issuer, Key};
 use ferrobridge_server::identity::state::StateStore;
 use ferrobridge_testkit::containers;
 
@@ -124,9 +126,8 @@ async fn a_change_while_the_next_letter_is_being_stored_is_told() -> Result<(), 
 
 /// A letter that a person had the bridge move after an undone merge is the same letter, so its
 /// next version says nothing of the move, and does say what somebody changed before or after it.
-#[tokio::test]
-async fn a_letter_that_was_moved_goes_on_and_a_change_of_it_is_told() -> Result<(), Box<dyn Error>>
-{
+/// `is_earlier` has its row be one of a release that kept no version.
+async fn moved(is_earlier: bool) -> Result<(), Box<dyn Error>> {
     const OWN: &str = "OBX|1|TX|1^Findings^L||Another letter.||||||F";
     for (is_changed_before, is_changed_after) in [(false, false), (true, false), (false, true)] {
         let Some((_postgres, store)) = crate::store::sealed_store().await? else {
@@ -144,6 +145,9 @@ async fn a_letter_that_was_moved_goes_on_and_a_change_of_it_is_told() -> Result<
         let (code, errors) = record.answered(&dictated("M-1")).await?;
         assert_eq!("AA", code, "{when}: {errors:?}");
         drop(merge);
+        if is_earlier {
+            as_of_an_earlier_release(&record).await?;
+        }
         if is_changed_before {
             record.correct(SAID[0], SAID[1]).await?;
         }
@@ -161,6 +165,77 @@ async fn a_letter_that_was_moved_goes_on_and_a_change_of_it_is_told() -> Result<
         assert_eq!(told, warnings.len(), "{when}: {warnings:?}");
         assert!(warnings.iter().all(is_unclear), "{when}: {warnings:?}");
         assert_eq!(vec![1, 1], record.held().await?, "{when}");
+        record.serving.stop().await?;
+    }
+    Ok(())
+}
+
+/// Has the row of the letter name no version, as that of a release before 0.0.50.
+async fn as_of_an_earlier_release(record: &Record) -> Result<(), Box<dyn Error>> {
+    let sender = Issuer::Sender {
+        application: "LAB",
+        facility: "NORTHLAB",
+    };
+    let store = record.facade.store();
+    let key = Key::of::<Documents>(store, sender, "DOC-0087");
+    let row = placed::read::<Documents>(store, &key).await?;
+    let mut row = row.ok_or("the row of the letter")?;
+    for letter in &mut row.record.documents {
+        letter.version = None;
+    }
+    let written = placed::write(store, &key, &row.record, Some(row.revision)).await?;
+    assert!(written, "nobody else writes the row");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_letter_that_was_moved_goes_on_and_a_change_of_it_is_told() -> Result<(), Box<dyn Error>>
+{
+    moved(false).await
+}
+
+#[tokio::test]
+async fn a_moved_letter_of_an_earlier_release_goes_on_and_a_change_of_it_is_told()
+-> Result<(), Box<dyn Error>> {
+    moved(true).await
+}
+
+/// The CDR takes the next version of a letter that somebody changed, or its cancel, and the answer
+/// is lost. The sender hears of the change when it sends the message again, and once.
+#[tokio::test]
+async fn a_change_is_told_when_the_answer_to_the_next_version_was_lost()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let cancel = signed("M-2").replacen("|AU\r", "|AU||CA\r", 1);
+    assert!(cancel.contains("|CA\r"), "{cancel}");
+    for (message, code) in [
+        (signed("M-2"), "changed-document-replaced"),
+        (cancel, "changed-document-cancelled"),
+    ] {
+        let postgres = containers::postgres().await?;
+        let store = crate::store::open(postgres.url()).await?;
+        let queue = Arc::new(Queue::new(store.pool().clone()));
+        let cdr = containers::cdr().await?;
+        let way = Way::open(cdr.base_url()).await?;
+        let over = (cdr, way.base_url());
+        let record = Record::listing_at(over, DOCUMENTS, Some(Arc::clone(&queue))).await?;
+        record.answered(&dictated("M-1")).await?;
+        record.correct(SAID[0], SAID[1]).await?;
+
+        let (answered, _) = way.losing(record.answered(&message)).await?;
+        assert_ne!("AA", answered, "nobody knows whether {code} is stored");
+        let (answered, warnings) = record.answered(&message).await?;
+        assert_eq!("AA", answered, "{code}: {warnings:?}");
+        let is_told = |one: &String| one.contains("somebody else");
+        assert!(warnings.iter().any(is_told), "{code}: {warnings:?}");
+        let (answered, warnings) = record.answered(&message).await?;
+        assert_eq!("AA", answered, "{code}: {warnings:?}");
+        assert!(!warnings.iter().any(is_told), "{code}: {warnings:?}");
+        let open = listed(&queue).await?;
+        let of_it = open.iter().filter(|one| one.reason_code == code).count();
+        assert_eq!(1, of_it, "{code}");
         record.serving.stop().await?;
     }
     Ok(())
