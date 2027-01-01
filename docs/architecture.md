@@ -3071,7 +3071,7 @@ due keeps its place in the queue when more is said of its patient; a merge goes 
 the end, behind the registrations it needs. The body is cleared once its event is
 applied and a later one waits, in the transaction that marks the item done, when an operator
 discards it, and once it has been parked past
-`[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)), which the history says of a merge and of a death, and a death that went stays counted on the entry (`says_death` without a body) and is told a day before. A question about whose the number is outlives its body, as `number-still-in-question`: nothing says any more whom it was about, so no event closes it, one beyond doubt of the patient who has the number is applied beside it, and the rest waits until an operator dismisses it (#3908). An event
+`[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)), which the history says of a merge and of a death, and a death that went stays counted on the entry (`says_death` without a body) and is told a day before. A question about whose the number is outlives its body, as `number-still-in-question` (`question_cleared_at`): nothing says any more whom it was about, so no event closes it, one beyond doubt of the patient who has the number is applied beside it, and the rest waits until an operator dismisses it (#3908). An event
 carrying a body whose stamp is older than the one its patient applied or
 waits on is stored as superseded, with no body, and moves no item. The latest stamp of all that was applied counts, whichever
 event came last (#3831), and a time more than 15 minutes after the arrival of its message is none (#3829). A merge is

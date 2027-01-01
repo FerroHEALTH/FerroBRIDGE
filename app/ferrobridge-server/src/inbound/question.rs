@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::asks::NUMBER_IN_QUESTION;
 use super::store::{InboxStore, WorkKey};
-use crate::failures::same_patient::{OPEN_QUESTIONS, STILL_IN_QUESTION};
+use crate::failures::same_patient::OPEN_QUESTIONS;
 use crate::store::listen::INBOUND;
 
 /// How long a merge waits for an answer before it looks again by itself. The answer wakes it, so
@@ -155,8 +155,8 @@ impl InboxStore {
                  AND (first.id IS NULL OR $4::uuid IS NULL) AND w.entity_key = $6 \
                  AND w.merges_into = $3 AND w.merges_in = $5 THEN 'mutual' ELSE w.state END AS state, \
                w.park_reason, w.entity_key = $6 AS is_survivor, \
-               first.id < $4 OR asks.is_cleared AS is_before, \
-               s.kind = 'mllp' AND first.id IS NULL OR asks.is_cleared AS is_cleared, \
+               first.id < $4 OR w.question_cleared_at IS NOT NULL AS is_before, \
+               s.kind = 'mllp' AND first.id IS NULL OR w.question_cleared_at IS NOT NULL AS is_cleared, \
                COALESCE(w.settled_at > (SELECT said.retried_at FROM said), true) \
                  AS is_settled_later \
              FROM inbound_source s \
@@ -168,16 +168,12 @@ impl InboxStore {
                WHERE e.source_id = w.source_id AND e.tenant = w.tenant \
                  AND e.entity_key = w.entity_key AND e.body IS NOT NULL \
                ORDER BY e.id LIMIT 1) AS first ON true \
-             CROSS JOIN LATERAL (SELECT EXISTS (SELECT FROM failure f \
-               WHERE f.inbound_source = w.source_id AND f.inbound_tenant = w.tenant \
-                 AND f.inbound_entity = w.entity_key AND f.reason_code = $8 \
-                 AND f.state NOT IN ('resolved', 'dismissed')) AS is_cleared) AS asks \
              WHERE w.change = 'upsert' \
                AND (w.state IN ('parked', 'discarded') \
                  OR s.enabled AND w.state IN ('pending', 'running') \
                  OR w.state = 'running' AND w.leased_until > now()) \
                AND (w.source_id, w.tenant, w.entity_key) <> ($1, $2, $3) \
-               AND (COALESCE(first.id < $4, true) OR asks.is_cleared \
+               AND (COALESCE(first.id < $4, true) OR w.question_cleared_at IS NOT NULL \
                  OR w.state = 'running' AND w.entity_key = $6 AND first.survivor IS NULL) \
              UNION ALL \
              SELECT w.state, w.park_reason, false, true, false, false FROM inbound_event e \
@@ -207,7 +203,6 @@ impl InboxStore {
         .bind(merge.system)
         .bind(merge.survivor)
         .bind(merge.received)
-        .bind(STILL_IN_QUESTION)
         .fetch_all(self.pool())
         .await?;
         Ok(open.iter().map(Open::turn).max().unwrap_or(Turn::Now))

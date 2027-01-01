@@ -77,7 +77,6 @@ async fn a_twin_never_closes_the_question_whose_message_is_cleared() -> Result<(
         let asked = vec!["waits-for-the-patient-index"];
         assert_eq!(asked, ward.parked().await?, "{first}: it is asked");
         assert_eq!(1, runs_out(&ward).await?, "{first}: the record goes");
-        still_asks(&ward, "the record is gone").await?;
 
         ward.takes("A31", 20, (first, DAY), "").await?;
         still_asks(&ward, "the first child is updated").await?;

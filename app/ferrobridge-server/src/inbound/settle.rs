@@ -68,6 +68,7 @@ impl InboxStore {
                  THEN clock_timestamp() ELSE w.question_dismissed_at END, \
                is_in_doubt = w.is_in_doubt OR $4 = 'discarded' AND COALESCE(w.park_reason = ANY($11), false), \
                looks_again_at = NULL, \
+               question_cleared_at = CASE WHEN $4 = 'pending' THEN w.question_cleared_at END, \
                index_asked_at = CASE WHEN $4 = 'pending' THEN w.index_asked_at END, \
                settled_by = $5, settled_reason = $6, settled_at = now(), updated_at = now() \
              WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \

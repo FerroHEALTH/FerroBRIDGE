@@ -21,3 +21,8 @@ ALTER TABLE inbound_event ADD COLUMN passed_at timestamptz;
 -- that a death waits. It stays when the record is cleared because it waited too long, until the entry
 -- is settled. An event of an earlier release does not say so.
 ALTER TABLE inbound_event ADD COLUMN says_death boolean NOT NULL DEFAULT false;
+
+-- When the bridge cleared a message with which a person was asked whose the number is, and nobody had
+-- said so yet. Nothing tells any more whom it was about, so no event closes that question: NULL again
+-- once an operator dismissed it.
+ALTER TABLE inbound_work ADD COLUMN question_cleared_at timestamptz;

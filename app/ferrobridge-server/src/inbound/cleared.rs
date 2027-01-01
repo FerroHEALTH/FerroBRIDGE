@@ -10,7 +10,7 @@
 
 use std::collections::VecDeque;
 
-use ferrobridge_operator_api::failures::{Lane, State};
+use ferrobridge_operator_api::failures::State;
 use uuid::Uuid;
 
 use super::apply::{Apply, refused, unavailable};
@@ -35,7 +35,8 @@ pub(super) async fn outlive(
     kept: i64,
 ) -> Result<(), sqlx::Error> {
     let items: Vec<(Uuid, String, String)> = sqlx::query_as(
-        "UPDATE inbound_work w SET park_reason = $2, index_asked_at = NULL FROM inbound_source s \
+        "UPDATE inbound_work w SET park_reason = $2, index_asked_at = NULL, \
+           question_cleared_at = COALESCE(w.question_cleared_at, now()) FROM inbound_source s \
          WHERE s.id = w.source_id AND s.kind = 'mllp' AND w.state = 'parked' \
            AND w.updated_at < now() - $1 * interval '1 millisecond' \
            AND w.looks_again_at IS NULL AND w.park_reason = ANY($3) \
@@ -71,12 +72,12 @@ pub(super) async fn is_open(
     key: &WorkKey,
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM failure WHERE lane = $1 AND record_key = $2 \
-           AND reason_code = $3 AND state NOT IN ('resolved', 'dismissed'))",
+        "SELECT EXISTS (SELECT FROM inbound_work WHERE source_id = $1 AND tenant = $2 \
+           AND entity_key = $3 AND question_cleared_at IS NOT NULL)",
     )
-    .bind(crate::failures::lane_name(Lane::Inbound))
-    .bind(crate::failures::inbound_key(key))
-    .bind(STILL_IN_QUESTION)
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
     .fetch_one(connection)
     .await
 }
