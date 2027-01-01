@@ -3039,6 +3039,8 @@ back, or when the laboratory withdraws the result: close it by hand then.
 
 Somebody can change the record while a message is being stored. A message changes only the version it was judged
 on. When there is a newer one, the bridge judges it again, up to two times more, and the table above holds for what it then finds.
+When the CDR stored a message and its answer was lost, the sender sends the message again, and the bridge then tells of the change
+that stood before the first delivery.
 When the record changed each time, the answer is `AE`, nothing of the message is stored, and the failures queue lists
 `changed-while-stored`: look at what stands there, and let the sender send the message again. The same holds for
 a message about a visit, which is not judged again. An allergy that somebody changed meanwhile stays as it is, with the rest of

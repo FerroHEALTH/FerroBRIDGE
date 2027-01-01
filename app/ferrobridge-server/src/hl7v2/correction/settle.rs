@@ -115,6 +115,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         let mut settling = Settling::new(bundle);
         settling.changed_before.clone_from(&before);
         settling.message.clone_from(&of_message);
+        settling.key = key.cloned();
         settling.further.clone_from(&further);
         settling.types.clone_from(types);
         settling.panels.clone_from(&panels);

@@ -33,6 +33,17 @@ pub enum Fault {
     Before,
 }
 
+/// The reason codes of a message that takes a result back while the result still stands.
+pub(crate) const STILL_STANDS: [&str; 7] = [
+    Fault::Shared.reason().0,
+    Fault::Unclear.reason().0,
+    Fault::Unfound.reason().0,
+    Fault::Unnumbered.reason().0,
+    Fault::Older.reason().0,
+    Fault::OtherPatient.reason().0,
+    Fault::InPart.reason().0,
+];
+
 impl Fault {
     /// Returns its reason code and what a person has to do.
     pub(in crate::hl7v2) const fn reason(self) -> (&'static str, &'static str) {

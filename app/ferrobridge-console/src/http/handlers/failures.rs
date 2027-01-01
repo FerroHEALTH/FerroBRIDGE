@@ -224,7 +224,7 @@ async fn newest_run(bridge: &Bridge, token: &AccessToken) -> Option<RunSummary> 
     read.ok()??.runs.into_iter().next()
 }
 
-/// `GET /failures`: one page of a tab of the queue, newest seen first. A
+/// `GET /failures`: one page of a tab of the queue, in the order of the server. A
 /// bridge without a failures queue draws the page with no list.
 ///
 /// # Errors

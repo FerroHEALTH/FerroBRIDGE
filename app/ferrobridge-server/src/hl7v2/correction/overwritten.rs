@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use ferrobridge_hl7v2::parse::Location;
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_rm::v1_2::composition::composition::Composition;
 use serde_json::{Map, Value};
@@ -33,10 +34,12 @@ use super::stored::Settling;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
+use crate::facade::ingest::finish::is_refused_for_good;
 use crate::facade::ingest::in_error;
 use crate::facade::ingest::nodes::Keeps;
 use crate::hl7v2::known::open::Open;
 use crate::identity::FhirResourceId;
+use crate::identity::message::MessageKey;
 use crate::identity::placed::Digest;
 use crate::identity::record::CompositionBinding;
 use crate::identity::result::{Finality, Report, Stored};
@@ -354,17 +357,64 @@ fn changed(store: &dyn Store, before: &[Value], now: &[Value]) -> Since {
     }
 }
 
+/// Returns the version `number` of the composition of `version`.
+pub(in crate::hl7v2) fn numbered(
+    version: &ObjectVersionId,
+    number: u64,
+) -> Option<ObjectVersionId> {
+    let (of, _) = version.value().rsplit_once("::")?;
+    ObjectVersionId::new(format!("{of}::{number}")).ok()
+}
+
+/// Returns the version `made` follows, `None` when it is the first.
+pub(in crate::hl7v2) fn version_before(made: &ObjectVersionId) -> Option<ObjectVersionId> {
+    // NOTE: no specification governs this: our own design; a version on a branch is none the
+    // bridge makes, so it legitimately has no number here.
+    let number = made.version_tree_id().value().parse::<u64>().ok()?;
+    let before = number.checked_sub(1).filter(|number| *number > 0)?;
+    numbered(made, before)
+}
+
+/// Returns the version of the composition `container` in `ehr_id` that an earlier delivery of the
+/// message `key` names made, when the CDR holds its commit. Its answer can be lost, and then no
+/// row says so.
+///
+/// # Errors
+///
+/// Returns the refusal of a CDR that has no answer now.
+pub(super) async fn made_before(
+    ingest: &Ingest<'_>,
+    key: Option<&MessageKey>,
+    (ehr_id, container): (&EhrId, &HierObjectId),
+) -> Result<Option<ObjectVersionId>, Unsettled> {
+    let Some(key) = key else {
+        return Ok(None);
+    };
+    match ingest.earlier(key, [ehr_id]).await {
+        Ok(earlier) => Ok(earlier.and_then(|earlier| {
+            let (_, made) = earlier.version_of(container.value())?;
+            Some(made.clone())
+        })),
+        Err(refused) if is_refused_for_good(&refused) => {
+            tracing::warn!(status = ?refused.upstream(), "the CDR does not let the bridge read a contribution, so what somebody else changed before an earlier delivery of a message is not told");
+            Ok(None)
+        }
+        Err(refused) => Err(Unsettled::Upstream(refused)),
+    }
+}
+
 impl Settling<'_> {
     /// Returns which results of `report`, which `binding` names, are not known to stand as the
     /// laboratory last set them. A result of an earlier release is held against the last version
-    /// that the bridge alone wrote.
+    /// that the bridge alone wrote. Where an earlier delivery of the message `key` names is in
+    /// the CDR, they are those of the version before that.
     ///
     /// # Errors
     ///
     /// Returns the CDR's refusal of a read.
     pub(super) async fn read_overwritten(
         facade: &Facade,
-        ingest: &Ingest<'_>,
+        (ingest, key): (&Ingest<'_>, Option<&MessageKey>),
         (id, binding, report): (&FhirResourceId, &CompositionBinding, &Report),
     ) -> Result<Overwritten, Unsettled> {
         let (ehr_id, container) = (binding.ehr(id)?, binding.container(id)?);
@@ -372,7 +422,7 @@ impl Settling<'_> {
         let Some(latest) = latest.map_err(Unsettled::Upstream)? else {
             return Ok(Overwritten::default());
         };
-        let version = latest.uid.value().to_owned();
+        let mut version = latest.uid.value().to_owned();
         let latest = Arc::new(latest);
         let mut found = Overwritten {
             report: format!("{}/{}", report.kind, report.id),
@@ -383,7 +433,19 @@ impl Settling<'_> {
         if report.version.as_ref() == Some(&version) {
             return Ok(found);
         }
-        let stands = openehr_its::json::to_canonical_value(&latest.composition);
+        let mut stands = openehr_its::json::to_canonical_value(&latest.composition);
+        let made = made_before(ingest, key, (&ehr_id, &container)).await?;
+        if let Some(before) = made.as_ref().and_then(version_before) {
+            let held = Self::composition_at(ingest, &ehr_id, before.value()).await?;
+            if let Some(held) = held {
+                before.value().clone_into(&mut version);
+                found.version.clone_from(&version);
+                stands = openehr_its::json::to_canonical_value(&held);
+            }
+            if report.version.as_ref() == Some(&version) {
+                return Ok(found);
+            }
+        }
         let mut read: BTreeMap<&str, Option<Value>> = BTreeMap::new();
         for stored in &report.results {
             let set = stored.set_in.as_ref().or(report.version.as_ref());
@@ -423,11 +485,11 @@ impl Settling<'_> {
     /// while the CDR does not answer, and that of the CDR otherwise.
     pub(super) async fn overwritten(
         facade: &Facade,
-        ingest: &Ingest<'_>,
+        (ingest, key): (&Ingest<'_>, Option<&MessageKey>),
         (id, binding, report): (&FhirResourceId, &CompositionBinding, &Report),
         (sent, takes): (&[Sent<'_>], bool),
     ) -> Result<Overwritten, Unsettled> {
-        let read = Self::read_overwritten(facade, ingest, (id, binding, report)).await;
+        let read = Self::read_overwritten(facade, (ingest, key), (id, binding, report)).await;
         if read.is_err() {
             let alone = planned(report, sent, &Overwritten::default());
             alone.map_err(|refused| refused.of_frame(takes))?;
@@ -462,6 +524,20 @@ impl Settling<'_> {
         (self.open).retain(|open| ![UNCLEAR, GONE].contains(&open.code));
         let is_closed = |key: &String| [STANDS, UNCLEAR].iter().any(|code| key.starts_with(code));
         self.listing.settled.retain(|key| !is_closed(key));
+    }
+
+    /// Notes each result of `planned` that stands with what somebody else wrote of it after the
+    /// message. None does when `is_whole`, which [`Self::tell_overwritten`] explains.
+    pub(super) fn share(
+        &mut self,
+        overwritten: &Overwritten,
+        (planned, is_whole): (&[Planned<'_, '_>], bool),
+    ) {
+        let kept = planned
+            .iter()
+            .filter(|(one, _, plan)| !is_whole && overwritten.is_kept(&one.unit.said.what, *plan));
+        self.shared
+            .extend(kept.filter_map(|(one, _, _)| one.entries.first().map(|(place, _, _)| *place)));
     }
 
     /// Notes for the sender and for a person what `planned` does to the results that somebody

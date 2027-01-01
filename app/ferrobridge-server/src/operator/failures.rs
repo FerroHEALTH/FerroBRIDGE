@@ -135,7 +135,7 @@ struct Asked {
     limit: Option<u32>,
 }
 
-/// `GET /operator/failures`: one page of the queue, newest seen first.
+/// `GET /operator/failures`: one page of the queue, in the order of [`Queue::page`].
 async fn page(Lane(queue): Lane<Queue>, Query(asked): Query<Asked>) -> Result<Response, Refused> {
     let states = match asked.state.as_deref().unwrap_or("open") {
         "open" => vec![

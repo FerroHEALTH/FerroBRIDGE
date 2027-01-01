@@ -21,7 +21,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use super::bundle::{Entry, frame, listed, of_kind, report_of, specimens_in};
 use super::fault::Fault;
 use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
-use super::overwritten::node;
+use super::overwritten::{made_before, node};
 use super::patient::{Patient, awaits, is_its_own};
 use super::placing::is_one_of_several;
 use super::read::{Order, Unit};
@@ -257,6 +257,18 @@ fn holds(stands: &crate::cdr::held::Stored, stored: &Stored) -> bool {
     let stands = openehr_its::json::to_canonical_value(&stands.composition);
     let mut nodes = stored.nodes.iter();
     nodes.any(|uid| node(&stands, uid).is_some())
+}
+
+/// Returns which of `leaves` stay as entered in error: those that leave so, and each that `stands`
+/// still holds, what an earlier delivery of the message made.
+fn marked<'s>(
+    leaves: &[(&'s Stored, Keeps)],
+    stands: Option<&crate::cdr::held::Stored>,
+) -> BTreeSet<&'s Digest> {
+    let stays = leaves.iter().filter(|(stored, keeps)| {
+        *keeps == Keeps::InError || stands.is_some_and(|stands| holds(stands, stored))
+    });
+    stays.map(|(stored, _)| &stored.what).collect()
 }
 
 /// Refuses one of `units` that takes back one of several results among `leaves` and does not say
@@ -594,8 +606,7 @@ impl Settling<'_> {
                 .map_err(Unsettled::Upstream)?,
             None => false,
         };
-        // The answer to the first delivery was lost before the row was written.
-        let is_repeated = !is_own && self.changed_before.contains(container.value());
+        let is_repeated = !is_own && self.is_done_before(ingest, (&ehr_id, &container)).await?;
         let results = units.iter().map(|unit| TakenOut {
             what: unit.said.what.clone(),
             at: unit.said.at,
@@ -612,7 +623,7 @@ impl Settling<'_> {
         let ways = match &latest {
             Some(latest) if !is_own && !is_repeated => {
                 let of_report = (&id, &binding, report);
-                let found = Self::read_overwritten(facade, ingest, of_report).await?;
+                let found = Self::read_overwritten(facade, (ingest, None), of_report).await?;
                 let is_last = stays.is_empty() && changed.is_none();
                 let ways = found.leaving(latest, (&leaves, is_last));
                 ways.ok_or_else(|| Fault::Shared.of(first))?
@@ -620,25 +631,11 @@ impl Settling<'_> {
             _ => vec![Keeps::Nothing; leaves.len()],
         };
         let leaves: Vec<(&Stored, Keeps)> = leaves.into_iter().zip(ways).collect();
-        let marked: BTreeSet<&Digest> = (leaves.iter())
-            .filter(|(stored, keeps)| {
-                let stands = standing.as_ref().filter(|_| is_repeated);
-                *keeps == Keeps::InError || stands.is_some_and(|stands| holds(stands, stored))
-            })
-            .map(|(stored, _)| &stored.what)
-            .collect();
-        let told = |is_marked| if is_marked { MARKED } else { TAKEN_BACK };
-        for unit in &units {
-            self.tell_taken(unit, told(marked.contains(&unit.said.what)));
-        }
-        let is_marked = !marked.is_empty();
-        let latest_own = latest.as_ref().filter(|_| is_own || is_marked);
+        let marked = marked(&leaves, standing.as_ref().filter(|_| is_repeated));
+        let latest_own = latest.as_ref().filter(|_| is_own || !marked.is_empty());
         let at = latest_own.map(ObjectVersionId::value);
         let at = at.or(report.version.as_deref());
-        self.open.push(told_of(
-            &units,
-            (at.unwrap_or(container.value()), told(is_marked)),
-        ));
+        self.tell_out(&units, &marked, at.unwrap_or(container.value()));
         if is_repeated {
             self.leave_again(reports, place, latest.is_some());
             return Ok(());
@@ -796,6 +793,35 @@ impl Settling<'_> {
             let aside = (places.collect(), ORGANISM_GONE);
             self.ask(report, aside, "organism-taken-back");
         }
+    }
+
+    /// Whether an earlier delivery of the message changed the composition `container` in
+    /// `ehr_id`, and its answer was lost before the row was written.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a CDR that has no answer now.
+    async fn is_done_before(
+        &self,
+        ingest: &Ingest<'_>,
+        (ehr_id, container): (&EhrId, &HierObjectId),
+    ) -> Result<bool, Unsettled> {
+        if self.changed_before.contains(container.value()) {
+            return Ok(true);
+        }
+        let made = made_before(ingest, self.key.as_ref(), (ehr_id, container)).await?;
+        Ok(made.is_some())
+    }
+
+    /// Tells the sender and a person that `units` are taken back from the composition that stood
+    /// at the version `at`, where the results `marked` stay as entered in error.
+    fn tell_out(&mut self, units: &[&Unit], marked: &BTreeSet<&Digest>, at: &str) {
+        let told = |is_marked| if is_marked { MARKED } else { TAKEN_BACK };
+        for unit in units {
+            self.tell_taken(unit, told(marked.contains(&unit.said.what)));
+        }
+        self.open
+            .push(told_of(units, (at, told(!marked.is_empty()))));
     }
 
     /// Tells the sender that `unit` is taken back, in the words `told`.

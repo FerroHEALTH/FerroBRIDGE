@@ -59,6 +59,7 @@ use crate::hl7v2::pending::Listing;
 use crate::identity::FhirResourceId;
 use crate::identity::block::Block;
 use crate::identity::claims::Claim;
+use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Key};
 use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
@@ -146,6 +147,8 @@ pub struct Settling<'f> {
     /// The place of each of these results among the OBX segments, with an entry or
     /// without one.
     pub(super) dropped_results: BTreeSet<usize>,
+    /// What names the message, when it has a number of its own.
+    pub(super) key: Option<MessageKey>,
     /// What tells the message from every other, when it takes results back.
     pub(super) message: Option<Digest>,
     /// The types of the specimens of the message as the maps wrote them.
@@ -622,8 +625,9 @@ impl<'f> Settling<'f> {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         // Without the refused one the rest would be results of another time or specimen.
-        let overwritten =
-            Self::overwritten(facade, asked.0, (&id, &binding, report), (sent, takes)).await?;
+        let of_message = (asked.0, self.key.as_ref());
+        let of_report = (&id, &binding, report);
+        let overwritten = Self::overwritten(facade, of_message, of_report, (sent, takes)).await?;
         let planned = planned(report, sent, &overwritten).map_err(|one| one.of_frame(takes))?;
         let placed = places(report, &planned);
         self.left_out.extend(left_out(&planned));
@@ -640,11 +644,7 @@ impl<'f> Settling<'f> {
         .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
         let is_whole = matches!(done, Taken::Whole);
         self.tell_overwritten(&overwritten, (&planned, is_whole));
-        let kept = planned
-            .iter()
-            .filter(|(one, _, plan)| !is_whole && overwritten.is_kept(&one.unit.said.what, *plan));
-        self.shared
-            .extend(kept.filter_map(|(one, _, _)| one.entries.first().map(|(place, _, _)| *place)));
+        self.share(&overwritten, (&planned, is_whole));
         let mut superseded = false;
         let (mut part, recorded) = match done {
             Taken::Nothing(part) => {

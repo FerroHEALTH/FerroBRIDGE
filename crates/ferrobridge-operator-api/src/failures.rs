@@ -49,7 +49,8 @@ pub enum State {
 }
 
 /// What `GET /operator/failures` answers with: one page of the failures the
-/// filters select, the newest seen first.
+/// filters select: the open ones that say a withdrawn result still stands, then the others,
+/// the newest seen first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Page {

@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use super::words::{close_unasked, is_on_words};
 use super::{kind_of, lane_name, lane_of, state_name, state_of};
+use crate::hl7v2::correction::fault::STILL_STANDS;
 use crate::inbound::store::WorkKey;
 
 /// How the queue writes an instant: RFC 3339 in UTC with microseconds, as
@@ -169,8 +170,8 @@ impl Queue {
         &self.pool
     }
 
-    /// Returns the page `filter` selects, newest seen first, with the counts
-    /// of every lane.
+    /// Returns the page `filter` selects, with the counts of every lane: each open failure
+    /// that says a withdrawn result still stands, then the others, newest seen first.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when a read fails or a row does not read.
@@ -188,7 +189,8 @@ impl Queue {
             listed!(),
             " WHERE ",
             selected!(),
-            " ORDER BY last_seen DESC, id DESC LIMIT $5 OFFSET $6"
+            " ORDER BY (reason_code = ANY($7) AND state NOT IN ('resolved', 'dismissed')) DESC, \
+              last_seen DESC, id DESC LIMIT $5 OFFSET $6"
         ))
         .bind(&states)
         .bind(lane)
@@ -196,6 +198,7 @@ impl Queue {
         .bind(filter.reason_code.as_deref())
         .bind(i64::from(filter.limit))
         .bind(i64::from(filter.offset))
+        .bind(STILL_STANDS)
         .fetch_all(&self.pool)
         .await?;
         let total: i64 =

@@ -20,7 +20,7 @@ use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::refusal::cdr_refusal;
 use crate::facade::ingest::{Ingest, Update};
-use crate::hl7v2::correction::overwritten::content;
+use crate::hl7v2::correction::overwritten::{content, numbered, version_before};
 use crate::identity::document::Document;
 use crate::misfiled::carry::moved_from;
 
@@ -77,13 +77,7 @@ pub(super) async fn since_before(
     held: &Document,
     (ehr, made): (&EhrId, &ObjectVersionId),
 ) -> Result<Since, Unsettled> {
-    let number = made.version_tree_id().value().parse::<u64>();
-    // NOTE: no specification governs this: our own design; a version on a branch is none the
-    // bridge makes, so it legitimately has no number here.
-    let Some(before) = (number.ok())
-        .and_then(|number| number.checked_sub(1).filter(|number| *number > 0))
-        .and_then(|number| numbered(made, number))
-    else {
+    let Some(before) = version_before(made) else {
         return Ok(Since::Same);
     };
     let container = before.versioned_object_id();
@@ -191,12 +185,6 @@ async fn original_of(
             copied => copied.filter(|_| first.value() == stands.value()),
         },
     )
-}
-
-/// Returns the version `number` of the composition of `version`.
-fn numbered(version: &ObjectVersionId, number: u64) -> Option<ObjectVersionId> {
-    let (of, _) = version.value().rsplit_once("::")?;
-    ObjectVersionId::new(format!("{of}::{number}")).ok()
 }
 
 /// Whether `version` is the one the last message about `held` set, for a row of an earlier

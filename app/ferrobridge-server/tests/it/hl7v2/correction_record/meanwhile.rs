@@ -202,10 +202,10 @@ async fn a_correction_says_that_somebody_changed_the_result_at_any_moment()
     Ok(())
 }
 
-/// The withdrawal is not made in a report that somebody else changed, so the correction beside it
-/// is refused with it.
+/// The result that is taken back is another one than somebody changed, so both are done, and the
+/// sender hears of the change that the correction takes the place of.
 #[tokio::test]
-async fn a_withdrawal_beside_a_correction_leaves_a_change_of_any_moment()
+async fn a_withdrawal_beside_a_correction_says_that_somebody_changed_the_result()
 -> Result<(), Box<dyn Error>> {
     let Some((laboratory, way)) = Laboratory::open_beside(None).await? else {
         return Ok(());
@@ -214,8 +214,14 @@ async fn a_withdrawal_beside_a_correction_leaves_a_change_of_any_moment()
     let judged = laboratory
         .at_each_request(&way, (&both, "C"), |ended, place| {
             let Ended { code, ack, .. } = ended;
-            let is_left = (ended.potassium - 4.5).abs() < 0.01 && ended.results == 2;
-            assert!(code == "AE" && is_left, "at request {place}: {ack}");
+            let stands = ended.potassium;
+            let is_done = (stands - 4.9).abs() < 0.01 && ended.results == 1;
+            let is_judged = code == "AA" && ack.contains(CHANGED) && is_done;
+            let is_left = (stands - 4.5).abs() < 0.01 && ended.results == 2;
+            assert!(
+                is_judged || (code == "AE" && is_left),
+                "at request {place}, {stands} stands: {ack}"
+            );
         })
         .await?;
     assert!(judged > 1, "a change falls between two requests: {judged}");
@@ -357,5 +363,93 @@ async fn a_correction_that_comes_too_late_each_time_is_refused_and_speaks_of_no_
         (analytes(&report)?.iter()).any(|(_, value, _)| (value - 4.9).abs() < 0.01),
         "{report}"
     );
+    Ok(())
+}
+
+/// The CDR takes a correction of a result that somebody changed, and the answer is lost. The
+/// sender hears of the change when it sends the message again, and once.
+#[tokio::test]
+async fn a_change_is_told_when_the_answer_to_the_correction_was_lost() -> Result<(), Box<dyn Error>>
+{
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let opened = Laboratory::open_beside(Some(Arc::clone(&queue))).await?;
+    let Some((laboratory, way)) = opened else {
+        return Ok(());
+    };
+    laboratory.accepted(OBSERVED).await?;
+    laboratory.changed_to(OBSERVED.filler, 4.5).await?;
+    let next = Oru {
+        control: "ORU-2",
+        minute: 20,
+        status: "C",
+        results: &[(POTASSIUM, "4.9", "C")],
+        ..OBSERVED
+    };
+    let (code, ack) = way.losing(laboratory.send(next)).await?;
+    assert_ne!("AA", code, "nobody knows whether it is stored: {ack}");
+    for is_told in [true, false] {
+        let (code, ack) = laboratory.send(next).await?;
+        assert_eq!("AA", code, "{ack}");
+        assert_eq!(is_told, ack.contains(CHANGED), "{ack}");
+    }
+    let (version, _, report) = laboratory.report_of(OBSERVED.filler).await?;
+    let results = analytes(&report)?;
+    let stands = results.iter().find(|(code, ..)| code == POTASSIUM);
+    let stands = stands.ok_or("the potassium")?.1;
+    assert!((stands - 4.9).abs() < 0.01, "{version}: {stands}");
+    let filter = Filter {
+        limit: 50,
+        ..Filter::default()
+    };
+    let open = queue.page(&filter).await?.failures;
+    let of_it = (open.iter()).filter(|one| one.reason_code == "changed-result-replaced");
+    assert_eq!(1, of_it.count(), "{open:?}");
+    Ok(())
+}
+
+/// The CDR takes the withdrawal, and the answer is lost. The message is done when it is sent
+/// again, whether somebody changed the result before or not.
+#[tokio::test]
+async fn a_withdrawal_whose_answer_was_lost_is_done_when_it_comes_again()
+-> Result<(), Box<dyn Error>> {
+    for (is_changed, told) in [
+        (false, "the record no longer shows it"),
+        (true, "it stands there as entered in error"),
+    ] {
+        let Some((laboratory, way)) = Laboratory::open_beside(None).await? else {
+            return Ok(());
+        };
+        laboratory.accepted(OBSERVED).await?;
+        if is_changed {
+            laboratory.changed_to(OBSERVED.filler, 4.5).await?;
+        }
+        let taken = Oru {
+            control: "ORU-2",
+            minute: 20,
+            status: "C",
+            results: &[(POTASSIUM, "5.4", "W")],
+            ..OBSERVED
+        };
+        let (code, ack) = way.losing(laboratory.send(taken)).await?;
+        assert_ne!("AA", code, "nobody knows whether it is stored: {ack}");
+        let (_, made, _) = laboratory.report_of(OBSERVED.filler).await?;
+        let (code, ack) = laboratory.send(taken).await?;
+        assert_eq!("AA", code, "{is_changed}: {ack}");
+        assert!(ack.contains(told), "{is_changed}: {ack}");
+        let (_, stands, report) = laboratory.report_of(OBSERVED.filler).await?;
+        assert_eq!(made, stands, "it is taken back once");
+        let report = report.to_string();
+        assert_eq!(
+            is_changed,
+            report.contains("\"code_string\":\"at0022\""),
+            "{report}"
+        );
+        for value in ["\"magnitude\":5.4", "\"magnitude\":4.5"] {
+            assert!(!report.contains(value), "{value}: {report}");
+        }
+    }
     Ok(())
 }

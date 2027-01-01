@@ -8,7 +8,11 @@
 //! admits the harness.
 
 use std::error::Error;
+use std::sync::Arc;
 
+use ferrobridge_operator_api::failures::State;
+use ferrobridge_server::failures::queue::{Filter, Queue};
+use ferrobridge_server::identity::ehr::Policy;
 use serde_json::{Value, json};
 
 use super::observers::OBSERVED;
@@ -89,5 +93,56 @@ async fn a_report_somebody_wrote_again_is_never_deleted() -> Result<(), Box<dyn 
     let stands = laboratory.as_stored().await?;
     assert_eq!(2, stands.matches(IN_ERROR).count(), "{stands}");
     assert!(!stands.contains("\"magnitude\""), "{stands}");
+    Ok(())
+}
+
+/// Nobody can tell who wrote what stands, so the result stays as it is, though it does not hold.
+/// A person sees that before whatever else is open.
+#[tokio::test]
+async fn a_withdrawn_result_that_still_stands_comes_first_in_the_queue()
+-> Result<(), Box<dyn Error>> {
+    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(());
+    };
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let listing = Some(Arc::clone(&queue));
+    let opened = Laboratory::open_listing(Policy::CreateOnFirstWrite, listing).await?;
+    let Some(laboratory) = opened else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    let (_, mut row) = laboratory.row().await?;
+    for report in &mut row.record.reports {
+        report.version = None;
+        for stored in &mut report.results {
+            stored.set_in = None;
+        }
+    }
+    laboratory.put_row(&row.record).await?;
+    laboratory.written_by_hand("532").await?;
+    let before = laboratory.as_stored().await?;
+    laboratory.refused(TAKEN, "still stands").await?;
+    assert_eq!(before, laboratory.as_stored().await?, "nothing is changed");
+
+    let unnumbered = Oru {
+        control: "ORU-9",
+        minute: 30,
+        filler: "",
+        results: &[(POTASSIUM, "4.9", "C")],
+        ..TAKEN
+    };
+    let (code, ack) = laboratory.send(unnumbered).await?;
+    assert_eq!("AE", code, "{ack}");
+    let filter = Filter {
+        limit: 50,
+        ..Filter::default()
+    };
+    let listed = queue.page(&filter).await?.failures;
+    let [first, later] = listed.as_slice() else {
+        return Err(format!("two entries: {listed:?}").into());
+    };
+    assert_eq!("withdrawal-changed-since", first.reason_code);
+    assert_eq!(State::NeedsDecision, first.state);
+    assert!(first.last_seen < later.last_seen, "{listed:?}");
     Ok(())
 }
