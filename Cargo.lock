@@ -2185,9 +2185,9 @@ dependencies = [
 
 [[package]]
 name = "ferrohealth-server"
-version = "0.17.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43779384b69ca3c79c5d207f2324cb1078a53aedfef2e05723e8b0fcbb44d0fd"
+checksum = "b6907905fdad6b0e2a5272dfd41288f875f83136b5df054c209224a3040d8de4"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -3320,9 +3320,9 @@ dependencies = [
 
 [[package]]
 name = "ihe-iti"
-version = "0.45.7"
+version = "0.45.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "065e8383b25d8addf616a608c28032f7f5751843851835dca0d9426fbc3497a2"
+checksum = "9ffb5c02a4449c2bff25783e870428582d35d66a90aa2e8bf91397b186c5b361"
 dependencies = [
  "ferrohealth-smart",
  "fhir-search",
