@@ -183,7 +183,7 @@ impl std::fmt::Debug for Merge {
     }
 }
 
-/// The messages that wait behind an open failure.
+/// The messages that wait behind an open failure, and the deaths that waited too long.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Behind {
@@ -191,6 +191,9 @@ pub struct Behind {
     pub messages: u64,
     /// How many of them say that the patient died, which is then in no record yet.
     pub deaths: u64,
+    /// How many messages said that the patient died and waited for so long that the bridge cleared
+    /// them. That death is in no record yet, and the source has to send the message again.
+    pub deaths_gone: u64,
     /// How many of them merge the patient into another one.
     pub merges: u64,
 }

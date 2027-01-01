@@ -514,6 +514,9 @@ export const nl: ConsoleMessages = {
             },
             death: (deaths: number) =>
                 `${deaths === 1 ? 'Een van deze berichten meldt' : `${deaths} van deze berichten melden`} dat de patiënt is overleden. Dat overlijden staat nog niet in de patiëntenindex, dus laat dit meteen beantwoorden.`,
+            gone: 'De bridge heeft niet meer wat hier wachtte',
+            deathGone: (deaths: number) =>
+                `${deaths === 1 ? 'Een bericht dat meldde' : `${deaths} berichten die meldden`} dat de patiënt is overleden ${deaths === 1 ? 'heeft' : 'hebben'} hier te lang gewacht, en de bridge heeft ${deaths === 1 ? 'het' : 'ze'} gewist. Dat overlijden staat niet in de patiëntenindex. Kijk van wie het nummer is, en laat de bron ${deaths === 1 ? 'het bericht' : 'de berichten'} opnieuw sturen.`,
             merge: 'Ze gaan over hetzelfde patiëntnummer. Afwijzen laat alleen dit bericht vallen. Een samenvoeging blijft dan hier staan, voor een eigen besluit. Opnieuw proberen en Eén patiënt passen ook de samenvoeging toe, en die voegt twee patiënten samen.',
             updates: 'Ze gaan over hetzelfde patiëntnummer, en gaan door zodra dit opnieuw is geprobeerd of afgewezen.',
         },
@@ -562,7 +565,7 @@ export const nl: ConsoleMessages = {
             },
             fix: {
                 'waits-for-the-patient-index':
-                    'Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: dan wordt het opgeslagen. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
+                    'Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: dan wordt het opgeslagen, en een naam of geboortedatum die later is vastgelegd blijft staan. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'death-waits-for-the-patient-index':
                     'Het overlijden staat nog in geen dossier. Laat dit meteen beantwoorden in FerroPIX, onder Dezelfde patiënt?, en niet hier. Een correctie wordt niet eerder verwerkt. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'needs-a-number-of-their-own':

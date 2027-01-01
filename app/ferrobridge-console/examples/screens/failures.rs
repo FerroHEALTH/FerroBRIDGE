@@ -796,6 +796,7 @@ async fn mount_waiting(bridge: &MockServer) {
     holds.behind = Some(Behind {
         messages: 2,
         deaths: 0,
+        deaths_gone: 0,
         merges: 1,
     });
     let mut kept = asked(&IN_THE_INDEX, None);
@@ -803,6 +804,7 @@ async fn mount_waiting(bridge: &MockServer) {
     kept.behind = Some(Behind {
         messages: 2,
         deaths: 1,
+        deaths_gone: 1,
         merges: 0,
     });
     let mut each_other = asked(&INTO_EACH_OTHER, None);

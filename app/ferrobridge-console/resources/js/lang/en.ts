@@ -502,6 +502,9 @@ export const en = {
             },
             death: (deaths: number) =>
                 `${deaths === 1 ? 'One of these messages says' : `${deaths} of these messages say`} that the patient died. That death is not in the patient index yet, so have this answered at once.`,
+            gone: 'The bridge no longer has what waited here',
+            deathGone: (deaths: number) =>
+                `${deaths === 1 ? 'A message that said' : `${deaths} messages that said`} that the patient died waited here too long, and the bridge cleared ${deaths === 1 ? 'it' : 'them'}. That death is not in the patient index. Look whose the number is, and have the source send ${deaths === 1 ? 'the message' : 'the messages'} again.`,
             merge: 'They are about the same patient number. Dismissing drops this message alone. A merge then stays here, for a decision of its own. Retry and One patient also apply the merge, which puts two patients together.',
             updates: 'They are about the same patient number, and go on once this is retried or dismissed.',
         },
@@ -549,7 +552,7 @@ export const en = {
             } as Record<string, string>,
             fix: {
                 'waits-for-the-patient-index':
-                    'Answer it in FerroPIX, under Same patient?, not here. One patient: it is stored then. Two persons: give the second one a number of their own at the source, and dismiss this.',
+                    'Answer it in FerroPIX, under Same patient?, not here. One patient: it is stored then, and a name or birth date that was recorded later stays. Two persons: give the second one a number of their own at the source, and dismiss this.',
                 'death-waits-for-the-patient-index':
                     'The death is in no record yet. Have it answered at once in FerroPIX, under Same patient?, not here. A correction is not taken before that. Two persons: give the second one a number of their own at the source, and dismiss this.',
                 'needs-a-number-of-their-own':

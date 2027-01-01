@@ -16,6 +16,9 @@ use crate::store::claim::millis;
 /// What the history of an entry says once the record of a merge that waited there is gone.
 const MERGE_GONE: &str = "a merge waited here longer than [inbound] parked_body_retention, so the bridge holds it no more: do it in the patient index by hand, or let the sender send it again";
 
+/// What the history of an entry says once the record of a death that waited there is gone.
+const DEATH_GONE: &str = "a message that says that the patient died waited here longer than [inbound] parked_body_retention, so the bridge holds it no more, and that death is not in the patient index: look whose the number is, and have the source send the message again";
+
 /// The record an event carries, which the store seals before it is written
 /// and its worker applies.
 #[derive(Clone, PartialEq, Eq)]
@@ -92,8 +95,10 @@ impl std::fmt::Debug for Body {
 
 impl InboxStore {
     /// Clears the bodies of the events of items parked longer than `kept`,
-    /// returning how many (GDPR Art 5(1)(e)). The entry of an item says it when a merge was among
-    /// them. An item that is sent again by itself keeps them until that ends.
+    /// returning how many (GDPR Art 5(1)(e)). The history of an item's entry says it when a merge or
+    /// a death was among them, and a death is still counted there
+    /// ([`super::order::Behind::deaths_gone`]). An item that is sent again by itself keeps them
+    /// until that ends.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
@@ -101,22 +106,25 @@ impl InboxStore {
         let mut tx = self.begin().await?;
         sqlx::query(
             "INSERT INTO failure_history (failure_id, kind, detail) \
-             SELECT f.id, 'noted', $2 FROM failure f JOIN inbound_work w \
+             SELECT f.id, 'noted', gone.what FROM failure f JOIN inbound_work w \
                ON w.source_id = f.inbound_source AND w.tenant = f.inbound_tenant \
                  AND w.entity_key = f.inbound_entity \
+               CROSS JOIN (VALUES ($2, true), ($3, false)) AS gone (what, is_merge) \
              WHERE w.state = 'parked' AND w.updated_at < now() - $1 * interval '1 millisecond' \
                AND w.looks_again_at IS NULL \
                AND EXISTS (SELECT FROM inbound_event e WHERE e.source_id = w.source_id \
                  AND e.tenant = w.tenant AND e.entity_key = w.entity_key \
-                 AND e.body IS NOT NULL AND e.survivor IS NOT NULL)",
+                 AND e.body IS NOT NULL AND CASE WHEN gone.is_merge THEN e.survivor IS NOT NULL \
+                   ELSE e.says_death AND e.passed_at IS NULL END)",
         )
         .bind(millis(kept))
         .bind(MERGE_GONE)
+        .bind(DEATH_GONE)
         .execute(&mut *tx)
         .await?;
         let cleared = sqlx::query(
             "UPDATE inbound_event e SET body = NULL, body_key_id = NULL, survivor = NULL, \
-               says_death = false \
+               says_death = says_death AND passed_at IS NULL \
              FROM inbound_work w \
              WHERE e.body IS NOT NULL AND w.state = 'parked' \
                AND w.updated_at < now() - $1 * interval '1 millisecond' \
@@ -134,7 +142,7 @@ impl InboxStore {
 }
 
 /// Clears the bodies of the events of `key`, every one or those up to and
-/// including `through`.
+/// including `through`, and what is still known of a death whose body went before.
 pub(super) async fn clear_bodies(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
@@ -144,7 +152,7 @@ pub(super) async fn clear_bodies(
     sqlx::query(
         "UPDATE inbound_event SET body = NULL, body_key_id = NULL, survivor = NULL, \
            says_death = false \
-         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL \
+         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND (body IS NOT NULL OR says_death) \
            AND ($4::uuid IS NULL OR id <= $4)",
     )
     .bind(key.source_id)

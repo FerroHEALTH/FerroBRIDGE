@@ -296,9 +296,9 @@ impl Apply {
     /// update since a merge corrects neither the given name nor the birth date, and nothing of one
     /// that leaves either out, which does not say that both are the same.
     ///
-    /// While a person is asked whose the number is, an update that differs from the refused one and
-    /// states the patient who has the number is of that patient: a father and a son can have one
-    /// name. It answers nothing about the other one.
+    /// While a person is asked whose the number is, an update that can be of the patient who has it
+    /// answers nothing about the other one: a father and a son can have one name, and two children
+    /// born together have one birth date. So can one that leaves out a number the refused one states.
     ///
     /// # Errors
     /// Returns the failure of an update that may be taken at a repeat.
@@ -333,8 +333,8 @@ impl Apply {
             {
                 continue;
             }
-            let is_asked = compared != Compared::Same && OPEN_QUESTIONS.contains(&why);
-            if is_asked && self.states_the_holder(of, &next.patient).await? {
+            let is_asked = OPEN_QUESTIONS.contains(&why);
+            if is_asked && self.can_be_the_holder(of, next, refused).await? {
                 continue;
             }
             let event = (item, Some(next.one.event));

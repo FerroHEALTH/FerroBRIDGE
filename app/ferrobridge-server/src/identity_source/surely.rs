@@ -15,7 +15,7 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 
 use super::IdentitySource;
 use super::demographics::DemographicsError;
-use super::holder::{Compared, Stated};
+use super::holder::Stated;
 
 /// How a birth date ends that is written for one nobody knows, and that many people share.
 const DAY_OF_MANY: &str = "-01-01";
@@ -39,6 +39,50 @@ struct Whole {
     family: Vec<String>,
     /// Which child of several they are.
     among: Among,
+}
+
+impl Stated {
+    /// The given names in the order they are written, each once.
+    fn names(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        for name in &self.given {
+            if !names.contains(&name.as_str()) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    /// Whether this states the same as `other`: the given names in one order, the birth date and the
+    /// sex, or leaves out the same.
+    ///
+    /// Two children born together can share a name, or have the same names in another order, so
+    /// less than all of it can be the other one.
+    #[must_use]
+    pub fn is_stated_as(&self, other: &Self) -> bool {
+        self.names() == other.names() && self.birth == other.birth && self.sex == other.sex
+    }
+
+    /// Whether this can be of the person of `other`: nothing that both state differs, whatever the
+    /// order of the names and however many there are.
+    #[must_use]
+    pub fn can_be(&self, other: &Self) -> bool {
+        let is_other_sex =
+            matches!((&self.sex, &other.sex), (Some(one), Some(other)) if one != other);
+        self.is_named_as(other) != Some(false)
+            && self.is_born_as(other) != Some(false)
+            && !is_other_sex
+    }
+
+    /// Whether this says of `asked` what it does not say of `holder`: the given names or the birth
+    /// date of the one, where the other one has different ones.
+    fn tells_from(&self, asked: &Self, holder: &Self) -> bool {
+        let names = self.names();
+        let is_named = !names.is_empty() && names == asked.names() && names != holder.names();
+        let is_born =
+            self.birth.is_some() && self.birth == asked.birth && self.birth != holder.birth;
+        is_named || is_born
+    }
 }
 
 /// Whether `one` and `other` are the same names in any order, and there is one.
@@ -70,9 +114,10 @@ impl Whole {
 
     /// Whether this is beyond doubt of `holder`.
     ///
-    /// The given names, the family names, the whole birth date and the sex are stated by both and
-    /// are the same. A parent and a child of one name have another birth date. Two children born
-    /// together who are not named yet differ in the order of birth alone.
+    /// The given names in their order, the family names, the whole birth date and the sex are stated
+    /// by both and are the same. A parent and a child of one name have another birth date. Two
+    /// children born together who are not named yet differ in the order of birth alone, and two
+    /// others can have the same names in another order.
     fn is_of(&self, holder: &Self) -> bool {
         let (this, held) = (&self.stated, &holder.stated);
         let is_known = |birth: &String| birth.len() == 10 && !birth.ends_with(DAY_OF_MANY);
@@ -81,7 +126,7 @@ impl Whole {
             && this.sex.is_some()
             && this.sex == held.sex
             && this.given.iter().any(|one| one.chars().count() > 1)
-            && are_same(&this.given, &held.given)
+            && this.names() == held.names()
             && are_same(&self.family, &holder.family)
             && self.among != Among::Several
             && self.among == holder.among
@@ -124,23 +169,28 @@ impl IdentitySource {
         }
     }
 
-    /// Asks whether nothing that is `stated` differs from an active patient who has the `number`, on
-    /// behalf of `on_behalf`. Nobody is where the identity source does not say who has a number.
+    /// Asks whether what is `stated` can be of an active patient who has the `number`, and not of the
+    /// one a person is `asked` about, on behalf of `on_behalf`. It is of the one asked about when it
+    /// states the same, or a name or a birth date of theirs that the patient who has the number does
+    /// not have. Nobody is where the identity source does not say who has a number.
     ///
     /// # Errors
     /// Returns the errors of [`IdentitySource::holder_compared`].
-    pub async fn states_the_holder(
+    pub async fn can_be_the_holder(
         &self,
         number: &SourceIdentifier,
-        stated: &Stated,
+        (stated, asked): (&Stated, &Stated),
         on_behalf: &OnBehalfOf,
     ) -> Result<bool, DemographicsError> {
+        if stated.is_stated_as(asked) {
+            return Ok(false);
+        }
         match self.having(number, on_behalf).await {
             Ok(held) => Ok(held
                 .iter()
                 .map(MatchedPatient::patient)
                 .filter(|one| is_active(one))
-                .any(|one| stated.compared(&Stated::of_typed(one)) == Compared::Same)),
+                .any(|one| !stated.tells_from(asked, &Stated::of_typed(one)))),
             Err(error) if error.is_not_offered() => Ok(false),
             Err(error) => Err(error),
         }
@@ -186,7 +236,7 @@ mod tests {
         assert!(is_sure(HOLDER, &[]));
         assert!(is_sure(
             HOLDER,
-            &[(r#""Anna", "Maria""#, r#""maria anna""#)]
+            &[(r#""Anna", "Maria""#, r#""anna maria""#)]
         ));
         assert!(is_sure(FIRST, &[]));
     }
@@ -196,6 +246,10 @@ mod tests {
         for (what, changed) in [
             ("a twin", (r#""Anna", "Maria""#, r#""Bo""#)),
             ("a twin of one name", (r#""Anna", "Maria""#, r#""Maria""#)),
+            (
+                "a twin of the same names",
+                (r#""Anna", "Maria""#, r#""Maria", "Anna""#),
+            ),
             ("an initial", (r#""Anna", "Maria""#, r#""A""#)),
             ("a parent of one name", ("1992-03-04", "1962-08-11")),
             ("a year", ("1992-03-04", "1992")),

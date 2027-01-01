@@ -30,7 +30,7 @@ pub(crate) struct Decision {
 pub(crate) const NUMBER_OF_ANOTHER_PERSON: &str = "number-of-another-person";
 
 /// What [`NUMBER_OF_ANOTHER_PERSON`] asks of a person about a registration.
-pub(crate) const REGISTRATION_ASKS: &str = "the patient index has another person under this patient number, with another given name and another birth date, or such a message came before and this one leaves out the given name or the birth date. The patient index was told nothing. Look whose number it is. One patient: say so here, and the patient index then shows this name and birth date instead of its own. Two persons: give the second one a number of their own at the source and dismiss this; never write them over the first one in the patient index, which mixes their records";
+pub(crate) const REGISTRATION_ASKS: &str = "the patient index has another person under this patient number, with another given name and another birth date, or such a message came before and this one leaves out the given name or the birth date. The patient index was told nothing. Look whose number it is. One patient: say so here, and the patient index then shows this name and birth date, unless a later message of the patient was applied since: of the two, what was recorded last stays. A typing error that is put right since: dismiss this. Two persons: give the second one a number of their own at the source and dismiss this; never write them over the first one in the patient index, which mixes their records";
 
 /// The reason code of a registration that the patient index keeps for a data steward.
 pub(crate) const WAITS: &str = "waits-for-the-patient-index";
@@ -70,11 +70,11 @@ const INDEX_ASKS: [(&str, &str); 5] = [
     ),
     (
         WAITS,
-        "not yet in the patient index, kept there for a data steward: this patient number is of a patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. Until then nothing of this message is in a record, and a result with another given name or birth date than the patient who has the number is held. The bridge sends this again by itself. One patient: it is stored then. Two persons: give the second one a number of their own at the source and dismiss this",
+        "not yet in the patient index, kept there for a data steward: this patient number is of a patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. Until then nothing of this message is in a record, and a result with another given name or birth date than the patient who has the number is held. The bridge sends this again by itself. One patient: it is stored then, and a name or birth date that the patient's source recorded later is put back after it, so a typing error that is put right since does not stay. Two persons: give the second one a number of their own at the source and dismiss this",
     ),
     (
         DEATH_WAITS,
-        "this message says that the patient died, and the death is in no record yet. It is kept in the patient index for a data steward: this patient number is of a living patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. The bridge sends this again by itself. One patient: it is stored then. A correction is not taken before that, so have the data steward answer at once. Two persons: give the second one a number of their own at the source and dismiss this",
+        "this message says that the patient died, and the death is in no record yet. It is kept in the patient index for a data steward: this patient number is of a living patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. The bridge sends this again by itself. One patient: it is stored then, and a name or birth date that the patient's source recorded later is put back after it. A correction is not taken before that, so have the data steward answer at once. Two persons: give the second one a number of their own at the source and dismiss this",
     ),
     (
         OWN_NUMBER,

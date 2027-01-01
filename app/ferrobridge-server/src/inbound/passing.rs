@@ -6,9 +6,10 @@
 //! While a person is asked whose a number is, the updates that are beyond doubt of the patient who
 //! has it are applied, a death above all. Each keeps its record and its place. "One patient" has the
 //! refused registration applied after them, which is older: so the newest of them is applied
-//! again, under the name that answer gave. The index is updated as a whole, so a death that stands
-//! under the number goes along with what does not speak of one. No specification governs this: our
-//! own design.
+//! again. Its name and birth date stay when its sender recorded it after the refused one, which can
+//! be a typing error that was put right since; where the two times do not tell, the refused one
+//! names the patient. The index is updated as a whole, so a death that stands under the number goes
+//! along with what does not speak of one. No specification governs this: our own design.
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
@@ -21,7 +22,7 @@ use super::apply::{Apply, held_by, local_of, minimised, typed, unavailable};
 use super::bodies::clear_each;
 use super::store::{Claimed, InboxStore, WorkKey};
 use super::told::{
-    Told, death_of, follow, is_merge, named_as, refused_of, says_death, speaks_of_death,
+    Told, death_of, follow, is_merge, refused_of, says_death, speaks_of_death, with_members,
 };
 use super::worker::Failed;
 use crate::failures::same_patient::OPEN_QUESTIONS;
@@ -78,6 +79,26 @@ fn note(record: &mut DeathRecord, one: &Told<'_>) {
     record.visits = visits;
 }
 
+/// The members that say who a patient is, in the order they are put back one after the other.
+const WHO: [&[&str]; 3] = [&["name"], &["birthDate", "gender"], &["identifier"]];
+
+/// Returns the updates that lead from `refused`, which the index has now, to who `newest` says the
+/// patient is.
+///
+/// A patient index asks a person again when two of the given name, the birth date and a number
+/// differ at once, or one of them in a message that says a death.
+fn one_by_one(refused: &Value, newest: &Value) -> Vec<Value> {
+    let mut steps = vec![refused.clone()];
+    for members in WHO {
+        let last = steps.last().unwrap_or(refused);
+        let step = with_members(last, newest, members);
+        if step != *last {
+            steps.push(step);
+        }
+    }
+    steps.split_off(1)
+}
+
 /// Returns the place of the newest of `later` that passed a question, `None` when none did.
 fn newest_passed(later: &VecDeque<Told<'_>>) -> Option<usize> {
     later.iter().rposition(|one| one.is_passed)
@@ -120,7 +141,8 @@ impl Apply {
     }
 
     /// Applies `asked`, which a person was asked about, and after it the newest of `later` that
-    /// passed it, at the place `passed`, under the name, the birth date and the sex of `asked`.
+    /// passed it, at the place `passed`: as it is when it was recorded after `asked`, and under the
+    /// name, the birth date and the sex of `asked` when that is not known.
     ///
     /// Only the registration as it came has the index say whether both are one patient, so it goes
     /// there first: with the death of the other one, a data steward would read that death of the
@@ -136,17 +158,37 @@ impl Apply {
         let is_answered_here = newest.is_some()
             && self.identity.keeps_holder().await == Keeps::NotStated
             && self.is_said_the_same(key).await?;
+        let is_newer = |newest: &&Told<'_>| {
+            let times = newest.one.stamp.zip(asked.one.stamp);
+            times.is_some_and(|(newest, asked)| newest > asked)
+        };
+        let stands = newest.filter(is_newer);
         if !is_answered_here {
             self.sent(of, asked.one.event, &asked.patient).await?;
             self.hold_on(of.item).await?;
+            if let Some(newest) = stands {
+                for step in one_by_one(&asked.patient, &newest.patient) {
+                    match self.sent(of, newest.one.event, &step).await {
+                        // It is asked about by itself, as below.
+                        Err(why) if why.failure == Failure::Poisoned => {
+                            return self.stand_again(key, later).await;
+                        }
+                        sent => sent?,
+                    }
+                    self.hold_on(of.item).await?;
+                }
+            }
         }
-        let (event, form) = newest.map_or_else(
-            || (asked.one.event, asked.patient.clone()),
-            |newest| {
-                let named = named_as(&newest.patient, &asked.patient);
-                (newest.one.event, named)
-            },
-        );
+        let (event, form) = match (newest, stands) {
+            (None, _) => (asked.one.event, asked.patient.clone()),
+            (Some(newest), Some(_)) => (newest.one.event, newest.patient.clone()),
+            (Some(newest), None) => {
+                let named = WHO.iter().take(2).copied().flatten().copied();
+                let named: Vec<&str> = named.collect();
+                let form = with_members(&newest.patient, &asked.patient, &named);
+                (newest.one.event, form)
+            }
+        };
         // What came in between is older than the newest, and adds a death to it at most.
         let is_older = |one: &&Told<'_>| {
             one.is_passed
@@ -159,7 +201,8 @@ impl Apply {
         let mut told = vec![asked];
         told.extend(&between);
         let cleared: Vec<Uuid> = between.iter().map(|one| one.one.event).collect();
-        let is_sent = !is_answered_here && newest.is_none();
+        // What passed is in the index as it is, where the refused one never went there.
+        let is_sent = newest.is_none() || is_answered_here && stands.is_some();
         let taken = self.taken(of, (event, &form), (&told, is_sent)).await;
         match taken {
             // It is asked about by itself, and its death is told as one that waits.
@@ -324,7 +367,7 @@ impl Apply {
                 since = since.max(next.one.stamp);
                 continue;
             }
-            if is_older || Stated::of(&next.patient).compared(&asked) == Compared::Same {
+            if is_older || Stated::of(&next.patient).can_be(&asked) {
                 continue;
             }
             if !self.is_surely_the_holder(of, &next.patient).await? {
@@ -355,17 +398,22 @@ impl Apply {
         held_by(sure.await)
     }
 
-    /// Whether `patient` states the given name and the birth date of a patient who has the number of
-    /// the item, beyond doubt or not.
-    pub(super) async fn states_the_holder(
+    /// Whether `next` can be of the patient who has the number of the item, and not of the one that
+    /// `refused` is about.
+    pub(super) async fn can_be_the_holder(
         &self,
         of: Of<'_>,
-        patient: &Value,
+        next: &Told<'_>,
+        refused: &Told<'_>,
     ) -> Result<bool, Failed> {
+        if !refused.has_no_more_numbers_than(next) {
+            return Ok(true);
+        }
         let number = local_of(of.tenant, of.item.key.entity.as_str())?;
-        let (told, system) = (Stated::of(patient), OnBehalfOf::System);
-        let states = (self.identity).states_the_holder(&number, &told, &system);
-        held_by(states.await)
+        let (told, asked) = (Stated::of(&next.patient), Stated::of(&refused.patient));
+        let system = OnBehalfOf::System;
+        let can_be = (self.identity).can_be_the_holder(&number, (&told, &asked), &system);
+        held_by(can_be.await)
     }
 
     /// Sends `patient` of `event`, as [`Apply::upsert_resolved`] does.

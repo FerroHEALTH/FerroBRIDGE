@@ -283,7 +283,7 @@ impl Stated {
     /// Whether the given names are the same as those of `held`, `None` when one of the two states
     /// none. All names of the one are among those of the other, and a letter by itself is the name
     /// it begins.
-    fn is_named_as(&self, held: &Self) -> Option<bool> {
+    pub(super) fn is_named_as(&self, held: &Self) -> Option<bool> {
         let begins = |one: &str, other: &str| one.chars().count() == 1 && other.starts_with(one);
         let is_in = |one: &String, all: &[String]| {
             all.iter()
@@ -296,7 +296,7 @@ impl Stated {
 
     /// Whether the birth date is the one of `held` to the precision both have, `None` when one of
     /// the two states none.
-    fn is_born_as(&self, held: &Self) -> Option<bool> {
+    pub(super) fn is_born_as(&self, held: &Self) -> Option<bool> {
         let (born, held) = (self.birth.as_deref()?, held.birth.as_deref()?);
         Some(born.starts_with(held) || held.starts_with(born))
     }
@@ -309,11 +309,7 @@ impl Stated {
     /// Whether the given name, the birth date and the sex are the same as those of `held` wherever
     /// both state them, and one of the first two is stated by both.
     fn is_the_same_as(&self, held: &Self) -> bool {
-        let is_other_sex = matches!((&self.sex, &held.sex), (Some(one), Some(held)) if one != held);
-        self.can_be_told_from(held)
-            && self.is_named_as(held) != Some(false)
-            && self.is_born_as(held) != Some(false)
-            && !is_other_sex
+        self.can_be_told_from(held) && self.can_be(held)
     }
 
     /// Whether this and `other`, two patients under one number, are one patient who stands there

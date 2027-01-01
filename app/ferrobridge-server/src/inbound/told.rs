@@ -9,7 +9,7 @@ use fhir_types::codec::Value;
 use super::order::Waiting;
 use crate::identity::death::Death;
 use crate::identity::placed::Digest;
-use crate::identity_source::holder::{Compared, Stated};
+use crate::identity_source::holder::Stated;
 
 /// The member of a merge statement that says whom its sender takes the survivor for.
 const SURVIVOR: &str = "contained";
@@ -20,6 +20,9 @@ const TIMED: &str = "#EVN-2";
 /// The member of the registration of a refused message that says so, with the visit whose discharge
 /// the message is.
 const ASKED: &str = "text";
+
+/// The members of a `Patient` that say which child of several they are.
+const BORN_AMONG: [&str; 2] = ["multipleBirthInteger", "multipleBirthBoolean"];
 
 /// `Patient.deceasedBoolean`.
 const DECEASED: &str = "deceasedBoolean";
@@ -57,12 +60,20 @@ impl Told<'_> {
     }
 
     /// Whether this update and `next`, one that is not older, name one person in one way, and `next`
-    /// states no less of them.
+    /// states every number this one does. Two children born together can share a name, or have none
+    /// yet, so nothing less than the same names, birth date, sex and order of birth is one person.
     pub(super) fn is_of_the_person(&self, next: &Told<'_>) -> bool {
         let is_older =
             matches!((next.one.stamp, self.one.stamp), (Some(next), Some(this)) if next < this);
-        let (this, next) = (Stated::of(&self.patient), Stated::of(&next.patient));
-        !is_older && next.says_no_less_than(&this) && next.compared(&this) == Compared::Same
+        let is_one = Stated::of(&self.patient).is_stated_as(&Stated::of(&next.patient));
+        let is_as = |member: &&str| self.patient.get(member) == next.patient.get(member);
+        !is_older && is_one && BORN_AMONG.iter().all(is_as) && self.has_no_more_numbers_than(next)
+    }
+
+    /// Whether `next` states a number of every identifier system this update states one of.
+    pub(super) fn has_no_more_numbers_than(&self, next: &Told<'_>) -> bool {
+        let (this, next) = (systems(&self.patient), systems(&next.patient));
+        this.iter().all(|system| next.contains(system))
     }
 
     /// Whether one of `later` passed a question before this update and says all that this one says,
@@ -88,6 +99,16 @@ impl Told<'_> {
             is_merge(&one.patient) && times.is_none_or(|(this, merge)| this >= merge)
         })
     }
+}
+
+/// Returns the identifier systems `patient` has a number of.
+fn systems(patient: &Value) -> Vec<&str> {
+    let numbers = patient.get("identifier").and_then(Value::as_array);
+    numbers
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|number| number.get("system").and_then(Value::as_str))
+        .collect()
 }
 
 /// Whether `patient`, a FHIR `Patient`, states that they died.
@@ -130,12 +151,12 @@ pub(crate) fn follow(patient: &mut Value, stands: Option<&Death>) {
     }
 }
 
-/// Returns `patient` under the name, the birth date and the sex that `named` states.
-pub(super) fn named_as(patient: &Value, named: &Value) -> Value {
+/// Returns `patient` with the `members` that `other` states.
+pub(super) fn with_members(patient: &Value, other: &Value, members: &[&str]) -> Value {
     let mut patient = patient.clone();
     if let Value::Object(patient) = &mut patient {
-        for name in ["name", "birthDate", "gender"] {
-            if let Some(value) = named.get(name) {
+        for name in members.iter().copied() {
+            if let Some(value) = other.get(name) {
                 patient.insert(String::from(name), value.clone());
             }
         }

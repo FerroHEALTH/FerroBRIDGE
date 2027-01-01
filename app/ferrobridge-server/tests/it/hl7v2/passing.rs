@@ -49,14 +49,25 @@ enum Answer {
     Another,
 }
 
+/// What a patient index asks a person about, of the given name and the birth date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asks {
+    /// Nothing: it writes what it is sent.
+    Never,
+    /// Whoever differs.
+    AtOne,
+    /// Whoever differs in both, or in one of them when the message says a death. That is the rule of `FerroPIX`.
+    AtTwo,
+}
+
 /// The patient index: whom it holds under the number, and what it was sent.
 struct Held {
     /// The patient, `null` before the first registration.
     patient: Value,
     /// The answer to the open question.
     answer: Answer,
-    /// Whether it never writes one person over another by itself.
-    decides: bool,
+    /// What it asks a person about.
+    asks: Asks,
     /// Every registration it was sent, with whether it took it.
     sent: Vec<(Value, bool)>,
 }
@@ -121,9 +132,20 @@ impl Respond for Index {
         }
         let sent: Value = serde_json::from_slice(&request.body).expect("an update is JSON");
         self.with(|held| {
-            let ((given, born, _), (holder, since, _)) = (who(&sent), who(&held.patient));
-            let differs = !held.patient.is_null() && (given, born) != (holder, since);
-            let is_taken = !held.decides || !differs || held.answer == Answer::One;
+            let ((given, born, says_death), (holder, since, is_dead)) =
+                (who(&sent), who(&held.patient));
+            let is_there = !held.patient.is_null();
+            let (is_renamed, is_reborn) = (given != holder, born != since);
+            let differs = is_there
+                && match held.asks {
+                    Asks::Never => false,
+                    Asks::AtOne => is_renamed || is_reborn,
+                    Asks::AtTwo => {
+                        is_renamed && is_reborn
+                            || (is_renamed || is_reborn) && says_death && !is_dead
+                    }
+                };
+            let is_taken = !differs || held.answer == Answer::One;
             held.sent.push((sent.clone(), is_taken));
             if is_taken {
                 if differs && held.answer == Answer::One {
@@ -179,20 +201,23 @@ fn adt(
 }
 
 impl Ward {
-    /// Starts it with [`SAM`] registered, `None` without the harness. The index `decides` who has a
-    /// number, or writes what it is sent.
-    async fn open(decides: bool) -> Result<Option<Self>, Box<dyn Error>> {
+    /// Starts it with `holder` registered, `None` without the harness. The index `asks` who has a
+    /// number.
+    async fn open(
+        asks: Asks,
+        holder: (&str, &'static str),
+    ) -> Result<Option<Self>, Box<dyn Error>> {
         let Some(desk) = Desk::open().await? else {
             return Ok(None);
         };
         let index = Index(Arc::new(Mutex::new(Held {
             patient: Value::Null,
             answer: Answer::Open,
-            decides,
+            asks,
             sent: Vec::new(),
         })));
         let cdr = &desk.running.cdr;
-        if decides {
+        if asks != Asks::Never {
             super::index_decides::mount_statement(cdr).await;
         }
         for (method, path) in [("PUT", FEED_PATH), ("POST", PDQ_PATH)] {
@@ -232,10 +257,10 @@ impl Ward {
             index,
             workers,
         };
-        ward.takes("A31", 1, SAM, "").await?;
+        ward.takes("A31", 1, holder, "").await?;
         assert_eq!(Vec::<String>::new(), ward.parked().await?, "it is taken");
         assert_eq!(
-            (String::from("Sam"), false),
+            (holder.0.to_owned(), false),
             ward.index.holds(),
             "they are registered"
         );
@@ -300,21 +325,43 @@ impl Ward {
         Err("no entry of the intake".into())
     }
 
+    /// Sends the result `count` of `given`, who was born on the day of the twins.
+    async fn result(&self, count: u8, given: &str) -> Result<String, Box<dyn Error>> {
+        let result = super::handed_on::result(count, (given, "19920304"))?;
+        self.desk.running.send(&result).await
+    }
+
     /// Has the data steward `answer`, and the bridge send what is kept there again.
-    async fn answers(&self, answer: Answer) -> Result<(), Box<dyn Error>> {
+    async fn tell(&self, answer: Answer) -> Result<(), Box<dyn Error>> {
         self.index.with(|held| held.answer = answer);
         sqlx::query(
             "UPDATE inbound_work SET looks_again_at = now() WHERE looks_again_at IS NOT NULL",
         )
         .execute(self.desk.inbox.pool())
         .await?;
-        self.work().await?;
+        self.work().await
+    }
+
+    /// Has the data steward `answer`, and dismisses what is then left to dismiss.
+    async fn answers(&self, answer: Answer) -> Result<(), Box<dyn Error>> {
+        self.tell(answer).await?;
         if answer == Answer::Another {
             let own = vec!["needs-a-number-of-their-own"];
             assert_eq!(own, self.parked().await?, "the entry says the answer");
             self.index.with(|held| held.answer = Answer::Open);
             self.dismiss().await?;
         }
+        Ok(())
+    }
+
+    /// Has the number wait for a person since `days` and an hour ago.
+    async fn parked_since(&self, days: i32) -> Result<(), Box<dyn Error>> {
+        sqlx::query(
+            "UPDATE inbound_work SET updated_at = now() - $1 * interval '1 day' - interval '1 hour'",
+        )
+        .bind(days)
+        .execute(self.desk.inbox.pool())
+        .await?;
         Ok(())
     }
 
@@ -348,16 +395,70 @@ impl Ward {
     }
 }
 
+/// Who is notified.
+struct Told {
+    /// What looks for what is to be told.
+    notifier: Notifier,
+    /// Where it goes.
+    hook: MockServer,
+}
+
+impl Told {
+    /// Has whoever wants to know of parked records notified of those of `ward`, whose intake keeps a
+    /// record as long as `kept`.
+    async fn open(ward: &Ward, kept: Option<Duration>) -> Result<Self, Box<dyn Error>> {
+        let store = &ward.desk.store;
+        let hook = MockServer::start().await;
+        Mock::given(matchers::method("POST"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&hook)
+            .await;
+        let registers = Arc::new(Registers::new(store));
+        let named = json!({"webhook": hook.uri(), "events": {"parked": true}});
+        registers
+            .write(Register::Notifications, 0, &named, "operator-test")
+            .await?;
+        let settings = ferrobridge_server::notify::Settings::default();
+        let notifier = Notifier::new(&settings, store, registers, Arc::default())?.with_kept(kept);
+        Ok(Self { notifier, hook })
+    }
+
+    /// Looks once more, and returns all that was told so far.
+    async fn summaries(&self) -> Result<Vec<String>, Box<dyn Error>> {
+        self.notifier.pass().await;
+        let sent = self.hook.received_requests().await.ok_or("the requests")?;
+        let summary = |body: &[u8]| -> Result<String, Box<dyn Error>> {
+            let message: Value = serde_json::from_slice(body)?;
+            Ok(message["summary"].as_str().unwrap_or_default().to_owned())
+        };
+        sent.iter().map(|one| summary(&one.body)).collect()
+    }
+}
+
 /// The death of the patient who has the number reaches the index while a data steward is asked
-/// about somebody else, and stays there whatever the answer is.
+/// about somebody else, and stays there whatever the answer is. The name and the birth date that
+/// were recorded last stay too: the refused message can be a typing error that is put right since.
+/// Where its time does not tell, "one patient" puts its name there.
 #[tokio::test]
 async fn a_death_of_the_holder_passes_the_question_and_stays() -> Result<(), Box<dyn Error>> {
-    for (answer, given) in [(Answer::One, "Bo"), (Answer::Another, "Sam")] {
-        let Some(ward) = Ward::open(true).await? else {
+    for (answer, is_timed, given) in [
+        (Answer::One, true, "Sam"),
+        (Answer::One, false, "Bo"),
+        (Answer::Another, true, "Sam"),
+    ] {
+        let Some(ward) = Ward::open(Asks::AtTwo, SAM).await? else {
             return Ok(());
         };
-        let of = format!("{answer:?}");
-        ward.takes("A31", 10, BO, "").await?;
+        let of = format!("{answer:?}, timed: {is_timed}");
+        let mut asked = adt("A31", 10, BO, "");
+        if !is_timed {
+            // A time that is still to come orders nothing.
+            asked = asked.replace("|20260925", "|29990925");
+            assert!(asked.contains("29990925"), "{asked}");
+        }
+        let ack = ward.desk.running.send(asked.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA"), "{of}: {ack}");
+        ward.work().await?;
         assert_eq!(vec!["waits-for-the-patient-index"], ward.parked().await?);
         ward.takes("A31", 20, SAM, "20260925140000+0200|Y").await?;
         assert_eq!((String::from("Sam"), true), ward.index.holds(), "{of}");
@@ -371,6 +472,9 @@ async fn a_death_of_the_holder_passes_the_question_and_stays() -> Result<(), Box
             .index
             .with(|held| held.patient["deceasedDateTime"].clone());
         assert_eq!(json!("2026-09-25T14:00:00+02:00"), died_at, "{of}");
+        let born = ward.index.with(|held| who(&held.patient).1);
+        let is_right = given == "Sam";
+        assert_eq!(is_right, born == "1980-02-14", "{of}: {born}");
         ward.desk.running.stop().await?;
     }
     Ok(())
@@ -381,8 +485,8 @@ async fn a_death_of_the_holder_passes_the_question_and_stays() -> Result<(), Box
 #[tokio::test]
 async fn messages_of_two_people_in_turn_leave_the_death_where_it_is() -> Result<(), Box<dyn Error>>
 {
-    for (answer, given) in [(Answer::One, "Bo"), (Answer::Another, "Sam")] {
-        let Some(ward) = Ward::open(true).await? else {
+    for answer in [Answer::One, Answer::Another] {
+        let Some(ward) = Ward::open(Asks::AtTwo, SAM).await? else {
             return Ok(());
         };
         let of = format!("{answer:?}");
@@ -400,7 +504,7 @@ async fn messages_of_two_people_in_turn_leave_the_death_where_it_is() -> Result<
             assert_eq!((String::from("Sam"), true), ward.index.holds(), "{of}");
             ward.answers(answer).await?;
         }
-        ward.ends_with(given, true, &of).await?;
+        ward.ends_with("Sam", true, &of).await?;
         ward.desk.running.stop().await?;
     }
     Ok(())
@@ -415,7 +519,7 @@ async fn a_death_in_doubt_waits_and_is_told() -> Result<(), Box<dyn Error>> {
         ("a name more", ("Sam Lee", "19800214|M")),
     ] {
         for answer in [Answer::One, Answer::Another] {
-            let Some(ward) = Ward::open(true).await? else {
+            let Some(ward) = Ward::open(Asks::AtOne, SAM).await? else {
                 return Ok(());
             };
             let of = format!("{what}, {answer:?}");
@@ -426,7 +530,7 @@ async fn a_death_in_doubt_waits_and_is_told() -> Result<(), Box<dyn Error>> {
             ward.work().await?;
             assert!(ack.contains("MSA|A"), "{of}: {ack}");
             assert_eq!((String::from("Sam"), false), ward.index.holds(), "{of}");
-            let waits = json!({"messages": 1, "deaths": 1, "merges": 0});
+            let waits = json!({"messages": 1, "deaths": 1, "deaths_gone": 0, "merges": 0});
             assert_eq!(waits, ward.behind().await?, "{of}");
 
             ward.answers(answer).await?;
@@ -454,7 +558,7 @@ async fn a_death_in_doubt_waits_and_is_told() -> Result<(), Box<dyn Error>> {
 #[tokio::test]
 async fn a_death_that_the_answer_brought_stays_until_it_is_denied() -> Result<(), Box<dyn Error>> {
     for event in ["A31", "A03"] {
-        let Some(ward) = Ward::open(true).await? else {
+        let Some(ward) = Ward::open(Asks::AtOne, SAM).await? else {
             return Ok(());
         };
         ward.tells(&adt(event, 10, BO, "|Y"), "AE").await?;
@@ -469,7 +573,7 @@ async fn a_death_that_the_answer_brought_stays_until_it_is_denied() -> Result<()
         ward.ends_with("Bo", false, event).await?;
         ward.desk.running.stop().await?;
 
-        let Some(ward) = Ward::open(true).await? else {
+        let Some(ward) = Ward::open(Asks::AtOne, SAM).await? else {
             return Ok(());
         };
         ward.tells(&adt(event, 10, BO, "|Y"), "AE").await?;
@@ -485,24 +589,24 @@ async fn a_death_that_the_answer_brought_stays_until_it_is_denied() -> Result<()
 /// back the death of the older message.
 #[tokio::test]
 async fn an_older_death_gives_way_to_a_denial_that_passed() -> Result<(), Box<dyn Error>> {
-    let Some(ward) = Ward::open(true).await? else {
+    let Some(ward) = Ward::open(Asks::AtTwo, SAM).await? else {
         return Ok(());
     };
     ward.tells(&adt("A31", 10, BO, "|Y"), "AE").await?;
     ward.takes("A31", 20, SAM, "|N").await?;
     ward.answers(Answer::One).await?;
-    ward.ends_with("Bo", false, "one patient").await?;
-    ward.takes("A31", 30, BO, "").await?;
-    ward.ends_with("Bo", false, "a later update").await?;
+    ward.ends_with("Sam", false, "one patient").await?;
+    ward.takes("A31", 30, SAM, "").await?;
+    ward.ends_with("Sam", false, "a later update").await?;
     ward.desk.running.stop().await
 }
 
 /// Where an operator of the bridge answers, the death passes too, and "one patient" never has the
-/// index hold the other name without the death. A correction that came later keeps the death as well.
+/// index hold the older name. A correction that came later keeps the death as well.
 #[tokio::test]
 async fn an_answer_here_never_takes_the_death_out() -> Result<(), Box<dyn Error>> {
     for is_corrected in [false, true] {
-        let Some(ward) = Ward::open(false).await? else {
+        let Some(ward) = Ward::open(Asks::Never, SAM).await? else {
             return Ok(());
         };
         ward.takes("A31", 10, BO, "").await?;
@@ -516,9 +620,12 @@ async fn an_answer_here_never_takes_the_death_out() -> Result<(), Box<dyn Error>
             let said = same_patient_at(&ward.desk.running, &ward.desk.queue).await?;
             assert_eq!(json!(["done"]), said);
             ward.work().await?;
-            assert!(!ward.index.was_sent("Bo", false), "not for a moment");
+            for died in [false, true] {
+                assert!(!ward.index.was_sent("Bo", died), "not for a moment");
+            }
         }
-        ward.ends_with("Bo", true, &format!("corrected: {is_corrected}"))
+        let given = if is_corrected { "Bo" } else { "Sam" };
+        ward.ends_with(given, true, &format!("corrected: {is_corrected}"))
             .await?;
         ward.desk.running.stop().await?;
     }
@@ -531,7 +638,7 @@ async fn an_answer_here_never_takes_the_death_out() -> Result<(), Box<dyn Error>
 #[tokio::test]
 async fn a_son_of_the_same_name_answers_nothing_about_his_father() -> Result<(), Box<dyn Error>> {
     const FATHER: (&str, &str) = ("Sam", "19510723|M");
-    let waits = json!({"messages": 1, "deaths": 1, "merges": 0});
+    let waits = json!({"messages": 1, "deaths": 1, "deaths_gone": 0, "merges": 0});
     for (son, died, asked, waiting) in [
         (SAM, "", "waits-for-the-patient-index", Value::Null),
         (SAM, "|Y", "death-waits-for-the-patient-index", Value::Null),
@@ -542,7 +649,7 @@ async fn a_son_of_the_same_name_answers_nothing_about_his_father() -> Result<(),
             waits,
         ),
     ] {
-        let Some(ward) = Ward::open(true).await? else {
+        let Some(ward) = Ward::open(Asks::AtOne, SAM).await? else {
             return Ok(());
         };
         let of = format!("{son:?}, {died}");
@@ -568,11 +675,63 @@ async fn a_son_of_the_same_name_answers_nothing_about_his_father() -> Result<(),
     Ok(())
 }
 
+/// Two children born on one day, and a message about the second under the number of the first. What
+/// comes of the first child closes nothing, whether the two share a name or not, and whether it
+/// comes after the question or right behind the message. The bridge keeps what it holds of the
+/// second child until a person answers, and a result of theirs is stored nowhere before that.
+#[tokio::test]
+async fn a_twin_answers_nothing_about_the_other_one() -> Result<(), Box<dyn Error>> {
+    const DAY: &str = "19920304|F";
+    for (first, second, is_sure) in [
+        ("Anna", "Bo", true),
+        ("Anna Maria", "Bo Maria", true),
+        ("Anna Maria", "Maria Anna", false),
+    ] {
+        for (is_at_once, answer) in [(false, Answer::Another), (true, Answer::One)] {
+            let Some(ward) = Ward::open(Asks::AtOne, (first, DAY)).await? else {
+                return Ok(());
+            };
+            let of = format!("{first}, {second}, at once: {is_at_once}");
+            for (minute, given) in [(10, second), (20, first)] {
+                let message = adt("A31", minute, (given, DAY), "");
+                let ack = ward.desk.running.send(message.as_bytes()).await?;
+                assert!(ack.contains("MSA|AA"), "{of}: {ack}");
+                if !is_at_once {
+                    ward.work().await?;
+                }
+            }
+            ward.work().await?;
+            let asked = vec!["waits-for-the-patient-index"];
+            assert_eq!(asked, ward.parked().await?, "{of}: the question stays");
+            assert_eq!((first.to_owned(), false), ward.index.holds(), "{of}");
+            assert_eq!(2, ward.kept().await?, "{of}: both records are kept");
+            assert_eq!(is_sure, ward.behind().await?.is_null(), "{of}");
+            let held = ward.result(1, second).await?;
+            assert_eq!(Some("AE"), code(&held), "{of}: {held}");
+
+            ward.tell(answer).await?;
+            if answer == Answer::Another {
+                let own = vec!["needs-a-number-of-their-own"];
+                assert_eq!(own, ward.parked().await?, "{of}: until it is dismissed");
+                assert!(ward.kept().await? > 0, "{of}: their record is kept");
+                let held = ward.result(2, second).await?;
+                assert_eq!(Some("AE"), code(&held), "{of}: {held}");
+            }
+            assert!(
+                !ward.index.was_sent(second, true),
+                "{of}: nobody is said to have died"
+            );
+            ward.desk.running.stop().await?;
+        }
+    }
+    Ok(())
+}
+
 /// A merge of the number stands between: what came after it can be of the next one who has the
 /// number, so it never passes.
 #[tokio::test]
 async fn nothing_passes_a_merge() -> Result<(), Box<dyn Error>> {
-    let Some(ward) = Ward::open(true).await? else {
+    let Some(ward) = Ward::open(Asks::AtOne, SAM).await? else {
         return Ok(());
     };
     ward.takes("A31", 10, BO, "").await?;
@@ -585,7 +744,7 @@ async fn nothing_passes_a_merge() -> Result<(), Box<dyn Error>> {
     ward.work().await?;
     ward.takes("A31", 20, SAM, "|Y").await?;
     assert_eq!((String::from("Sam"), false), ward.index.holds());
-    let waits = json!({"messages": 2, "deaths": 1, "merges": 1});
+    let waits = json!({"messages": 2, "deaths": 1, "deaths_gone": 0, "merges": 1});
     assert_eq!(waits, ward.behind().await?);
     ward.desk.running.stop().await
 }
@@ -593,32 +752,14 @@ async fn nothing_passes_a_merge() -> Result<(), Box<dyn Error>> {
 /// A notification goes out for the question, and one more for a death that waits behind it, once.
 #[tokio::test]
 async fn a_death_that_waits_is_notified_once() -> Result<(), Box<dyn Error>> {
-    let Some(ward) = Ward::open(true).await? else {
+    let Some(ward) = Ward::open(Asks::AtOne, SAM).await? else {
         return Ok(());
     };
-    let store = &ward.desk.store;
-    let hook = MockServer::start().await;
-    Mock::given(matchers::method("POST"))
-        .respond_with(ResponseTemplate::new(204))
-        .mount(&hook)
-        .await;
-    let registers = Arc::new(Registers::new(store));
-    let named = json!({"webhook": hook.uri(), "events": {"parked": true}});
-    registers
-        .write(Register::Notifications, 0, &named, "operator-test")
-        .await?;
-    let settings = ferrobridge_server::notify::Settings::default();
-    let notifier = Notifier::new(&settings, store, registers, Arc::default())?;
+    let told = Told::open(&ward, None).await?;
     let told = async || -> Result<Vec<bool>, Box<dyn Error>> {
-        notifier.pass().await;
-        let sent = hook.received_requests().await.ok_or("the requests")?;
-        sent.iter()
-            .map(|one| {
-                let message: Value = serde_json::from_slice(&one.body)?;
-                let summary = message["summary"].as_str().unwrap_or_default();
-                Ok(summary.contains("the patient died"))
-            })
-            .collect()
+        let told = told.summaries().await?;
+        let is_of_death = told.iter().map(|one| one.contains("the patient died"));
+        Ok(is_of_death.collect())
     };
     ward.takes("A31", 10, BO, "").await?;
     assert_eq!(vec![false], told().await?, "the question");
@@ -629,5 +770,58 @@ async fn a_death_that_waits_is_notified_once() -> Result<(), Box<dyn Error>> {
     ward.work().await?;
     assert_eq!(vec![false, true], told().await?, "a death in doubt waits");
     assert_eq!(vec![false, true], told().await?, "it is told once");
+    ward.desk.running.stop().await
+}
+
+/// A death that waits for an answer of the bridge's own operator is told once more before the bridge
+/// clears its record. After that the entry still says it, and so does its history.
+#[tokio::test]
+async fn a_death_is_told_before_its_record_goes_and_stays_on_the_entry()
+-> Result<(), Box<dyn Error>> {
+    let Some(ward) = Ward::open(Asks::Never, SAM).await? else {
+        return Ok(());
+    };
+    let kept = Duration::from_hours(7 * 24);
+    let told = Told::open(&ward, Some(kept)).await?;
+    ward.takes("A31", 10, BO, "").await?;
+    let doubt = adt("A31", 20, ("Sam", "19800214|"), "|Y");
+    let ack = ward.desk.running.send(doubt.as_bytes()).await?;
+    assert!(ack.contains("MSA|A"), "{ack}");
+    ward.work().await?;
+    let soon = async || -> Result<usize, Box<dyn Error>> {
+        let told = told.summaries().await?;
+        Ok(told
+            .iter()
+            .filter(|one| one.contains("soon clears"))
+            .count())
+    };
+    ward.parked_since(5).await?;
+    assert_eq!(0, soon().await?, "there are two days left");
+    ward.parked_since(6).await?;
+    assert_eq!(1, soon().await?, "the last day began");
+    assert_eq!(1, soon().await?, "it is told once");
+    let expires = || ward.desk.inbox.expire_parked_bodies(kept);
+    assert_eq!(0, expires().await?, "it is told before the record goes");
+    let waits = json!({"messages": 1, "deaths": 1, "deaths_gone": 0, "merges": 0});
+    assert_eq!(waits, ward.behind().await?);
+
+    ward.parked_since(7).await?;
+    assert_eq!(2, expires().await?);
+    let gone = json!({"messages": 0, "deaths": 0, "deaths_gone": 1, "merges": 0});
+    assert_eq!(gone, ward.behind().await?, "the entry still says it");
+    let noted: Vec<String> =
+        sqlx::query_scalar("SELECT detail FROM failure_history WHERE kind = 'noted'")
+            .fetch_all(ward.desk.inbox.pool())
+            .await?;
+    let [noted] = noted.as_slice() else {
+        return Err(format!("one line: {noted:?}").into());
+    };
+    assert!(
+        noted.contains("the patient died waited here longer"),
+        "{noted}"
+    );
+    assert_eq!((String::from("Sam"), false), ward.index.holds());
+    ward.dismiss().await?;
+    ward.ends_with("Sam", false, "a person settled it").await?;
     ward.desk.running.stop().await
 }

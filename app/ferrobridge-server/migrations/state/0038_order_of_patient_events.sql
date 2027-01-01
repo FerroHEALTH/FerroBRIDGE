@@ -18,5 +18,6 @@ ALTER TABLE inbound_work ADD COLUMN marked_at timestamptz;
 ALTER TABLE inbound_event ADD COLUMN passed_at timestamptz;
 
 -- Whether the record says that the patient died, so that the entry and the notification can say
--- that a death waits. It is cleared with the record. An event of an earlier release does not say so.
+-- that a death waits. It stays when the record is cleared because it waited too long, until the entry
+-- is settled. An event of an earlier release does not say so.
 ALTER TABLE inbound_event ADD COLUMN says_death boolean NOT NULL DEFAULT false;

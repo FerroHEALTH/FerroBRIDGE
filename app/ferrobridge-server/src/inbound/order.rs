@@ -92,6 +92,8 @@ pub(crate) struct Behind {
     pub(crate) messages: i64,
     /// How many of them say that the patient died.
     pub(crate) deaths: i64,
+    /// How many others said that the patient died and waited until their record was cleared.
+    pub(crate) deaths_gone: i64,
     /// How many others were applied already, while a person is asked about the one that is next.
     pub(super) passed: i64,
     /// How many of them are merges.
@@ -174,6 +176,15 @@ pub(crate) async fn behind(
         }
         None => (false, 0),
     };
+    let deaths_gone = sqlx::query_scalar(
+        "SELECT count(*) FROM inbound_event WHERE source_id = $1 AND tenant = $2 \
+           AND entity_key = $3 AND body IS NULL AND says_death",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .fetch_one(&mut *connection)
+    .await?;
     let joining = joining(connection, key).await?;
     let (system, into) = into.map_or((key.tenant.clone(), None), |(system, number)| {
         (system, Some(number))
@@ -186,6 +197,7 @@ pub(crate) async fn behind(
         is_compared,
         messages,
         deaths,
+        deaths_gone,
         passed,
         merges,
         joining,

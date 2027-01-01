@@ -14,6 +14,7 @@
 //! own design.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use ferrobridge_operator_api::registers::Notifications;
 use sqlx::PgPool;
@@ -69,6 +70,9 @@ impl Notifier {
             if Event::Parked.is_on(notifications) {
                 due.extend(parked(&self.pool).await?);
                 due.extend(deaths(&self.pool).await?);
+                if let Some(kept) = self.kept {
+                    due.extend(going(&self.pool, kept).await?);
+                }
             }
             if Event::RunRefusals.is_on(notifications) {
                 due.extend(runs(&self.pool).await?);
@@ -184,6 +188,48 @@ async fn deaths(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
             event: Event::Parked,
             key: format!("{id}/{event}"),
             summary: format!("A parked record of the {lane} lane holds up a death.{DEATH_WAITS}"),
+            facts: BTreeMap::from([
+                ("failure", id.to_string()),
+                ("lane", lane),
+                ("record", record),
+            ]),
+        })
+        .collect())
+}
+
+/// How long before its record is cleared a death that waits is told once more.
+const BEFORE_IT_GOES: Duration = Duration::from_hours(24);
+
+/// Returns a message for each item whose waiting death the intake clears within a day, `kept` after
+/// the item was parked, or within half that time when it keeps one for less than two days.
+async fn going(pool: &PgPool, kept: Duration) -> Result<Vec<Due>, sqlx::Error> {
+    let told_after = kept.saturating_sub(BEFORE_IT_GOES.min(kept / 2));
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT f.id, f.lane, f.record FROM failure f \
+         JOIN inbound_work w ON w.source_id = f.inbound_source AND w.tenant = f.inbound_tenant \
+           AND w.entity_key = f.inbound_entity \
+         WHERE f.state = 'parked' AND w.state = 'parked' AND w.looks_again_at IS NULL \
+           AND w.updated_at < now() - $2 * interval '1 millisecond' \
+           AND EXISTS (SELECT 1 FROM inbound_event e WHERE e.source_id = w.source_id \
+             AND e.tenant = w.tenant AND e.entity_key = w.entity_key \
+             AND e.body IS NOT NULL AND e.says_death AND e.passed_at IS NULL) \
+           AND NOT EXISTS (SELECT 1 FROM notification_sent s \
+             WHERE s.event = $1 AND s.key = f.id || '/goes') \
+         ORDER BY f.id LIMIT $3",
+    )
+    .bind(Event::Parked.name())
+    .bind(crate::store::claim::millis(told_after))
+    .bind(PARKED_MOST)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, lane, record)| Due {
+            event: Event::Parked,
+            key: format!("{id}/goes"),
+            summary: format!(
+                "A parked record of the {lane} lane still holds up a death, and the bridge soon clears the message that says it ([inbound] parked_body_retention).{DEATH_WAITS}"
+            ),
             facts: BTreeMap::from([
                 ("failure", id.to_string()),
                 ("lane", lane),

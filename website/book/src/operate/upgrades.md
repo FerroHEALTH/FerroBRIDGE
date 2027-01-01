@@ -229,6 +229,22 @@ merge of these two patients was undone, the composition is the first patient's: 
 
 From 0.0.52 on, a move is offered only where the bridge knows that the two were one patient when the composition was stored.
 
+### Questions about a number that are open across the upgrade (0.0.52)
+
+**Answer the open questions about a patient number before the upgrade**, in the failures queue the lane `inbound` with
+`number-of-another-person` or `feed-refused`. What 0.0.51 and earlier stored of them does not say that a patient died:
+
+- The entry counts no death among the messages that wait from before, and no notice goes out for one. Open each entry that is still there
+  after the upgrade, and ask the source whether the patient of the waiting messages died.
+- A death in a message that was refused before the upgrade is not noted under the number. After "one patient" a later A08 without PID-30
+  can take it out of the patient index (#3871). Look there, and have the source send the death again.
+
+**Look at the questions that closed by themselves.** In 0.0.50 and 0.0.51 a message of the patient who has the number could close the
+question about somebody else who was born on the same day or has the same given name, such as a twin (#3903). Results of the second person
+then went into the record of the first. Take each `resolved` entry of the lane `inbound` whose history says "a later message about the same
+patient corrected it", and compare it with the source. When it was about somebody else, look in the CDR at what came under that number since,
+and correct it together with a clinician.
+
 ### Merges that wait across the upgrade (0.0.52)
 
 A registration that an earlier release sent to the patient index is not noted as a change of who has the number. So when a

@@ -324,10 +324,17 @@ export default function FailuresShow({
             {live && failure.behind ? (
                 <Alert>
                     <CircleAlertIcon aria-hidden="true" />
-                    <AlertTitle>{t.behind.title(failure.behind.messages, failure.behind.merges)}</AlertTitle>
+                    <AlertTitle>
+                        {failure.behind.messages > 0
+                            ? t.behind.title(failure.behind.messages, failure.behind.merges)
+                            : t.behind.gone}
+                    </AlertTitle>
                     <AlertDescription>
                         {failure.behind.deaths > 0 ? <p>{t.behind.death(failure.behind.deaths)}</p> : null}
-                        <p>{failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}</p>
+                        {failure.behind.deaths_gone > 0 ? <p>{t.behind.deathGone(failure.behind.deaths_gone)}</p> : null}
+                        {failure.behind.messages > 0 ? (
+                            <p>{failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}</p>
+                        ) : null}
                     </AlertDescription>
                 </Alert>
             ) : null}

@@ -369,9 +369,10 @@ impl Queue {
         };
         let waiting = crate::inbound::order::behind(&mut *self.pool.acquire().await?, &key).await?;
         let messages = waiting.messages.saturating_add(waiting.joining);
-        let behind = (messages > 0).then(|| Behind {
+        let behind = (messages > 0 || waiting.deaths_gone > 0).then(|| Behind {
             messages: messages.cast_unsigned(),
             deaths: waiting.deaths.cast_unsigned(),
+            deaths_gone: waiting.deaths_gone.cast_unsigned(),
             merges: waiting
                 .merges
                 .saturating_add(waiting.joining)

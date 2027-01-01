@@ -288,6 +288,7 @@ async fn an_entry_says_what_waits_behind_it_and_what_is_gone() -> Result<(), Box
     let behind = Behind {
         messages: 2,
         deaths: 0,
+        deaths_gone: 0,
         merges: 1,
     };
     assert_eq!(Some(behind), entry.behind);

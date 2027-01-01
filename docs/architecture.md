@@ -3071,7 +3071,7 @@ due keeps its place in the queue when more is said of its patient; a merge goes 
 the end, behind the registrations it needs. The body is cleared once its event is
 applied and a later one waits, in the transaction that marks the item done, when an operator
 discards it, and once it has been parked past
-`[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
+`[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)), which the history says of a merge and of a death, and a death that went stays counted on the entry (`says_death` without a body) and is told a day before; an event
 carrying a body whose stamp is older than the one its patient applied or
 waits on is stored as superseded, with no body, and moves no item. The latest stamp of all that was applied counts, whichever
 event came last (#3831), and a time more than 15 minutes after the arrival of its message is none (#3829). A merge is
@@ -3079,7 +3079,7 @@ no older state of its patient, so it keeps its body and its item is parked as
 `merge-older-than-applied`: the number can be somebody else's since, so an operator
 has it applied or drops it (#3816). A refused update holds what waits behind it, but for a later
 update of the same person that states a given name and a birth date where the refused one did, also when its stamp is older than what waits behind that one: that one corrects it, so it is applied in its place and the rest
-follows in order. While a person is asked whose the number is, one that states the patient who has it and differs from the refused one corrects nothing. A discard drops the refused event alone; a merge behind it is parked on its own
+follows in order. While a person is asked whose the number is, one that can be of the patient who has it corrects nothing: it says neither all of the refused one's given names, birth date and sex, nor a name or a birth date of theirs that the patient in the index does not have, or it leaves out an identifier system the refused one has (#3903). Updates in a row count as one only when the given names in their order, the birth date, the sex and the birth order are the same. A discard drops the refused event alone; a merge behind it is parked on its own
 as `merge-behind-discarded`, since the number can be somebody else's (#3813). When the discarded event asked whose the number is, an
 update the bridge had received by then that leaves out the given name or the birth date is refused under the same question, until an update
 of the number is applied (`is_in_doubt`).
@@ -3297,10 +3297,10 @@ An index that states in its `CapabilityStatement` that it never writes one perso
 itself: the bridge reads the statement each time it finds another person, sends the whole registration once and asks nobody. The
 index refuses it with a `422` and a code. While a data steward is asked there, the item stays parked and is sent again when the
 index announces an update of the patient, or after 15 minutes and ever later, for 30 days. An update behind the question that is beyond
-doubt of the one active patient who has the number is applied meanwhile, a death too (#3870): the given names, the family names, the
+doubt of the one active patient who has the number is applied meanwhile, a death too (#3870): the given names in their order, the family names, the
 whole birth date and the sex are stated by both and are the same, the date is not 1 January, and the birth order does not differ. It keeps
 its record and its place (`inbound_event.passed_at`), and nothing passes a merge. When the refused registration is accepted, the newest
-that passed is applied again under its name, birth date and sex. A death of a refused message is noted under the number once the index
+that passed is applied again: as it is when it was recorded later, the name, the birth date and the numbers one after the other, since the index asks again when two of them differ at once; and under the name, birth date and sex of the refused one when one of the two times is not known. A death of a refused message is noted under the number once the index
 took it (#3871), and a death that stands there goes along with an update that does not speak of one. One difference is then enough to hold a
 message about that number, and what an operator said here counts for nothing. A merge is not part of the statement, so an operator
 here is still asked about one. Our own design, with FerroPIX (#3847).
