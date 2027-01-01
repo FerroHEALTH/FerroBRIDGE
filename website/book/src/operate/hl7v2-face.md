@@ -915,7 +915,8 @@ faster than the bridge applies them, as when an interface engine sends what it k
 - A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right, and with a given name and a birth date
   where the refused message had them. EVN-2 may be the time it had at first. The bridge applies it
   in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
-  another person, changes nothing. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
+  another person, changes nothing. While a person is asked whose the number is, neither does a message with the name and the birth date of the
+  patient who has it, such as a son of the same name. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
   say whose number it is.
 - When a merge that ends the number waits behind the refused message, the number can be somebody else's after it, such as a twin's. So a
   later message with another given name or another birth date than the refused one is no correction then, and the entry stays open for

@@ -15,7 +15,7 @@ use ihe_iti::pixm::identifier::SourceIdentifier;
 
 use super::IdentitySource;
 use super::demographics::DemographicsError;
-use super::holder::Stated;
+use super::holder::{Compared, Stated};
 
 /// How a birth date ends that is written for one nobody knows, and that many people share.
 const DAY_OF_MANY: &str = "-01-01";
@@ -88,14 +88,16 @@ impl Whole {
     }
 }
 
-/// Whether `patient` is beyond doubt the one active patient among `held`, who have or had a number.
+/// Whether `one` still stands by itself in the patient index.
 // NOTE: PIXm 3.1.0 §2:3.104.4.2: the subsumed patient is the one with `active` `false`.
+fn is_active(one: &Patient) -> bool {
+    let active = one.active.as_ref().and_then(|active| active.value);
+    active != Some(false)
+}
+
+/// Whether `patient` is beyond doubt the one active patient among `held`, who have or had a number.
 fn is_the_one<'a>(patient: &Patient, held: impl Iterator<Item = &'a Patient>) -> bool {
-    let is_active = |one: &&Patient| {
-        let active = one.active.as_ref().and_then(|active| active.value);
-        active != Some(false)
-    };
-    let mut active = held.filter(is_active);
+    let mut active = held.filter(|one| is_active(one));
     let holder = active.next().filter(|_| active.next().is_none());
     holder.is_some_and(|holder| Whole::of(patient).is_of(&Whole::of(holder)))
 }
@@ -117,6 +119,28 @@ impl IdentitySource {
                 patient,
                 held.iter().map(MatchedPatient::patient),
             )),
+            Err(error) if error.is_not_offered() => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Asks whether nothing that is `stated` differs from an active patient who has the `number`, on
+    /// behalf of `on_behalf`. Nobody is where the identity source does not say who has a number.
+    ///
+    /// # Errors
+    /// Returns the errors of [`IdentitySource::holder_compared`].
+    pub async fn states_the_holder(
+        &self,
+        number: &SourceIdentifier,
+        stated: &Stated,
+        on_behalf: &OnBehalfOf,
+    ) -> Result<bool, DemographicsError> {
+        match self.having(number, on_behalf).await {
+            Ok(held) => Ok(held
+                .iter()
+                .map(MatchedPatient::patient)
+                .filter(|one| is_active(one))
+                .any(|one| stated.compared(&Stated::of_typed(one)) == Compared::Same)),
             Err(error) if error.is_not_offered() => Ok(false),
             Err(error) => Err(error),
         }

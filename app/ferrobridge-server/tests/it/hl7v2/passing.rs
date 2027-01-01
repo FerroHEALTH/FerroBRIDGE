@@ -101,24 +101,21 @@ impl Index {
 impl Respond for Index {
     fn respond(&self, request: &Request) -> ResponseTemplate {
         if request.method.as_str() != "PUT" {
-            let entry = self.with(|held| {
-                let mut patient = held.patient.clone();
-                if patient.is_null() {
-                    return json!([]);
-                }
+            let holder = self.with(|held| held.patient.clone());
+            let mut found = json!({
+                "resourceType": "Bundle", "type": "searchset", "total": 0,
+                "link": [{"relation": "self", "url": "https://pix.example.org/fhir/Patient/_search"}]
+            });
+            if !holder.is_null() {
+                let mut patient = holder;
                 patient["id"] = json!("holder-0");
                 patient["active"] = json!(true);
-                json!([{
+                found["total"] = json!(1);
+                found["entry"] = json!([{
                     "fullUrl": "https://pix.example.org/fhir/Patient/holder-0",
                     "resource": patient, "search": {"mode": "match"}
-                }])
-            });
-            let total = entry.as_array().map_or(0, Vec::len);
-            let found = json!({
-                "resourceType": "Bundle", "type": "searchset", "total": total,
-                "link": [{"relation": "self", "url": "https://pix.example.org/fhir/Patient/_search"}],
-                "entry": entry
-            });
+                }]);
+            }
             return ResponseTemplate::new(200)
                 .set_body_raw(found.to_string(), "application/fhir+json");
         }
@@ -236,6 +233,7 @@ impl Ward {
             workers,
         };
         ward.takes("A31", 1, SAM, "").await?;
+        assert_eq!(Vec::<String>::new(), ward.parked().await?, "it is taken");
         assert_eq!(
             (String::from("Sam"), false),
             ward.index.holds(),
@@ -522,6 +520,37 @@ async fn an_answer_here_never_takes_the_death_out() -> Result<(), Box<dyn Error>
         }
         ward.ends_with("Bo", true, &format!("corrected: {is_corrected}"))
             .await?;
+        ward.desk.running.stop().await?;
+    }
+    Ok(())
+}
+
+/// A father and a son of one name: the father dies, and his message comes under the number of the
+/// son. A message of the son says nothing about the father, whether it is beyond doubt of the son or
+/// leaves out the sex and waits. The question stays, and so does the death it tells of.
+#[tokio::test]
+async fn a_son_of_the_same_name_answers_nothing_about_his_father() -> Result<(), Box<dyn Error>> {
+    const FATHER: (&str, &str) = ("Sam", "19510723|M");
+    for (son, waiting) in [
+        (SAM, Value::Null),
+        (
+            ("Sam", "19800214"),
+            json!({"messages": 1, "deaths": 0, "merges": 0}),
+        ),
+    ] {
+        let Some(ward) = Ward::open(true).await? else {
+            return Ok(());
+        };
+        ward.takes("A31", 10, FATHER, "|Y").await?;
+        assert_eq!(vec!["waits-for-the-patient-index"], ward.parked().await?);
+        ward.takes("A31", 20, son, "").await?;
+        let asked = vec!["waits-for-the-patient-index"];
+        assert_eq!(asked, ward.parked().await?, "{son:?}: still asked");
+        assert_eq!(waiting, ward.behind().await?, "{son:?}: what waits");
+        assert_eq!((String::from("Sam"), false), ward.index.holds(), "{son:?}");
+
+        ward.answers(Answer::Another).await?;
+        ward.ends_with("Sam", false, &format!("{son:?}")).await?;
         ward.desk.running.stop().await?;
     }
     Ok(())

@@ -3079,7 +3079,7 @@ no older state of its patient, so it keeps its body and its item is parked as
 `merge-older-than-applied`: the number can be somebody else's since, so an operator
 has it applied or drops it (#3816). A refused update holds what waits behind it, but for a later
 update of the same person that states a given name and a birth date where the refused one did, also when its stamp is older than what waits behind that one: that one corrects it, so it is applied in its place and the rest
-follows in order. A discard drops the refused event alone; a merge behind it is parked on its own
+follows in order. While a person is asked whose the number is, one that states the patient who has it and differs from the refused one corrects nothing. A discard drops the refused event alone; a merge behind it is parked on its own
 as `merge-behind-discarded`, since the number can be somebody else's (#3813). When the discarded event asked whose the number is, an
 update the bridge had received by then that leaves out the given name or the birth date is refused under the same question, until an update
 of the number is applied (`is_in_doubt`).

@@ -43,7 +43,8 @@ use super::worker::{Attempt, Came, Failed, Handler};
 use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
 use crate::failures::same_patient::{
-    DEATH_REFUSED, DEATH_WAITS, NUMBER_OF_ANOTHER_PERSON, OWN_NUMBER, REFUSED_THERE, WAITS,
+    DEATH_REFUSED, DEATH_WAITS, NUMBER_OF_ANOTHER_PERSON, OPEN_QUESTIONS, OWN_NUMBER,
+    REFUSED_THERE, WAITS,
 };
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::person::Person;
@@ -266,8 +267,7 @@ impl Apply {
                     }
                     let correction = match why.failure {
                         Failure::Poisoned => {
-                            self.correction(source, &tenant, item, (&next, &why.reason, &told))
-                                .await?
+                            self.correction(of, (&next, &why.reason, &told)).await?
                         }
                         Failure::Transient => None,
                     };
@@ -296,18 +296,25 @@ impl Apply {
     /// update since a merge corrects neither the given name nor the birth date, and nothing of one
     /// that leaves either out, which does not say that both are the same.
     ///
+    /// While a person is asked whose the number is, an update that differs from the refused one and
+    /// states the patient who has the number is of that patient: a father and a son can have one
+    /// name. It answers nothing about the other one.
+    ///
     /// # Errors
     /// Returns the failure of an update that may be taken at a repeat.
     async fn correction(
         &self,
-        source: &Source,
-        tenant: &Tenant,
-        item: &Claimed,
+        of: Of<'_>,
         (refused, why, later): (&Told<'_>, &str, &VecDeque<Told<'_>>),
     ) -> Result<Option<usize>, Failed> {
         if is_merge(&refused.patient) {
             return Ok(None);
         }
+        let Of {
+            source,
+            tenant,
+            item,
+        } = of;
         let earlier = Stated::of(&refused.patient);
         // A death that waits in the index is not dropped for a message that does not say it.
         let is_dead = why == DEATH_WAITS;
@@ -324,6 +331,10 @@ impl Apply {
                 || (compared != Compared::Same || !earlier.tells())
                     && next.is_since_a_merge(later.iter().take(at))
             {
+                continue;
+            }
+            let is_asked = compared != Compared::Same && OPEN_QUESTIONS.contains(&why);
+            if is_asked && self.states_the_holder(of, &next.patient).await? {
                 continue;
             }
             let event = (item, Some(next.one.event));

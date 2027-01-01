@@ -354,6 +354,19 @@ impl Apply {
         held_by(sure.await)
     }
 
+    /// Whether `patient` states the given name and the birth date of a patient who has the number of
+    /// the item, beyond doubt or not.
+    pub(super) async fn states_the_holder(
+        &self,
+        of: Of<'_>,
+        patient: &Value,
+    ) -> Result<bool, Failed> {
+        let number = local_of(of.tenant, of.item.key.entity.as_str())?;
+        let (told, system) = (Stated::of(patient), OnBehalfOf::System);
+        let states = (self.identity).states_the_holder(&number, &told, &system);
+        held_by(states.await)
+    }
+
     /// Sends `patient` of `event`, as [`Apply::upsert_resolved`] does.
     async fn sent(&self, of: Of<'_>, event: Uuid, patient: &Value) -> Result<(), Failed> {
         let event = (of.item, Some(event));
