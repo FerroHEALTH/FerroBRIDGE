@@ -476,6 +476,8 @@ export const en = {
             line: 'The given name and the birth date both differ from the patient index. Say this only when you checked who has the number: what is sent goes into the record of that patient. For a registration, the patient index then shows this name and birth date instead of the ones it has.',
             confirm: 'One patient',
         },
+        onePatientNowHarm:
+            'If this is wrong, results of the other person go into this patient’s record. You cannot take it back here.',
         otherHasOwnNumber: {
             title: () => 'Does the other person have a number of their own?',
             line: 'Say this once their registration and their results come in under that number. Results under this number are then stored as before, also those without a name.',

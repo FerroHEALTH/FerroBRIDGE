@@ -388,10 +388,11 @@ taken yet, one difference is enough, whatever the reason and whichever source se
 |---|---|
 | The given name, the birth date or the sex is different | `AE` at PID-3. Nothing is stored, and the failures queue lists `number-of-another-person` |
 | Neither a given name nor a birth date can be compared, or the index does not offer ITI-78 | The same |
-| Everything that both state is the same | `AA`, stored |
+| The first given name is missing on one side, or it is an initial | The same. A temporary name (`temp`) counts as none |
+| Both state the same first given name, and nothing else that both state differs | `AA`, stored |
 
-Here all given names of the one have to be among those of the other. An initial still counts as the name it begins, and a birth
-year alone as the same year. When the registration is on its way, the message first waits for it, `registration_wait` at most, so
+Here all given names of the one also have to be among those of the other, in the same order. A later name can be an initial, and a birth
+year alone counts as the same year. When the registration is on its way, the message first waits for it, `registration_wait` at most, so
 a corrected name with a result right behind it is not held.
 
 This also holds a result of the right patient that has a typing error in it. **Look at the refused registration first:** it
@@ -997,6 +998,8 @@ faster than the bridge applies them, as when an interface engine sends what it k
   number, and so is a FHIR write that names its patient by the number alone. The dismissed entry says so, and ends it when you choose one of two:
   - **Other has own number**, once the other person is registered under a number of their own and their results come in under it.
   - **They were one patient**, when you found that the two were one all the time.
+
+  If the answer is wrong, results of the other person go into this patient's record, and you cannot take it back there.
 
   A question that you dismissed before v0.0.52 holds nothing.
 

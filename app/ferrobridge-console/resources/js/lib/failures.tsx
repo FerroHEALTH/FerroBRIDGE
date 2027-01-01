@@ -238,6 +238,11 @@ export function SettleDialog({
                         <AlertDescription>{t.confirming.unreadLine}</AlertDescription>
                     </Alert>
                 ) : null}
+                {because ? (
+                    <Alert variant="destructive">
+                        <AlertDescription>{t.onePatientNowHarm}</AlertDescription>
+                    </Alert>
+                ) : null}
                 <Label htmlFor={field}>{t.reasonField}</Label>
                 <Textarea
                     id={field}
