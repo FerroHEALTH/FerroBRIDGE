@@ -277,7 +277,8 @@ async fn assert_bundle_refused(state: &str, why: &str) -> Result<(), Box<dyn Err
     let (status, body) = post_transaction(&harness, &bundle).await?;
     assert_eq!(StatusCode::CONFLICT, status, "{body}");
     assert!(body.to_string().contains(why), "{body}");
-    assert_eq!(before, harness.received("POST", &contributions).await);
+    let after = harness.received("POST", &contributions).await;
+    assert_eq!(before, after, "nothing is written");
     Ok(())
 }
 

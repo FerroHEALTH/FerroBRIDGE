@@ -51,7 +51,6 @@ use crate::facade::programs::Loaded;
 
 use super::Ingest;
 use super::Refused;
-use super::Revision;
 use super::binding::as_the_record_stands;
 use super::binding::canonical_as;
 use super::binding::canonical_of;
@@ -61,6 +60,7 @@ use super::providers::{explicit, implied};
 use super::refusal::about_another;
 use super::refusal::not_admitted;
 use super::refusal::of_another_result;
+use super::revision::Revision;
 
 mod mapped;
 mod merge;

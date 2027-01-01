@@ -44,6 +44,7 @@ pub(crate) mod refusal;
 pub mod remarks;
 mod replace;
 mod results;
+pub mod revision;
 pub mod selection;
 pub mod several;
 pub(crate) mod single;
@@ -69,7 +70,6 @@ use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
-use openehr_rm::v1_2::composition::composition::Composition;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -427,25 +427,6 @@ pub struct Update {
     /// follows the latest when it is stored.
     pub standing: Option<Arc<Stored>>,
     /// Whether what stands may be no resource of the mapping: its source withheld it.
-    pub withheld: bool,
-}
-
-/// The composition version one update follows, and the entry of it the
-/// update replaces.
-#[derive(Debug, Clone, Copy)]
-pub struct Revision<'a> {
-    /// The EHR the composition lives in.
-    pub ehr_id: &'a EhrId,
-    /// The version container of the composition.
-    pub container: &'a HierObjectId,
-    /// The version the write follows, so a concurrent writer meets the `412`
-    /// the CDR answers.
-    pub preceding: &'a ObjectVersionId,
-    /// The composition the CDR holds as `preceding`.
-    pub standing: &'a Composition,
-    /// The path the identity map binds the updated resource's entry by.
-    pub entry_path: &'a str,
-    /// Whether what stands may be no resource of the mapping ([`Update::withheld`]).
     pub withheld: bool,
 }
 

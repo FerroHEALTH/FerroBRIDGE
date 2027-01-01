@@ -31,7 +31,6 @@ use super::Ingest;
 use super::Provenance;
 use super::Recognised;
 use super::Refused;
-use super::Revision;
 use super::Standing;
 use super::Written;
 use super::binding::Engined;
@@ -60,6 +59,7 @@ use super::refusal::upstream_refusal;
 use super::replace::Part;
 use super::replace::Sent;
 use super::replace::left_out;
+use super::revision::Revision;
 
 impl Ingest<'_> {
     /// Returns what the identity map knows of the source a single create of
