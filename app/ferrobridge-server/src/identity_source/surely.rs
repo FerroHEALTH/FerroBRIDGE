@@ -236,7 +236,7 @@ mod tests {
     use fhir_types::codec::{Json as _, Path, Value};
     use fhir_types::r4::patient::Patient;
 
-    use super::is_the_one;
+    use super::{Stated, is_the_one};
     use crate::identity_source::holder::Stated;
 
     /// What the patient index states of who has the number.
@@ -366,6 +366,38 @@ mod tests {
         }
         let one_of_two = FIRST.replace(order, r#", "multipleBirthBoolean": true"#);
         assert!(!is_sure(&one_of_two, &[]), "which one is not said");
+    }
+
+    /// A newborn twin has the same birth date, and can share a later name or an initial.
+    #[test]
+    fn the_first_given_name_is_the_same_one_written_out() {
+        let named = |given: &str| {
+            let given = given.replace(' ', r#"", ""#);
+            Stated::of_typed(&patient(&format!(r#""name": [{{"given": ["{given}"]}}]"#)))
+        };
+        let holder = named("Anna Maria");
+        for (given, is_same) in [
+            ("Anna Maria", true),
+            ("Anna", true),
+            ("ANNA", true),
+            ("Anna M.", true),
+            ("Maria", false),
+            ("Maria Anna", false),
+            ("A.", false),
+            ("A.M.", false),
+            ("Bo", false),
+        ] {
+            assert_eq!(is_same, named(given).is_first_named_as(&holder), "{given}");
+            assert_eq!(is_same, holder.is_first_named_as(&named(given)), "{given}");
+        }
+        let initial = named("A.");
+        assert!(!initial.is_first_named_as(&initial), "many share one");
+        let unnamed = Stated::of_typed(&patient(r#""birthDate": "1992-03-04""#));
+        assert!(!unnamed.is_first_named_as(&holder), "no name");
+        assert!(
+            !unnamed.is_first_named_as(&unnamed),
+            "no name on both sides"
+        );
     }
 
     #[test]
