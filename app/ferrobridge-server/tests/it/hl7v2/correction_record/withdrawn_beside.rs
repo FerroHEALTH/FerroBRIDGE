@@ -247,25 +247,44 @@ async fn a_withdrawal_that_a_draft_keeps_out_comes_first_in_the_queue() -> Resul
     assert_first(&laboratory, &queue, "draft-open").await
 }
 
-/// The next message names every result that is left, and the one in error is in none.
-#[tokio::test]
-async fn a_result_in_error_stays_when_the_laboratory_sends_the_rest_again()
--> Result<(), Box<dyn Error>> {
-    for (status, results, values) in NEXT {
-        let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
-            return Ok(());
-        };
-        let (code, ack) = laboratory.send(TAKEN).await?;
-        assert_eq!("AA", code, "{ack}");
-        assert_kept(&laboratory, &["140"]).await?;
-        laboratory
-            .accepted(later("ORU-3", 30, status, results))
-            .await?;
-        assert_kept(&laboratory, values).await?;
-        // It is one report still.
-        laboratory.as_stored().await?;
-    }
+/// Asserts that the result in error stays when the message `NEXT[place]` follows its withdrawal. That
+/// one names every result that is left, and the one in error is in none.
+async fn assert_stays(place: usize) -> Result<(), Box<dyn Error>> {
+    let (status, results, values) = NEXT[place];
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
+        return Ok(());
+    };
+    let (code, ack) = laboratory.send(TAKEN).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert_kept(&laboratory, &["140"]).await?;
+    laboratory
+        .accepted(later("ORU-3", 30, status, results))
+        .await?;
+    assert_kept(&laboratory, values).await?;
+    // It is one report still.
+    laboratory.as_stored().await?;
     Ok(())
+}
+
+#[tokio::test]
+async fn a_result_in_error_stays_when_the_rest_is_corrected() -> Result<(), Box<dyn Error>> {
+    assert_stays(0).await
+}
+
+#[tokio::test]
+async fn a_result_in_error_stays_in_a_cumulative_report() -> Result<(), Box<dyn Error>> {
+    assert_stays(1).await
+}
+
+#[tokio::test]
+async fn a_result_in_error_stays_when_its_test_comes_again_alone() -> Result<(), Box<dyn Error>> {
+    assert_stays(2).await
+}
+
+#[tokio::test]
+async fn a_result_in_error_stays_when_its_test_comes_again_with_the_rest()
+-> Result<(), Box<dyn Error>> {
+    assert_stays(3).await
 }
 
 /// It is found again in the version each message makes.
