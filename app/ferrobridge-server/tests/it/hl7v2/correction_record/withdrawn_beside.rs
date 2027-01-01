@@ -128,6 +128,22 @@ fn rewrite(result: &mut Value) {
     annotate(result);
 }
 
+/// Takes each result that says it was entered in error out of `report`.
+fn take_out(report: &mut Value) {
+    let is_in_error = |result: &Value| {
+        let mut items = result["items"].as_array().into_iter().flatten();
+        items.any(|item| item["value"]["defining_code"]["code_string"] == "at0022")
+    };
+    match report {
+        Value::Array(items) => {
+            items.retain(|item| !is_in_error(item));
+            items.iter_mut().for_each(take_out);
+        }
+        Value::Object(members) => members.values_mut().for_each(take_out),
+        _ => {}
+    }
+}
+
 #[tokio::test]
 async fn a_result_nobody_changed_is_taken_back_beside_a_changed_one() -> Result<(), Box<dyn Error>>
 {
@@ -346,5 +362,35 @@ async fn a_result_in_error_is_read_without_its_value() -> Result<(), Box<dyn Err
         assert_eq!(None, members.keys().find(judged), "{potassium}");
         assert_eq!(140.0, of(SODIUM)?["valueQuantity"]["value"], "{search}");
     }
+    Ok(())
+}
+
+/// The report cannot be replaced as a whole while it keeps the result in error. A person who takes
+/// that one out opens the way.
+#[tokio::test]
+async fn another_collection_time_is_taken_once_the_result_in_error_is_out()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
+        return Ok(());
+    };
+    let (code, ack) = laboratory.send(TAKEN).await?;
+    assert_eq!("AA", code, "{ack}");
+    let moved = Oru {
+        collected: "11",
+        ..later("ORU-3", 30, "C", NEXT[0].1)
+    };
+    laboratory
+        .refused(moved, "take the withdrawn result out of the report by hand")
+        .await?;
+    assert_kept(&laboratory, &["140"]).await?;
+
+    laboratory.written_as("532", "By hand", take_out).await?;
+    let stands = laboratory.as_stored().await?;
+    assert!(!stands.contains(IN_ERROR), "it is taken out: {stands}");
+    let (code, ack) = laboratory.send(moved).await?;
+    assert_eq!("AA", code, "{ack}");
+    let stands = laboratory.as_stored().await?;
+    assert!(stands.contains("\"magnitude\":141"), "{stands}");
+    assert!(!stands.contains(IN_ERROR), "{stands}");
     Ok(())
 }

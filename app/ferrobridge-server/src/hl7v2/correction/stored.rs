@@ -635,7 +635,7 @@ impl<'f> Settling<'f> {
         self.keep((place, report), said, &planned);
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;
-        let in_error = self.in_error_of(report);
+        let in_error = self.in_error_of(report, overwritten.standing.as_deref());
         let done = taken(
             (report, self.leaving_of(report), &in_error),
             said,

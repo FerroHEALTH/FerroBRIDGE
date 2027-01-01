@@ -86,12 +86,17 @@ impl Laboratory {
     /// Writes the one report again as somebody else, unchanged, a draft when
     /// `state` says so (openEHR terminology, version lifecycle state).
     pub(super) async fn written_by_hand(&self, state: &str) -> Result<(), Box<dyn Error>> {
-        self.written_as(state, "By hand").await
+        self.written_as(state, "By hand", |_report| {}).await
     }
 
-    /// Writes the one report again as [`Laboratory::written_by_hand`] does, with
-    /// `description` in the audit.
-    async fn written_as(&self, state: &str, description: &str) -> Result<(), Box<dyn Error>> {
+    /// Writes the one report again as [`Laboratory::written_by_hand`] does, changed by `edit` and
+    /// with `description` in the audit.
+    pub(super) async fn written_as(
+        &self,
+        state: &str,
+        description: &str,
+        edit: fn(&mut Value),
+    ) -> Result<(), Box<dyn Error>> {
         let rows = self
             .rows("SELECT e/ehr_id/value, c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -100,6 +105,7 @@ impl Laboratory {
         let container = uid.split("::").next().ok_or("a container")?;
         let mut body: Value = rows[0][2].clone();
         body.as_object_mut().ok_or("a composition")?.remove("uid");
+        edit(&mut body);
         reqwest::Client::new()
             .put(format!(
                 "{}/ehr/{ehr}/composition/{container}",
@@ -680,7 +686,7 @@ async fn a_composition_the_bridge_moved_is_its_own() -> Result<(), Box<dyn Error
         };
         laboratory.accepted(PANEL).await?;
         let from = format!("Moved after an undone merge from {copied}. Synthetic reason");
-        laboratory.written_as("532", &from).await?;
+        laboratory.written_as("532", &from, |_report| {}).await?;
         let (_, mut row) = laboratory.row().await?;
         for report in &mut row.record.reports {
             report.version = Some(version.to_owned());
