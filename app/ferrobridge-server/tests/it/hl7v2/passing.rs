@@ -527,18 +527,18 @@ async fn an_answer_here_never_takes_the_death_out() -> Result<(), Box<dyn Error>
 
 /// A father and a son of one name, and a message of the father under the number of the son. What
 /// comes of the son says nothing about the father, whether it is beyond doubt of the son, says that
-/// the son died too, or leaves out the sex and waits. The question about the father stays.
+/// the son died too, or leaves out the sex as well and waits. The question about the father stays.
 #[tokio::test]
 async fn a_son_of_the_same_name_answers_nothing_about_his_father() -> Result<(), Box<dyn Error>> {
     const FATHER: (&str, &str) = ("Sam", "19510723|M");
-    let waits = json!({"messages": 1, "deaths": 0, "merges": 0});
+    let waits = json!({"messages": 1, "deaths": 1, "merges": 0});
     for (son, died, asked, waiting) in [
         (SAM, "", "waits-for-the-patient-index", Value::Null),
         (SAM, "|Y", "death-waits-for-the-patient-index", Value::Null),
         (
             ("Sam", "19800214|"),
-            "",
-            "waits-for-the-patient-index",
+            "|Y",
+            "death-waits-for-the-patient-index",
             waits,
         ),
     ] {
@@ -557,7 +557,8 @@ async fn a_son_of_the_same_name_answers_nothing_about_his_father() -> Result<(),
         let is_dead = !died.is_empty();
         let born = ward.index.with(|held| held.patient["birthDate"].clone());
         assert_eq!(json!("1980-02-14"), born, "{of}: the son is there");
-        assert_eq!((String::from("Sam"), is_dead), ward.index.holds(), "{of}");
+        let is_told = is_dead && waiting.is_null();
+        assert_eq!((String::from("Sam"), is_told), ward.index.holds(), "{of}");
         assert_eq!(waiting, ward.behind().await?, "{of}: what waits");
 
         ward.answers(Answer::Another).await?;

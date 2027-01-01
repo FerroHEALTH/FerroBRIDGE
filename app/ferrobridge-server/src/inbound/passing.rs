@@ -150,6 +150,7 @@ impl Apply {
         // What came in between is older than the newest, and adds a death to it at most.
         let is_older = |one: &&Told<'_>| {
             one.is_passed
+                || asked.is_of_the_person(one)
                 || one.is_of_the_person(asked)
                 || newest.is_some_and(|newest| one.is_of_the_person(newest))
         };
