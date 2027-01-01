@@ -841,6 +841,7 @@ mod answers;
 mod authors;
 mod backlog;
 mod certificate;
+mod cleared;
 mod clinician;
 mod confirmed;
 mod correction_record;

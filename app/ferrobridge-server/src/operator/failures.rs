@@ -42,7 +42,7 @@ use crate::etl::{Retry, RunOptions};
 use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
 use crate::failures::same_patient::{
-    DECIDED_IN_THE_INDEX, NUMBER_OF_ANOTHER_PERSON, OPEN_QUESTIONS,
+    DECIDED_IN_THE_INDEX, NUMBER_OF_ANOTHER_PERSON, OPEN_QUESTIONS, STILL_IN_QUESTION,
 };
 use crate::failures::words::{close_unasked, is_on_words};
 use crate::hl7v2::correction::signed::{self, Unaligned};
@@ -297,6 +297,9 @@ async fn each_said_the_same(
 /// was refused before the index did so goes there when it is applied, whatever is said here.
 async fn is_answered_in_the_index(target: &Target, facade: Option<&Facade>) -> bool {
     let code = target.reason_code.as_str();
+    if code == STILL_IN_QUESTION {
+        return false;
+    }
     if code == DECIDED_IN_THE_INDEX || code != NUMBER_OF_ANOTHER_PERSON && is_open_question(code) {
         return true;
     }

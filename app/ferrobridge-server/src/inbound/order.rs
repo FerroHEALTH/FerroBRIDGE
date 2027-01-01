@@ -16,7 +16,7 @@ use super::asks::{BEHIND_DISCARDED, OLDER_THAN_APPLIED};
 use super::bodies::{Body, body_context, clear_bodies, clear_each};
 use super::question::{answered, joining, out_of_doubt};
 use super::store::{BodyError, Claimed, InboxStore, WorkKey};
-use crate::failures::same_patient::OPEN_QUESTIONS;
+use crate::failures::same_patient::{OPEN_QUESTIONS, STILL_IN_QUESTION};
 use crate::store::claim::millis;
 use crate::store::seal::KeyId;
 
@@ -123,7 +123,7 @@ impl Behind {
     }
 }
 
-/// Returns what waits of the patient `key`. The event of a source whose events carry no record does not
+/// Returns what waits of the patient `key`, all of it when the message in question is cleared. The event of a source whose events carry no record does not
 /// say that it is a merge, so the number is the one its item went into when it was last tried.
 ///
 /// # Errors
@@ -141,13 +141,18 @@ pub(crate) async fn behind(
            COALESCE(bool_or(superseded) FILTER (WHERE place = 2), false), \
            (array_agg(id) FILTER (WHERE place = 1))[1], max(stamp) FILTER (WHERE place = 1), \
            COALESCE(bool_or(is_compared) FILTER (WHERE place = 1), false) \
-         FROM (SELECT id, stamp, survivor, superseded, is_compared, passed_at, says_death, row_number() OVER (ORDER BY id) AS place \
+         FROM (SELECT id, stamp, survivor, superseded, is_compared, passed_at, says_death, row_number() OVER (ORDER BY id) \
+             + (SELECT count(*) FROM failure f WHERE f.lane = $4 AND f.record_key = $5 \
+               AND f.reason_code = $6 AND f.state <> 'resolved') AS place \
            FROM inbound_event \
            WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL) AS waiting",
     )
     .bind(key.source_id)
     .bind(&key.tenant)
     .bind(&key.entity)
+    .bind(crate::failures::lane_name(Lane::Inbound))
+    .bind(crate::failures::inbound_key(key))
+    .bind(STILL_IN_QUESTION)
     .fetch_one(&mut *connection)
     .await?;
     let mut into = next.map(|into| (key.tenant.clone(), into));

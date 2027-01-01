@@ -346,7 +346,9 @@ async fn a_dismissed_question_lets_no_merge_go_by_itself() -> Result<(), Box<dyn
 }
 
 /// The bridge cleared the message in question after its time: a merge that waited for the answer is
-/// listed by itself then, and a later registration of the number still has it applied.
+/// listed by itself then. A later registration of the number closes that question no more, since
+/// nothing says whom it was about. Once a person dismissed it, and what was dropped came again, the
+/// merge is applied.
 #[tokio::test]
 async fn a_merge_is_listed_once_the_message_in_question_is_gone() -> Result<(), Box<dyn Error>> {
     let Some(mut backlog) = Backlog::open().await? else {
@@ -367,9 +369,18 @@ async fn a_merge_is_listed_once_the_message_in_question_is_gone() -> Result<(), 
     let held = waits("old", "merge-number-in-question");
     assert!(backlog.parked().await?.contains(&held));
     backlog.send("A28", "new", None).await?;
-    assert!(backlog.workers.step().await?, "the registration goes first");
+    backlog.work().await?;
+    assert_eq!(vec!["old"], backlog.index.sent(), "it waits");
+    let asked = waits("new", "number-still-in-question");
+    assert!(backlog.parked().await?.contains(&asked));
+    backlog.settle("new", Decision::Discard).await?;
+    backlog.work().await?;
+    assert_eq!(vec!["old"], backlog.index.sent(), "it is dropped");
+    backlog.send("A28", "new", None).await?;
+    backlog.work().await?;
     assert_eq!(vec!["old", "new"], backlog.index.sent());
     mount_holder(&backlog.upstreams.cdr, CORRECTED_THERE, 1).await;
+    backlog.settle("old", Decision::Retry).await?;
     backlog.work().await?;
     assert_eq!(vec!["old", "new", "old>new"], backlog.index.sent());
     assert_eq!(0, backlog.open_entries().await?);

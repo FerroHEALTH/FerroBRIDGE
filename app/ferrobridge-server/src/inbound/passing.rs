@@ -389,7 +389,11 @@ impl Apply {
     }
 
     /// Whether `patient` is beyond doubt the one patient who has the number of the item.
-    async fn is_surely_the_holder(&self, of: Of<'_>, patient: &Value) -> Result<bool, Failed> {
+    pub(super) async fn is_surely_the_holder(
+        &self,
+        of: Of<'_>,
+        patient: &Value,
+    ) -> Result<bool, Failed> {
         let entity = of.item.key.entity.as_str();
         let number = local_of(of.tenant, entity)?;
         let patient = typed(&minimised(patient, of.tenant, entity))?;

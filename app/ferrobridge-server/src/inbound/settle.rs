@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::asks::{self, OLDER_THAN_APPLIED};
 use super::bodies::clear_bodies;
+use super::cleared;
 use super::order::{behind, is_confirmed};
 use super::question::answered;
 use super::store::{InboxStore, Replay, WorkKey, listed};
@@ -197,12 +198,14 @@ impl InboxStore {
     }
 }
 
-/// Drops the event of the discarded item `key` that is next. An update that is next then goes on, and
+/// Drops the event of the discarded item `key` that is next, or, when that is cleared, every update
+/// that waits beside its question. An update that is next then goes on, and
 /// a person is asked about each merge behind, at once when it is next.
 async fn dropped(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
 ) -> Result<Settled, sqlx::Error> {
+    let is_cleared = cleared::dismissed(tx, key).await?;
     let behind = behind(tx, key).await?;
     let next: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM inbound_event \
@@ -214,7 +217,9 @@ async fn dropped(
     .bind(&key.entity)
     .fetch_optional(&mut **tx)
     .await?;
-    clear_bodies(tx, key, next).await?;
+    if !is_cleared {
+        clear_bodies(tx, key, next).await?;
+    }
     if behind.messages == 0 && behind.passed == 0 {
         return Ok(Settled::Done);
     }

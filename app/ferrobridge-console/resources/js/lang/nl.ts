@@ -560,6 +560,7 @@ export const nl: ConsoleMessages = {
                     'De patiënt is overleden. Dit wacht op het antwoord in de patiëntenindex',
                 'needs-a-number-of-their-own': 'Deze persoon heeft een eigen nummer nodig',
                 'refused-as-another-patient': 'De patiëntenindex weigerde dit als een andere patiënt',
+                'number-still-in-question': 'Van wie dit nummer is werd nooit beantwoord, en het bericht is weg',
                 'death-before-its-correction': 'De patiënt is overleden, en de patiëntenindex nam het niet aan',
                 'number-decided-in-the-patient-index': 'Vastgehouden tot de patiëntenindex zegt van wie het nummer is',
             },
@@ -570,6 +571,8 @@ export const nl: ConsoleMessages = {
                     'Het overlijden staat nog in geen dossier. Laat dit meteen beantwoorden in FerroPIX, onder Dezelfde patiënt?, en niet hier. Een correctie wordt niet eerder verwerkt. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'needs-a-number-of-their-own':
                     'Een data steward zei in FerroPIX dat dit een andere patiënt is dan die het nummer heeft. Geef deze persoon bij de bron een nummer, laat alles wat voor deze persoon kwam daaronder opnieuw versturen, ook de vastgehouden uitslagen, en sluit dit.',
+                'number-still-in-question':
+                    'Het bericht dat dit vroeg wachtte te lang en is gewist. Kijk van wie het nummer is. Twee personen: geef de tweede bij de bron een eigen nummer, laat de registratie en de vastgehouden uitslagen daaronder opnieuw versturen, en sluit dit. Eén patiënt: sluit dit, en laat daarna de registratie opnieuw versturen. Bij het sluiten vervallen de registraties die hier wachten: laat ook die opnieuw versturen.',
                 'refused-as-another-patient':
                     'Hiervan is niets opgeslagen, en in FerroPIX wordt niemand iets gevraagd. De patiënt die dit nummer heeft verschilt in voornaam en in geboortedatum of geslacht. Eén patiënt: laat de bron eerst de nieuwe naam versturen, met de geboortedatum en het geslacht zoals FerroPIX ze heeft, daarna de rest. Twee personen: geef de tweede het juiste nummer. Sluit dit daarna.',
                 'death-before-its-correction':

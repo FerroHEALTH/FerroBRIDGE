@@ -939,7 +939,7 @@ faster than the bridge applies them, as when an interface engine sends what it k
   is kept as long, also past `parked_body_retention`. After that, a retry sends it.
   - One patient: FerroPIX takes the registration, and the entry closes.
   - Two persons: the entry becomes `needs-a-number-of-their-own`, and the bridge keeps their registration until you dismiss it or
-    `parked_body_retention` is over. It stores nothing of it by itself. Give the second person a number of their own at the source, have what
+    `parked_body_retention` is over. The entry then stays open as `number-still-in-question`. It stores nothing of it by itself. Give the second person a number of their own at the source, have what
     came for them sent again under it, their results too, since the bridge has no copy of a result it answered `AE`. Then dismiss the entry.
     Dismiss it last: once it is closed, a result that shares the given name or the birth date with the patient who has the number goes into
     the record of that patient.
@@ -985,6 +985,13 @@ faster than the bridge applies them, as when an interface engine sends what it k
   history and the entry say so until the entry is closed: that death is in no record, so have the source send the message again. A
   [notice](configuration.md#notifications) goes out a day before, or at half the time when you keep them for less than two days. An entry
   that the bridge sends again by itself (`waits-for-the-patient-index`) keeps its records until that ends.
+- An entry that asks whose a number is stays open when its message is cleared, as `number-still-in-question`. No later message closes
+  it: the bridge cannot tell any more whom it was about. A message that is beyond doubt of the patient who has the number is applied,
+  every other one under the number waits, and a result that differs from that patient in the given name, the birth date or the sex is not stored. Look whose number it is:
+  - Two persons: give the second one a number of their own at the source, have their registration sent again under it, and their held
+    results too. Then dismiss the entry.
+  - One patient: dismiss the entry, then have the registration sent again.
+  - Dismissing drops the registrations that wait there, so have those sent again as well. A merge that waits there keeps its entry.
 
 The sender has read `AA` in each case: the message is stored, and a merge that is parked is not lost. Until
 it is applied, the identity source knows two patients.

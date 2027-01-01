@@ -32,6 +32,7 @@ use super::asks::{
     AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, INTO_EACH_OTHER,
     NUMBER_CHANGED_SINCE, NUMBER_IN_QUESTION, OLDER_THAN_APPLIED,
 };
+use super::cleared;
 use super::ended;
 use super::event::Change;
 use super::notices::warned;
@@ -44,7 +45,7 @@ use crate::audit::AccessLog;
 use crate::cdr::CdrClient;
 use crate::failures::same_patient::{
     DEATH_REFUSED, DEATH_WAITS, NUMBER_OF_ANOTHER_PERSON, OPEN_QUESTIONS, OWN_NUMBER,
-    REFUSED_THERE, WAITS,
+    REFUSED_THERE, STILL_IN_QUESTION, WAITS,
 };
 use crate::identity::ehr::{self, EhrError, Policy};
 use crate::identity::person::Person;
@@ -210,8 +211,14 @@ impl Apply {
                 failure: Failure::Transient,
                 reason: Cow::Borrowed("event-body-unreadable"),
             })?;
+        let is_cleared = cleared::is_open(inbox.pool(), &item.key).await;
+        let is_cleared = is_cleared.map_err(|_unread| unavailable())?;
         if waiting.is_empty() {
-            return Err(refused("event-body-absent"));
+            return Err(refused(if is_cleared {
+                STILL_IN_QUESTION
+            } else {
+                "event-body-absent"
+            }));
         }
         let mut told = waiting
             .iter()
@@ -236,6 +243,9 @@ impl Apply {
             tenant: &tenant,
             item,
         };
+        if is_cleared {
+            return Err(self.beside_the_cleared(of, &told).await?);
+        }
         let mut again = None;
         while let Some(next) = told.pop_front() {
             let one = next.one;
@@ -792,7 +802,7 @@ pub(super) const fn unavailable() -> Failed {
 }
 
 /// Returns the failure for good of `reason`.
-const fn refused(reason: &'static str) -> Failed {
+pub(super) const fn refused(reason: &'static str) -> Failed {
     Failed {
         failure: Failure::Poisoned,
         reason: Cow::Borrowed(reason),

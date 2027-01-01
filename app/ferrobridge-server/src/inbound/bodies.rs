@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
+use super::cleared::outlive;
 use super::store::{InboxStore, WorkKey};
 use crate::store::claim::millis;
 
@@ -97,7 +98,8 @@ impl InboxStore {
     /// Clears the bodies of the events of items parked longer than `kept`,
     /// returning how many (GDPR Art 5(1)(e)). The history of an item's entry says it when a merge or
     /// a death was among them, and the entry goes on counting that death. An item that is sent again
-    /// by itself keeps them until that ends.
+    /// by itself keeps them until that ends. A question about whose a number is stays open without
+    /// them.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
@@ -121,6 +123,7 @@ impl InboxStore {
         .bind(DEATH_GONE)
         .execute(&mut *tx)
         .await?;
+        outlive(&mut tx, millis(kept)).await?;
         let cleared = sqlx::query(
             "UPDATE inbound_event e SET body = NULL, body_key_id = NULL, survivor = NULL, \
                says_death = says_death AND passed_at IS NULL \

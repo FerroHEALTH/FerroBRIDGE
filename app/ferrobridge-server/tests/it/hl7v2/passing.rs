@@ -34,14 +34,14 @@ use crate::inbound::store::settings;
 use crate::support::PDQ_PATH;
 
 /// Who has the number: PID-5.2, PID-7 and PID-8.
-const SAM: (&str, &str) = ("Sam", "19800214|M");
+pub(super) const SAM: (&str, &str) = ("Sam", "19800214|M");
 
 /// Somebody else.
-const BO: (&str, &str) = ("Bo", "19510723|F");
+pub(super) const BO: (&str, &str) = ("Bo", "19510723|F");
 
 /// What a data steward says of whoever differs from the patient who has the number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Answer {
+pub(super) enum Answer {
     /// Nothing yet.
     Open,
     /// That both are one patient.
@@ -52,7 +52,7 @@ enum Answer {
 
 /// What a patient index asks a person about, of the given name and the birth date.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Asks {
+pub(super) enum Asks {
     /// Nothing: it writes what it is sent.
     Never,
     /// Whoever differs.
@@ -62,7 +62,7 @@ enum Asks {
 }
 
 /// The patient index: whom it holds under the number, and what it was sent.
-struct Held {
+pub(super) struct Held {
     /// The patient, `null` before the first registration.
     patient: Value,
     /// The answer to the open question.
@@ -95,13 +95,13 @@ impl Index {
     }
 
     /// Whom it holds, and whether they died.
-    fn holds(&self) -> (String, bool) {
+    pub(super) fn holds(&self) -> (String, bool) {
         let (given, _, died) = self.with(|held| who(&held.patient));
         (given, died)
     }
 
     /// Whether it was ever sent the registration of `given` with their death `died`.
-    fn was_sent(&self, given: &str, died: bool) -> bool {
+    pub(super) fn was_sent(&self, given: &str, died: bool) -> bool {
         let is_it = |one: &(Value, bool)| {
             let (name, _, dead) = who(&one.0);
             name == given && dead == died
@@ -171,17 +171,17 @@ impl Respond for Index {
 }
 
 /// The face, the intake, its workers and the patient index.
-struct Ward {
+pub(super) struct Ward {
     /// The face and the intake.
-    desk: Desk,
+    pub(super) desk: Desk,
     /// The patient index.
-    index: Index,
+    pub(super) index: Index,
     /// The workers.
     workers: Pool,
 }
 
 /// A message of `event` about `person`, recorded at `minute`, that says `died` in PID-29 and PID-30.
-fn adt(
+pub(super) fn adt(
     event: &'static str,
     minute: u8,
     (given, born): (&str, &'static str),
@@ -204,7 +204,7 @@ fn adt(
 impl Ward {
     /// Starts it with `holder` registered, `None` without the harness. The index `asks` who has a
     /// number.
-    async fn open(
+    pub(super) async fn open(
         asks: Asks,
         holder: (&str, &'static str),
     ) -> Result<Option<Self>, Box<dyn Error>> {
@@ -269,14 +269,14 @@ impl Ward {
     }
 
     /// Sends the message, has it answered `answer`, and works.
-    async fn tells(&self, message: &str, answer: &str) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn tells(&self, message: &str, answer: &str) -> Result<(), Box<dyn Error>> {
         let ack = self.desk.running.send(message.as_bytes()).await?;
         assert_eq!(Some(answer), code(&ack), "{message}: {ack}");
         self.work().await
     }
 
     /// Sends a message that is taken, and works.
-    async fn takes(
+    pub(super) async fn takes(
         &self,
         event: &'static str,
         minute: u8,
@@ -287,13 +287,13 @@ impl Ward {
     }
 
     /// Works until nothing is due.
-    async fn work(&self) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn work(&self) -> Result<(), Box<dyn Error>> {
         while self.workers.step().await? {}
         Ok(())
     }
 
     /// The reasons for which the number waits for a person.
-    async fn parked(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub(super) async fn parked(&self) -> Result<Vec<String>, Box<dyn Error>> {
         Ok(
             sqlx::query_scalar("SELECT park_reason FROM inbound_work WHERE state = 'parked'")
                 .fetch_all(self.desk.inbox.pool())
@@ -302,7 +302,7 @@ impl Ward {
     }
 
     /// How many events still have a record.
-    async fn kept(&self) -> Result<i64, Box<dyn Error>> {
+    pub(super) async fn kept(&self) -> Result<i64, Box<dyn Error>> {
         let kept = "SELECT count(*) FROM inbound_event WHERE body IS NOT NULL";
         Ok(sqlx::query_scalar(kept)
             .fetch_one(self.desk.inbox.pool())
@@ -310,7 +310,7 @@ impl Ward {
     }
 
     /// What the one open entry says of what waits behind it.
-    async fn behind(&self) -> Result<Value, Box<dyn Error>> {
+    pub(super) async fn behind(&self) -> Result<Value, Box<dyn Error>> {
         let filter = Filter {
             limit: 50,
             ..Filter::default()
@@ -328,7 +328,7 @@ impl Ward {
 
     /// Sends the result `count` of `given`, who was born on the day of the twins, to a face that maps
     /// results and reads what is open about a number where the intake writes it.
-    async fn result(&self, count: u8, given: &str) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn result(&self, count: u8, given: &str) -> Result<String, Box<dyn Error>> {
         let result = String::from_utf8(super::handed_on::result(count, (given, "19920304"))?)?;
         let result = result.replace("|19920304|M", "|19920304|F");
         let (running, lane) = (&self.desk.running, super::face_settings(true));
@@ -371,7 +371,7 @@ impl Ward {
     }
 
     /// Has the number wait for a person since `days` and an hour ago.
-    async fn parked_since(&self, days: i32) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn parked_since(&self, days: i32) -> Result<(), Box<dyn Error>> {
         sqlx::query(
             "UPDATE inbound_work SET updated_at = now() - $1 * interval '1 day' - interval '1 hour'",
         )
@@ -382,7 +382,7 @@ impl Ward {
     }
 
     /// Dismisses what is asked about the number, and works.
-    async fn dismiss(&self) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn dismiss(&self) -> Result<(), Box<dyn Error>> {
         let (source_id, tenant, entity) =
             sqlx::query_as("SELECT source_id, tenant, entity_key FROM inbound_work")
                 .fetch_one(self.desk.inbox.pool())
@@ -422,7 +422,7 @@ struct Told {
 impl Told {
     /// Has whoever wants to know of parked records notified of those of `ward`, whose intake keeps a
     /// record as long as `kept`.
-    async fn open(ward: &Ward, kept: Option<Duration>) -> Result<Self, Box<dyn Error>> {
+    pub(super) async fn open(ward: &Ward, kept: Option<Duration>) -> Result<Self, Box<dyn Error>> {
         let store = &ward.desk.store;
         let hook = MockServer::start().await;
         Mock::given(matchers::method("POST"))

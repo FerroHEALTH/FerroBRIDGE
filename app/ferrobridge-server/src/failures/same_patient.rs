@@ -52,8 +52,15 @@ pub(crate) const REFUSED_THERE: &str = "refused-as-another-patient";
 /// The reason code of a message that is held because the patient index decides whose its number is.
 pub(crate) const DECIDED_IN_THE_INDEX: &str = "number-decided-in-the-patient-index";
 
+/// The reason code of a question about whose a number is, once the message that asked it is cleared.
+pub(crate) const STILL_IN_QUESTION: &str = "number-still-in-question";
+
+/// What [`STILL_IN_QUESTION`] asks of a person.
+pub(crate) const CLEARED_ASKS: &str = "the message that asked whose this patient number is waited longer than [inbound] parked_body_retention and is cleared. What it said is not stored, and nobody said yet whose the number is. Until you dismiss this, a message under this number waits here unless it is beyond doubt of the patient who has the number, and a result that differs from that patient is held. Look whose number it is. Two persons: give the second one a number of their own at the source, and have their registration sent again under it, their held results too. Then dismiss this. One patient: dismiss this, then have the registration sent again. Dismissing drops the registrations that wait here, so have those sent again as well";
+
 /// Every reason code of a registration with which it is open whose its number is.
-pub(crate) const OPEN_QUESTIONS: [&str; 6] = [
+pub(crate) const OPEN_QUESTIONS: [&str; 7] = [
+    STILL_IN_QUESTION,
     NUMBER_OF_ANOTHER_PERSON,
     WAITS,
     DEATH_WAITS,
@@ -89,9 +96,13 @@ const INDEX_ASKS: [(&str, &str); 5] = [
 /// Returns the reason code and what is asked of a person for a registration parked for `reason`,
 /// `None` for one about something else than whose its number is.
 pub(crate) fn asks_of(reason: &str) -> Option<(&'static str, &'static str)> {
-    std::iter::once((NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS))
-        .chain(INDEX_ASKS)
-        .find(|(code, _)| *code == reason)
+    [
+        (NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS),
+        (STILL_IN_QUESTION, CLEARED_ASKS),
+    ]
+    .into_iter()
+    .chain(INDEX_ASKS)
+    .find(|(code, _)| *code == reason)
 }
 
 /// Whether the patient index keeps what is parked for `reason`, so that it is sent again.
@@ -123,7 +134,7 @@ pub(crate) async fn asked_whose(
     .fetch_all(pool)
     .await?;
     let asked = codes.iter().map(|code| match code.as_str() {
-        NUMBER_OF_ANOTHER_PERSON => Asked::Here,
+        NUMBER_OF_ANOTHER_PERSON | STILL_IN_QUESTION => Asked::Here,
         DEATH_REFUSED | REFUSED_THERE => Asked::Nobody,
         _ => Asked::InTheIndex,
     });

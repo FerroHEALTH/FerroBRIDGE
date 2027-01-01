@@ -547,6 +547,7 @@ export const en = {
                 'death-waits-for-the-patient-index': 'The patient died. This waits for the answer in the patient index',
                 'needs-a-number-of-their-own': 'This person needs a number of their own',
                 'refused-as-another-patient': 'The patient index refused this as another patient',
+                'number-still-in-question': 'Whose number this is was never answered, and the message is gone',
                 'death-before-its-correction': 'The patient died, and the patient index did not take it',
                 'number-decided-in-the-patient-index': 'Held until the patient index says whose number it is',
             } as Record<string, string>,
@@ -557,6 +558,8 @@ export const en = {
                     'The death is in no record yet. Have it answered at once in FerroPIX, under Same patient?, not here. A correction is not taken before that. Two persons: give the second one a number of their own at the source, and dismiss this.',
                 'needs-a-number-of-their-own':
                     'A data steward said in FerroPIX that this is another patient than the one who has the number. Give this person a number at the source, have what came for them sent again under it, their held results too, and dismiss this.',
+                'number-still-in-question':
+                    'The message that asked this waited too long and was cleared. Look whose number it is. Two persons: give the second one a number of their own at the source, have their registration and held results sent again under it, and dismiss this. One patient: dismiss this, then have the registration sent again. Dismissing drops the registrations that wait here: have those sent again too.',
                 'refused-as-another-patient':
                     'Nothing of this is stored, and nobody is asked in FerroPIX. The patient who has this number differs in given name and in birth date or sex. One patient: have the source send the new name first, with the birth date and sex as FerroPIX has them, then the rest. Two persons: give the second one the right number. Then dismiss this.',
                 'death-before-its-correction':

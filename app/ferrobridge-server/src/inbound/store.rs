@@ -22,10 +22,11 @@ use uuid::Uuid;
 use super::asks::NUMBER_IN_QUESTION;
 use super::bodies::Body;
 use super::bodies::{body_context, clear_bodies};
+use super::cleared;
 use super::event::{Change, Event};
 use super::order::note_applied;
 use super::question::{LOOKS_AGAIN, answered};
-use crate::failures::same_patient::asks_of;
+use crate::failures::same_patient::{STILL_IN_QUESTION, asks_of};
 use crate::failures::{Failed, Link, REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
@@ -373,6 +374,14 @@ impl InboxStore {
         holder: Uuid,
         returned: Returned,
     ) -> Result<Outcome, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        // Whatever else fails under a number in question, the question stays what is asked.
+        let returned = match returned {
+            Returned::Park(_) if cleared::is_open(&mut *tx, &item.key).await? => {
+                Returned::Park(STILL_IN_QUESTION.into())
+            }
+            returned => returned,
+        };
         let removal = match &returned {
             Returned::Removed => Some(REMOVED_ASKS),
             Returned::StillHeld => Some(STILL_HELD_ASKS),
@@ -390,7 +399,6 @@ impl InboxStore {
             Returned::Await => ("defer", LOOKS_AGAIN, Some(NUMBER_IN_QUESTION.into())),
             Returned::AwaitIndex(reason, again) => ("await", again.unwrap_or(LOOKS_AGAIN), reason),
         };
-        let mut tx = self.pool.begin().await?;
         let kept: Option<(bool, Option<Uuid>)> = sqlx::query_as(GIVEN_BACK)
             .bind(item.key.source_id)
             .bind(&item.key.tenant)
@@ -438,7 +446,12 @@ impl InboxStore {
                 let (code, asks) = asks_of(reason)
                     .or_else(|| super::asks::of(reason))
                     .unwrap_or((crate::failures::PARKED, reason));
-                (code, asks, State::Parked)
+                let state = if code == STILL_IN_QUESTION {
+                    State::NeedsDecision
+                } else {
+                    State::Parked
+                };
+                (code, asks, state)
             })
         };
         if same == Some(true)
