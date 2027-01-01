@@ -82,6 +82,21 @@ impl Stated {
             && !is_other_sex
     }
 
+    /// Whether the given names of the one of this and `other` that states fewer stand in the other one
+    /// in the same order, a letter by itself for the name it begins.
+    pub(super) fn is_in_order_of(&self, other: &Self) -> bool {
+        let (this, other) = (self.names(), other.names());
+        let (few, all) = if this.len() <= other.len() {
+            (this, other)
+        } else {
+            (other, this)
+        };
+        let begins = |one: &str, other: &str| one.chars().count() == 1 && other.starts_with(one);
+        let mut all = all.into_iter();
+        few.into_iter()
+            .all(|one| all.any(|other| one == other || begins(one, other) || begins(other, one)))
+    }
+
     /// Whether this says of `asked` what it does not say of `holder`: the given names or the birth
     /// date of the one, where the other one has different ones.
     fn tells_from(&self, asked: &Self, holder: &Self) -> bool {

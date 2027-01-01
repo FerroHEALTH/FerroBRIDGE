@@ -306,10 +306,10 @@ impl Stated {
         self.is_named_as(held).is_some() || self.is_born_as(held).is_some()
     }
 
-    /// Whether the given name, the birth date and the sex are the same as those of `held` wherever
-    /// both state them, and one of the first two is stated by both.
+    /// Whether the given names in their order, the birth date and the sex are the same as those of
+    /// `held` wherever both state them, and one of the first two is stated by both.
     fn is_the_same_as(&self, held: &Self) -> bool {
-        self.can_be_told_from(held) && self.can_be(held)
+        self.can_be_told_from(held) && self.can_be(held) && self.is_in_order_of(held)
     }
 
     /// Whether this and `other`, two patients under one number, are one patient who stands there
@@ -871,6 +871,8 @@ mod tests {
         for (nth, (given, birth, sex, is_same)) in [
             (&["Anna", "Maria"][..], "1940-01-01", "female", true),
             (&["Maria"], "1940", "unknown", true),
+            (&["Maria", "Anna"], "1940-01-01", "female", false),
+            (&["M.A."], "1940-01-01", "female", false),
             (&["A.M."], "1940-01-01", "female", true),
             (&["Anna"], "", "female", true),
             (&[], "1940-01-01", "female", true),

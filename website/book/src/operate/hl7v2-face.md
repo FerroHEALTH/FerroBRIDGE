@@ -944,7 +944,8 @@ faster than the bridge applies them, as when an interface engine sends what it k
     Dismiss it last: once it is closed, a result that shares the given name or the birth date with the patient who has the number goes into
     the record of that patient.
   - Until the entry is closed, a message that differs in the given name, the birth date **or** the sex from the patient who has the
-    number is not stored, and neither is one without a given name and a birth date. It is answered `AE` and listed as
+    number is not stored, and neither is one that has the same given names in another order, as a twin can, or one without a given name
+    and a birth date. It is answered `AE` and listed as
     `number-decided-in-the-patient-index`. A merge of that number waits, and so does a death that is not beyond doubt of the patient who
     has it.
   - A refused message that registers or updates another person whole (such as A01, A08, or an A31 that states a death) still has FerroPIX
