@@ -21,6 +21,7 @@ use ferrobridge_server::identity::death::DeathRecord;
 use ferrobridge_server::identity::placed::{self, Issuer, Key, Record};
 use ferrobridge_server::inbound::store::{InboxStore, WorkKey};
 use ferrobridge_server::sources::Sources;
+use ferrobridge_server::store::Store;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -38,12 +39,14 @@ pub(super) struct Desk {
     /// The face.
     pub(super) running: Running,
     /// The intake.
-    inbox: InboxStore,
+    pub(super) inbox: InboxStore,
     /// What a person has to look at.
-    queue: Arc<Queue>,
+    pub(super) queue: Arc<Queue>,
     /// The senders the face knows.
-    sources: Arc<Sources>,
-    /// The state store and its secrets, held so they stay.
+    pub(super) sources: Arc<Sources>,
+    /// The state store.
+    pub(super) store: Store,
+    /// Its database and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
 }
 
@@ -51,15 +54,15 @@ pub(super) struct Desk {
 #[derive(Clone, Copy)]
 pub(super) struct Adt<'a> {
     /// The trigger.
-    event: &'a str,
+    pub(super) event: &'a str,
     /// The minute, which is also its number.
-    minute: u8,
+    pub(super) minute: u8,
     /// PID-7 and PID-8, and what follows them.
-    born: &'a str,
+    pub(super) born: &'a str,
     /// PID-29 and PID-30.
-    died: &'a str,
+    pub(super) died: &'a str,
     /// PV1-19.
-    visit: &'a str,
+    pub(super) visit: &'a str,
 }
 
 impl Desk {
@@ -101,7 +104,8 @@ impl Desk {
             inbox,
             queue,
             sources,
-            _state: Box::new((postgres, store, secrets)),
+            store,
+            _state: Box::new((postgres, secrets)),
         }))
     }
 

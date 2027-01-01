@@ -16,8 +16,8 @@
 
 use ferrobridge_operator_api::etl::{RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
-    Answer, Answered, Assign, Failure, Lane, Merge, Move, Moved, Note, OutcomeKind, Page, Retry,
-    Says, Settle, Settled, State,
+    Answer, Answered, Assign, Because, Failure, HasOnePatient, Lane, Merge, Move, Moved, Note,
+    OutcomeKind, Page, Retry, Says, Settle, Settled, State,
 };
 use ferrobridge_operator_api::inbound::{NoticeKind, PatientsToLookAt};
 use ferrobridge_operator_api::operator::Listed;
@@ -139,6 +139,22 @@ impl From<Settling> for Settle {
             reason: settling.reason,
         }
     }
+}
+
+/// Why the number of each selected failure has one patient now.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(anyone)]
+pub struct Releasing {
+    /// The selected failures.
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<u64>,
+    /// Which of the two it is, as the operator API spells it.
+    #[validate(required, one_of(["other-has-own-number", "was-one-patient"]))]
+    pub because: String,
+    /// Why, in one short line.
+    #[validate(required, max_length(200))]
+    pub reason: String,
 }
 
 /// An assignment of the failures an operator selected.
@@ -484,6 +500,31 @@ pub async fn same_patient(
         &settled,
         "failures-same-patient",
         "failures-same-patient-some",
+    ))
+}
+
+/// `POST /failures/one-patient-now`: says of each selected failure, dismissed while it asked whose a
+/// number is, why the number has one patient now.
+///
+/// # Errors
+/// Fails with a 422 for another word than the two, and with the status of a refusal.
+pub async fn one_patient_now(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    Valid(releasing): Valid<Releasing>,
+) -> laravel::Result<Response> {
+    let because = filter_word::<Because>(Some(&releasing.because))?.or_abort(422)?;
+    let said = HasOnePatient {
+        ids: releasing.ids,
+        because,
+        reason: releasing.reason,
+    };
+    let settled = done(&bridge, &token, ("one-patient-now", &said)).await;
+    let settled = settled.map_err(|error| refused(&error))?;
+    Ok(settled_notice(
+        &settled,
+        "failures-one-patient-now",
+        "failures-one-patient-now-some",
     ))
 }
 

@@ -33,7 +33,7 @@ const OTHER_EHR: &str = "0c1d2e3f-0000-4000-8000-00000000000e";
 
 /// A result with an order of its own, by its number `count`, of the patient `given`, born on
 /// `birth`.
-fn result(count: u8, (given, birth): (&str, &str)) -> Result<Vec<u8>, Box<dyn Error>> {
+pub(super) fn result(count: u8, (given, birth): (&str, &str)) -> Result<Vec<u8>, Box<dyn Error>> {
     let text = String::from_utf8(oru_r01(&format!("MSG-ON-{count}")))?;
     let text = text
         .replace("Synthetic^Sam^", &format!("Synthetic^{given}^"))

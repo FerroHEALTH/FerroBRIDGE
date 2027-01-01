@@ -23,6 +23,7 @@ pub mod holder;
 pub mod index;
 pub mod merged;
 pub mod subscription;
+mod surely;
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -239,7 +239,36 @@ test('a registration that waits for the answer in the patient index', async ({ p
     ).toBeVisible();
     await expect(page.getByText('The bridge sends it again by itself')).toBeVisible();
     await expect(page.getByRole('button', { name: 'One patient' })).toHaveCount(0);
+    await expect(page.getByText('One of these messages says that the patient died.')).toBeVisible();
     await capture(page, 'failure-waits-for-the-index');
+});
+
+test('a dismissed question about a number that still holds results', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3123');
+    await expect(page.getByText('Results under this number can still be held')).toBeVisible();
+    await expect(page.getByText('Two persons: once the other one has a number of their own')).toBeVisible();
+    await expect(page.getByText('One patient all the time: choose')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'They were one patient' })).toBeVisible();
+    await capture(page, 'failure-dismissed-holds-results');
+    await page.getByRole('button', { name: 'Other has own number' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByText('Does the other person have a number of their own?')).toBeVisible();
+    await dialog.getByRole('textbox').fill('Checked with the ward');
+    const sent = page.waitForRequest((request) => request.url().endsWith('/failures/one-patient-now'));
+    await dialog.getByRole('button', { name: 'They have their own number' }).click();
+    expect((await sent).postDataJSON()).toEqual({
+        ids: [3123],
+        reason: 'Checked with the ward',
+        because: 'other-has-own-number',
+    });
+});
+
+test('two merges into each other', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3140');
+    await expect(page.getByText('Dismiss the entry of the number that stays first')).toBeVisible();
+    await capture(page, 'failure-merges-into-each-other');
 });
 
 test('a merge that waits for an operator', async ({ page }) => {

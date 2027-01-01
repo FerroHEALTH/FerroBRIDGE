@@ -4,7 +4,9 @@
 //! A patient event that waits for a person: what the console says once a merge stays behind, and
 //! once two people were said to be one patient.
 
-use ferrobridge_operator_api::failures::{Failure, Merge, OutcomeKind, Retry};
+use ferrobridge_operator_api::failures::{
+    Because, Failure, HasOnePatient, Merge, OutcomeKind, Retry,
+};
 use laravel::testing::MakesHttpRequests as _;
 use wiremock::matchers::{body_json, method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -57,6 +59,44 @@ async fn one_patient_is_said_with_its_reason_and_a_message_is_asked_for_again() 
             .cookie(SESSION_COOKIE, &session)
             .await;
         said.assert_session_has("notice", notice);
+    }
+}
+
+#[tokio::test]
+async fn why_a_number_has_one_patient_goes_to_the_bridge() {
+    for (because, outcome, notice) in [
+        (
+            Because::OtherHasOwnNumber,
+            OutcomeKind::Done,
+            "failures-one-patient-now",
+        ),
+        (
+            Because::WasOnePatient,
+            OutcomeKind::Closed,
+            "failures-one-patient-now-some",
+        ),
+    ] {
+        let console = Console::start().await.expect("the console starts");
+        let (session, _) = console.sign_in().await.expect("the operator signs in");
+        let said = HasOnePatient {
+            ids: vec![41],
+            because,
+            reason: String::from("checked with the ward"),
+        };
+        Mock::given(method("POST"))
+            .and(path("/operator/failures/one-patient-now"))
+            .and(body_json(&said))
+            .respond_with(ResponseTemplate::new(200).set_body_json(settled(&[(41, outcome)])))
+            .expect(1)
+            .mount(&console.bridge)
+            .await;
+        let answered = console
+            .app
+            .post("/failures/one-patient-now")
+            .json(&said)
+            .cookie(SESSION_COOKIE, &session)
+            .await;
+        answered.assert_session_has("notice", notice);
     }
 }
 

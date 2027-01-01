@@ -301,6 +301,14 @@ impl Queue {
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
+        let holds_results: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM failure f JOIN inbound_work w ON w.source_id = f.inbound_source \
+               AND w.tenant = f.inbound_tenant AND w.entity_key = f.inbound_entity \
+             WHERE f.id = $1 AND w.told_apart_at IS NOT NULL AND f.state IN ('resolved', 'dismissed'))",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
         let history: Vec<(String, String, Option<String>, Option<String>)> =
             sqlx::query_as(concat!(
                 "SELECT to_char(at AT TIME ZONE 'UTC', ",
@@ -346,6 +354,7 @@ impl Queue {
             merge,
             behind,
             sent_again_at,
+            holds_results,
         }))
     }
 
@@ -372,8 +381,10 @@ impl Queue {
         };
         let waiting = crate::inbound::order::behind(&mut *self.pool.acquire().await?, &key).await?;
         let messages = waiting.messages.saturating_add(waiting.joining);
-        let behind = (messages > 0).then(|| Behind {
+        let behind = (messages > 0 || waiting.deaths_gone > 0).then(|| Behind {
             messages: messages.cast_unsigned(),
+            deaths: waiting.deaths.cast_unsigned(),
+            deaths_gone: waiting.deaths_gone.cast_unsigned(),
             merges: waiting
                 .merges
                 .saturating_add(waiting.joining)

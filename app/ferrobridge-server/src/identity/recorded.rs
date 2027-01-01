@@ -43,6 +43,12 @@ impl Recorded {
     pub const fn event(self) -> Timestamp {
         self.event
     }
+
+    /// Returns when the message was made, `None` when it does not say.
+    #[must_use]
+    pub const fn made(self) -> Option<Timestamp> {
+        self.made
+    }
 }
 
 impl From<Timestamp> for Recorded {

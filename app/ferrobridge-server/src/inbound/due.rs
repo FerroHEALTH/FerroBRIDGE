@@ -27,7 +27,8 @@ static WORK: LazyLock<String> = LazyLock::new(|| {
         order: "next_at",
         limit: "$3",
         mark: "state = 'running', holder = $1, \
-               leased_until = now() + $2 * interval '1 millisecond', updated_at = now()",
+               leased_until = now() + $2 * interval '1 millisecond', merges_in = NULL, \
+               merges_into = NULL, updated_at = now()",
         returning: "claimed.source_id, claimed.tenant, claimed.entity_key, \
                     claimed.generation, claimed.change, claimed.attempts, \
                     claimed.event_id, \

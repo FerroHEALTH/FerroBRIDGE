@@ -113,6 +113,14 @@ export const en = {
             title: `Recorded as one patient for ${count} of the selected failures`,
             description: 'The others are closed, or are open for another reason.',
         }),
+        'failures-one-patient-now': () => ({
+            title: 'Recorded: this number has one patient',
+            description: 'Have the held results of that patient sent again.',
+        }),
+        'failures-one-patient-now-some': (count: number) => ({
+            title: `Recorded for ${count} of the selected failures`,
+            description: 'The others are still open, or nothing is held for them any more.',
+        }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? 'Assigned 1 failure' : `Assigned ${count} failures`,
         }),
@@ -468,6 +476,16 @@ export const en = {
             line: 'The given name and the birth date both differ from the patient index. Say this only when you checked who has the number: what is sent goes into the record of that patient. For a registration, the patient index then shows this name and birth date instead of the ones it has.',
             confirm: 'One patient',
         },
+        otherHasOwnNumber: {
+            title: () => 'Does the other person have a number of their own?',
+            line: 'Say this once their registration and their results come in under that number. Results under this number are then stored as before, also those without a name.',
+            confirm: 'They have their own number',
+        },
+        wasOnePatient: {
+            title: () => 'Were the two one patient?',
+            line: 'Say this only when you checked who has the number. Results under it are then stored as before, also those without a name.',
+            confirm: 'They were one patient',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? 'Assign 1 failure' : `Assign ${count} failures`),
             line: 'Who looks into the selected failures.',
@@ -500,6 +518,11 @@ export const en = {
                 const among = merges === 1 ? '1 of them is a merge' : `${merges} of them are merges`;
                 return merges === 0 ? waiting : messages === 1 ? '1 merge waits' : `${waiting}, ${among}`;
             },
+            death: (deaths: number) =>
+                `${deaths === 1 ? 'One of these messages says' : `${deaths} of these messages say`} that the patient died. That death is not in the patient index yet, so have this answered at once.`,
+            gone: 'The bridge no longer has what waited here',
+            deathGone: (deaths: number) =>
+                `${deaths === 1 ? 'A message that said' : `${deaths} messages that said`} that the patient died waited here too long, and the bridge cleared ${deaths === 1 ? 'it' : 'them'}. That death is not in the patient index. Look whose the number is, and have the source send ${deaths === 1 ? 'the message' : 'the messages'} again.`,
             merge: 'They are about the same patient number. Dismissing drops this message alone. A merge then stays here, for a decision of its own. Retry and One patient also apply the merge, which puts two patients together.',
             updates: 'They are about the same patient number, and go on once this is retried or dismissed.',
         },
@@ -515,6 +538,8 @@ export const en = {
                     'One of the two patients was not registered in time. Look whether both are registered.',
                 'merge-older-than-applied':
                     'The merge is older than what was applied about the number that ends, which can be of somebody else by now.',
+                'merges-into-each-other':
+                    'The source says of each of the two numbers that it goes into the other one. Dismiss the entry of the number that stays first, and then retry the entry of the number that ends.',
                 'merge-behind-discarded': 'A message about one of the two numbers was dismissed before it.',
                 'merge-number-changed-since':
                     'After this merge came, a patient with another given name or birth date was sent to the patient index under the number it goes into, or a message that leaves one of them out. That number can be of somebody else by now.',
@@ -533,6 +558,14 @@ export const en = {
             registration:
                 'Look whose number it is. One patient: say so here, and the bridge registers this name and birth date. Two persons: give the second one a number of their own at the source, and dismiss this. Never write them over the first one in the patient index.',
         },
+        holdsResults: {
+            title: 'Results under this number can still be held',
+            line: 'A result is stored only when it has the same first given name as the patient who has the number, and nothing else differs. The bridge asked whose the number is, and results of the other person can still come in under it.',
+            own: 'Other has own number',
+            ownLine: 'Two persons: once the other one has a number of their own, choose “Other has own number”. Results without a name are then stored again.',
+            one: 'They were one patient',
+            oneLine: 'One patient all the time: choose “They were one patient”. Results without a name are then stored again.',
+        },
         index: {
             again: 'The bridge sends it again by itself',
             title: {
@@ -540,16 +573,19 @@ export const en = {
                 'death-waits-for-the-patient-index': 'The patient died. This waits for the answer in the patient index',
                 'needs-a-number-of-their-own': 'This person needs a number of their own',
                 'refused-as-another-patient': 'The patient index refused this as another patient',
+                'number-still-in-question': 'Whose number this is was never answered, and the message is gone',
                 'death-before-its-correction': 'The patient died, and the patient index did not take it',
                 'number-decided-in-the-patient-index': 'Held until the patient index says whose number it is',
             } as Record<string, string>,
             fix: {
                 'waits-for-the-patient-index':
-                    'Answer it in FerroPIX, under Same patient?, not here. One patient: it is stored then. Two persons: give the second one a number of their own at the source, and dismiss this.',
+                    'Answer it in FerroPIX, under Same patient?, not here. One patient: it is stored then, and a name or birth date that was recorded later stays. Two persons: give the second one a number of their own at the source, and dismiss this.',
                 'death-waits-for-the-patient-index':
                     'The death is in no record yet. Have it answered at once in FerroPIX, under Same patient?, not here. A correction is not taken before that. Two persons: give the second one a number of their own at the source, and dismiss this.',
                 'needs-a-number-of-their-own':
                     'A data steward said in FerroPIX that this is another patient than the one who has the number. Give this person a number at the source, have what came for them sent again under it, their held results too, and dismiss this.',
+                'number-still-in-question':
+                    'The message that asked this waited too long and was cleared. Look whose number it is. Two persons: give the second one a number of their own at the source, have their registration and held results sent again under it, and dismiss this. One patient: dismiss this, then have the registration sent again. Dismissing drops the registrations that wait here: have those sent again too.',
                 'refused-as-another-patient':
                     'Nothing of this is stored, and nobody is asked in FerroPIX. The patient who has this number differs in given name and in birth date or sex. One patient: have the source send the new name first, with the birth date and sex as FerroPIX has them, then the rest. Two persons: give the second one the right number. Then dismiss this.',
                 'death-before-its-correction':
@@ -639,6 +675,7 @@ export const en = {
             'names-an-allergen': 'It names an allergen',
             'says-there-is-none': 'It says there is no allergy',
             'same-patient': 'Both are one patient',
+            'has-one-patient': 'The number has one patient',
         },
         unassigned: 'Assignment taken away',
         by: (at: string, who: string) => `${at} by ${who}`,
@@ -1132,6 +1169,7 @@ export const en = {
             'failures-note': 'Add note',
             'failures-retry': 'Retry',
             'failures-same-patient': 'One patient',
+            'failures-one-patient-now': 'Number has one patient',
             import: 'Import',
             'notifications-test': 'Test notifications',
             reconcile: 'Reconcile',

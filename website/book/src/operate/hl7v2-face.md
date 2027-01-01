@@ -876,7 +876,7 @@ faster than the bridge applies them, as when an interface engine sends what it k
   Settle the registration it waits for, and retry the merge.
 - A merge waits while an operator is asked whose one of its two numbers is (`number-of-another-person`), from whichever source that
   message came. It has no entry of its own then: the entry of the number counts it among what waits behind it. The correction, or
-  "One patient", starts it by itself. When you discard the message in question, a merge that came before that and does not name the patient
+  "One patient", starts it by itself. It waits too while a worker applies a registration under the number it goes into. When you discard the message in question, a merge that came before that and does not name the patient
   it goes into, by a given name and a birth date, is parked as `merge-behind-discarded`, also when a later message about the number was applied. When the bridge cleared that message meanwhile (`parked_body_retention`), the merge is parked as
   `merge-number-in-question`, and a later message about the number that is applied starts it still. When none comes, discard the entry of the
   number first, and retry the merge after that. A retry before that only has it wait again.
@@ -899,11 +899,30 @@ faster than the bridge applies them, as when an interface engine sends what it k
 - A merge into a number that nobody sent a registration of is refused by the identity source. It is parked at once, as `feed-refused`.
   Send the registration, and retry the merge.
 - A message about a patient that is refused holds the later ones about the same patient number, a merge too, since the refusal can
-  mean that the number is somebody else's. The entry says how many messages wait behind it, and how many of them are merges.
+  mean that the number is somebody else's. The entry says how many messages wait behind it, how many of them are merges, and how many say
+  that the patient died.
+- While a person is asked whose a number is, an update that is beyond doubt of the patient who has it does not wait, a death too. Its given
+  names in their order, family names, whole birth date and sex are those of the one active patient whom the patient index has under the number, and the
+  index states all of them. It waits when one of these is left out, when the birth date is 1 January, when it or the index says that the patient
+  was born with others and the birth order is not the same, when it can be of the person of the refused message as well (nothing that both state of the given names, the birth date and the sex differs), when an update
+  recorded later passed already, and when it came after a merge that waits.
+  - A death that waits needs you at once. The entry says it, and a [notice](configuration.md#notifications) goes out for it when a
+    destination is set, also when one went out for the entry before.
+  - After "one patient", the patient index shows what the source recorded last (EVN-2, else MSH-7). When that is a message that did not
+    wait, its name and birth date are put back after the refused ones, one after the other, so a typing error that is put right since does
+    not stay. Your patient index shows the older name for a moment. When one of the two messages does not say when it was recorded, the name,
+    the birth date and the sex of the refused one stay: have the source send the right message once more. A death stays in each case. After
+    "another patient" nothing of it changes.
+  - A message that can be of the patient who has the number never closes the question about the other person. Two children born on one day,
+    who share a name or not, and a father and a son of one name are asked about until you answer. Only a refused message that leaves out
+    the given name or the birth date is put right by one that states both and differs from it in nothing.
+- When you discard a message, the next one goes on and is judged by itself. A merge behind the discarded message is never applied
+  without you: it is parked as `merge-behind-discarded` once it is next.
 - A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right, and with a given name and a birth date
   where the refused message had them. EVN-2 may be the time it had at first. The bridge applies it
   in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
-  another person, changes nothing. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
+  another person, changes nothing. While a person is asked whose the number is, neither does a message with the name and the birth date of the
+  patient who has it, such as a son of the same name. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
   say whose number it is.
 - When a merge that ends the number waits behind the refused message, the number can be somebody else's after it, such as a twin's. So a
   later message with another given name or another birth date than the refused one is no correction then, and the entry stays open for
@@ -919,11 +938,15 @@ faster than the bridge applies them, as when an interface engine sends what it k
   announces a change of the patient (ITI-93), and by itself after 15 minutes, then ever later up to once a day, for 30 days. Its record
   is kept as long, also past `parked_body_retention`. After that, a retry sends it.
   - One patient: FerroPIX takes the registration, and the entry closes.
-  - Two persons: the entry becomes `needs-a-number-of-their-own`. Give the second person a number of their own at the source, have what
-    came for them sent again under it, and dismiss the entry.
+  - Two persons: the entry becomes `needs-a-number-of-their-own`, and the bridge keeps their registration until you dismiss it or
+    `parked_body_retention` is over. The entry then stays open as `number-still-in-question`. It stores nothing of it by itself. Give the second person a number of their own at the source, have what
+    came for them sent again under it, their results too, since the bridge has no copy of a result it answered `AE`. Then dismiss the entry.
+    Dismiss it last, and then [say why the number has one patient](#after-a-question-is-dismissed).
   - Until the entry is closed, a message that differs in the given name, the birth date **or** the sex from the patient who has the
-    number is not stored, and neither is one without a given name and a birth date. It is answered `AE` and listed as
-    `number-decided-in-the-patient-index`. A merge and a death of that number wait.
+    number is not stored, and neither is one that does not state the same first given name, written out: a device that sends no name, a
+    temporary name, a later given name alone, an initial, or the same names in another order, as a twin can have. It is answered `AE` and listed as
+    `number-decided-in-the-patient-index`. A merge of that number waits, and so does a death that is not beyond doubt of the patient who
+    has it.
   - A refused message that registers or updates another person whole (such as A01, A08, or an A31 that states a death) still has FerroPIX
     asked. What else it says is stored when the source sends it again after the answer. A result, or a message that leaves out a detail
     the patient index holds, asks nobody: have the source register the person whole first, as with an A31.
@@ -933,14 +956,18 @@ faster than the bridge applies them, as when an interface engine sends what it k
   - While a death waits for a data steward, a correction is not taken: an A31 waits behind the death, and an A01 or A08 with one
     difference is answered `AE` and has to be sent again after the answer. When the death cannot wait, have the data steward answer at
     once.
-  - After "one patient" for a refused message that states a death, have that message sent again before any other message of the patient.
-    An A08 without PID-30 that comes first takes the death out of the patient index.
+  - After "one patient" for a refused message that states a death, the bridge knows the death as one of the patient who has the number. A
+    later A08 without PID-30 leaves it in the patient index, and PID-30 `N` or `""` takes it out. Have the refused message sent again all
+    the same: what else it says is stored then.
   - A death that FerroPIX does not keep, under a number of an `authoritative` domain, reads `death-before-its-correction`: send the
     correction first, then the death in a new message.
   - The correction for these last two can be an A01, A08 or A31. An A01 or A08 is answered `AE`, since one thing still differs, and
     FerroPIX is sent the registration in it. Send it again after that, and it is stored whole.
   - A merge of a patient who is another person stays a question for an operator here, since FerroPIX does not ask about it.
 - A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
+- A message whose time there lies more than 15 minutes after its arrival is taken as one without a time: it is applied in the order it came
+  in, and holds back nothing that comes later. The answer has a warning at that field. Correct the clock of the sender, or the `time_zone` of
+  its source.
 - An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".
   When the merge does not say in full whom it goes into, or your patient index offers no search, the console repeats both numbers and asks you to
   confirm that you compared them. When something came about the number it goes into since you looked, nothing is applied and you look again.
@@ -953,7 +980,25 @@ faster than the bridge applies them, as when an interface engine sends what it k
   until one that states both is applied. A retry
   of a merge behind such a message asks this first.
 - After `[inbound] parked_body_retention` (7 days unless set) the bridge clears the records that wait there. When a merge was among them, the
-  history of the entry says so: do the merge in the patient index by hand, or let the sender send it again.
+  history of the entry says so: do the merge in the patient index by hand, or let the sender send it again. When a death was among them, the
+  history and the entry say so until the entry is closed: that death is in no record, so have the source send the message again. A
+  [notice](configuration.md#notifications) goes out a day before, or at half the time when you keep them for less than two days. An entry
+  that the bridge sends again by itself (`waits-for-the-patient-index`) keeps its records until that ends.
+- An entry that asks whose a number is stays open when its message is cleared, as `number-still-in-question`. No later message closes
+  it: the bridge cannot tell any more whom it was about. A message that is beyond doubt of the patient who has the number is applied,
+  every other one under the number waits, and a result that does not state the same first given name as that patient, or differs in the birth date or the sex, is not stored. Look whose number it is:
+  - Two persons: give the second one a number of their own at the source, have their registration sent again under it, and their held
+    results too. Then dismiss the entry.
+  - One patient: dismiss the entry, then have the registration sent again.
+  - Dismissing drops the registrations that wait there, so have those sent again as well. A merge that waits there keeps its entry. When
+    one of them says that the patient died, the history says that this death is in no record.
+- <a id="after-a-question-is-dismissed"></a>After you dismiss an entry that asked whose a number is, results under that number are compared
+  as strictly as before: the other person can still be sent under it. Results without a name stay held, also those of the patient who has the
+  number, and so is a FHIR write that names its patient by the number alone. The dismissed entry says so, and ends it when you choose one of two:
+  - **Other has own number**, once the other person is registered under a number of their own and their results come in under it.
+  - **They were one patient**, when you found that the two were one all the time.
+
+  A question that you dismissed before v0.0.52 holds nothing.
 
 The sender has read `AA` in each case: the message is stored, and a merge that is parked is not lost. Until
 it is applied, the identity source knows two patients.

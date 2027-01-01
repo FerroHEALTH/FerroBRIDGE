@@ -36,11 +36,12 @@ use crate::hl7v2::{Face, Routed, times};
 use crate::identity::claims::Claim;
 use crate::identity::death::{DeathRecord, Detail};
 use crate::identity::message::MessageKey;
-use crate::identity::placed::{self, Digest, Issuer, Key};
+use crate::identity::placed::{self, Digest, Key};
 use crate::identity::recorded::Recorded;
 use crate::identity::store::StoreError;
 use crate::identity::visit::VisitRecord;
 use crate::inbound::store::Accepted;
+use crate::inbound::told::note_asked;
 
 /// Why a message is not handed on to the patient index.
 const WITHHELD: (&str, &str) = (
@@ -80,6 +81,9 @@ const LATE_MERGE: &str = "the bridge took a newer message about this number alre
 /// What the sender is told of a message that is older than what the bridge has of its patient.
 const OLDER: &str = "the bridge has a newer message about this patient, by the time in this field, so nothing of this message goes to the patient index: to correct the patient, send the message again with the time of the correction here";
 
+/// What the sender is told of a message whose time lies ahead of its arrival.
+const AHEAD: &str = "the time in this field has not come yet, so the bridge does not go by it: this message counts as the newest about the patient now, and a later one is not held back by it. Correct the clock of the sender or the time_zone of the source";
+
 /// What of a message did not reach the patient index, or left it.
 enum Unsent {
     /// Nothing was handed on, since the message leaves this field out.
@@ -105,6 +109,8 @@ pub(super) struct Admitted {
     pub(super) key: Option<String>,
     /// What did not reach the patient index.
     unsent: Option<Unsent>,
+    /// The field whose time lies ahead of the arrival of the message.
+    ahead: Option<Location>,
 }
 
 impl Admitted {
@@ -116,6 +122,7 @@ impl Admitted {
             death,
             key: None,
             unsent: None,
+            ahead: None,
         }
     }
 
@@ -123,6 +130,9 @@ impl Admitted {
     pub(super) fn tell(&self, tally: &mut Tally) {
         let at = |field| Location::segment("PID", 1).with_field(field);
         let key = self.key.as_deref();
+        tally
+            .notices
+            .extend(self.ahead.iter().map(|at| (at.clone(), AHEAD)));
         match &self.unsent {
             Some(Unsent::Withheld(field)) => death::list(at(*field), WITHHELD, key, tally),
             Some(Unsent::Late) => death::list(at(intake::PID_30), LATE, key, tally),
@@ -246,13 +256,16 @@ impl Face {
         }
         let zone = routed.mllp().zone();
         let zones = Zones::of(message, local(zone.as_ref()));
-        let recorded = times::recorded(message, &zones);
+        let stated = times::recorded(message, &zones);
+        let recorded = stated.and_then(|at| times::ordering(at, jiff::Timestamp::now()));
+        let is_ahead = stated.is_some() && recorded.is_none();
         let speaks = cancels || death::said(message) != Said::Nothing;
         let row = match events.first() {
             Some(patient)
                 if trigger != Some(intake::Trigger::Merge) && (speaks || self.inbox.is_some()) =>
             {
-                Some(self.key_of(patient))
+                let number = (patient.tenant.as_str(), patient.event.entity.as_str());
+                Some(DeathRecord::key(self.facade.store(), number))
             }
             _ => None,
         };
@@ -272,7 +285,11 @@ impl Face {
         let about = (about, trigger, recorded);
         let admitted = self
             .admit_patient(message, about, (events, known), (routed, run))
-            .await;
+            .await
+            .map(|admitted| Admitted {
+                ahead: is_ahead.then(|| times::recorded_at(message, &zones)),
+                ..admitted
+            });
         // What may stand in the intake without its row stays claimed, until the same
         // message comes again or the claim is given up.
         let ended = match admitted {
@@ -288,7 +305,8 @@ impl Face {
     /// which is stored whole when it comes again after the answer.
     ///
     /// Nothing is noted under the number, since that is of the patient who has it: a death of the one
-    /// would else go with the next message of the other. One that leaves out what the index holds, and
+    /// would else go with the next message of the other. The registration says so, and a death it states
+    /// is noted once the index took it. One that leaves out what the index holds, and
     /// one that registers nobody, asks nobody.
     ///
     /// # Errors
@@ -315,11 +333,16 @@ impl Face {
         let named = (trigger, &domains);
         let mut events =
             intake::events(message, bundle, named, key).map_err(Settled::Unidentified)?;
+        let about = self.about(message, routed, read::trigger(message));
+        let discharge = about.visit.as_ref();
+        let discharge = discharge.filter(|_| about.trigger == Some(read::Trigger::Discharge));
         for (index, patient) in events.iter_mut().enumerate() {
             patient.event.dedupe_key = intake::known_by("hl7v2-asks", key, index);
+            note_asked(&mut patient.patient, discharge);
         }
         let zone = routed.mllp().zone();
         let recorded = times::recorded(message, &Zones::of(message, local(zone.as_ref())));
+        let recorded = recorded.and_then(|at| times::ordering(at, jiff::Timestamp::now()));
         let recorded = recorded.map(|at| at.event().to_string());
         self.hand_on(&mut events, routed, recorded).await.map(drop)
     }
@@ -369,6 +392,7 @@ impl Face {
             death: outcome,
             key: known.as_ref().map(|known| known.key.claim()),
             unsent,
+            ahead: None,
         };
         if run == Run::Trial {
             return Ok(admitted);
@@ -479,15 +503,6 @@ impl Face {
             became.push(accepted);
         }
         Ok(became)
-    }
-
-    /// Returns the row of `patient`.
-    fn key_of(&self, patient: &PatientEvent) -> Key {
-        let issuer = Issuer::Universal {
-            id: &patient.tenant,
-            kind: "system",
-        };
-        Key::of::<DeathRecord>(self.facade.store(), issuer, &patient.event.entity)
     }
 
     /// Returns what the bridge knows of the patient of the row `key`, with the claim that

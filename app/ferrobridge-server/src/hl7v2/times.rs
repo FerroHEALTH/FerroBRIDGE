@@ -379,6 +379,15 @@ pub fn recorded(message: &Message, zones: &Zones<'_>) -> Option<Recorded> {
     }
 }
 
+/// Returns when an event was `recorded` as far as that orders it among others, for a message that
+/// came `now`: `None` for a time that has not come yet, by more than two clocks may differ.
+// NOTE: HL7 v2.5.1 §3.4.1.2 (EVN-2) does not say what a time that lies ahead is worth: our own design.
+#[must_use]
+pub fn ordering(recorded: Recorded, now: Timestamp) -> Option<Recorded> {
+    let made = recorded.made().filter(|made| !is_later(*made, now));
+    (!is_later(recorded.event(), now)).then(|| Recorded::new(recorded.event(), made))
+}
+
 /// Whether `message` states a time of the day in EVN-2, which [`recorded`] takes before MSH-7.
 pub(super) fn states_when_recorded(message: &Message) -> bool {
     let mut events = message.segments().iter().filter(|one| one.id() == "EVN");

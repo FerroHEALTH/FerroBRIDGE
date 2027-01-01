@@ -8,11 +8,12 @@
 //! other one is the refused one made anew cannot be told, so the refused one stays open then. No
 //! specification governs this: our own design.
 
-use ferrobridge_operator_api::failures::{EntryKind, Lane};
+use ferrobridge_operator_api::failures::{Because, EntryKind, Lane};
 use sqlx::{PgConnection, PgPool};
 
 use super::{kind_name, lane_name};
 use crate::identity::store::Asked;
+use crate::inbound::store::WorkKey;
 
 /// What the history of a refused message says once another one was taken by what was said of it.
 const USED: &str = "another message about the same two people was taken by this decision";
@@ -30,7 +31,7 @@ pub(crate) struct Decision {
 pub(crate) const NUMBER_OF_ANOTHER_PERSON: &str = "number-of-another-person";
 
 /// What [`NUMBER_OF_ANOTHER_PERSON`] asks of a person about a registration.
-pub(crate) const REGISTRATION_ASKS: &str = "the patient index has another person under this patient number, with another given name and another birth date, or such a message came before and this one leaves out the given name or the birth date. The patient index was told nothing. Look whose number it is. One patient: say so here, and the patient index then shows this name and birth date instead of its own. Two persons: give the second one a number of their own at the source and dismiss this; never write them over the first one in the patient index, which mixes their records";
+pub(crate) const REGISTRATION_ASKS: &str = "the patient index has another person under this patient number, with another given name and another birth date, or such a message came before and this one leaves out the given name or the birth date. The patient index was told nothing. Look whose number it is. One patient: say so here, and the patient index then shows this name and birth date, unless a later message of the patient was applied since: of the two, what was recorded last stays. A typing error that is put right since: dismiss this. Two persons: give the second one a number of their own at the source and dismiss this; never write them over the first one in the patient index, which mixes their records";
 
 /// The reason code of a registration that the patient index keeps for a data steward.
 pub(crate) const WAITS: &str = "waits-for-the-patient-index";
@@ -52,8 +53,15 @@ pub(crate) const REFUSED_THERE: &str = "refused-as-another-patient";
 /// The reason code of a message that is held because the patient index decides whose its number is.
 pub(crate) const DECIDED_IN_THE_INDEX: &str = "number-decided-in-the-patient-index";
 
+/// The reason code of a question about whose a number is, once the message that asked it is cleared.
+pub(crate) const STILL_IN_QUESTION: &str = "number-still-in-question";
+
+/// What [`STILL_IN_QUESTION`] asks of a person.
+pub(crate) const CLEARED_ASKS: &str = "the message that asked whose this patient number is waited longer than [inbound] parked_body_retention and is cleared. What it said is not stored, and nobody said yet whose the number is. Until you dismiss this, a message under this number waits here unless it is beyond doubt of the patient who has the number, and a result that differs from that patient is held. Look whose number it is. Two persons: give the second one a number of their own at the source, and have their registration sent again under it, their held results too. Then dismiss this. One patient: dismiss this, then have the registration sent again. Dismissing drops the registrations that wait here, so have those sent again as well";
+
 /// Every reason code of a registration with which it is open whose its number is.
-pub(crate) const OPEN_QUESTIONS: [&str; 6] = [
+pub(crate) const OPEN_QUESTIONS: [&str; 7] = [
+    STILL_IN_QUESTION,
     NUMBER_OF_ANOTHER_PERSON,
     WAITS,
     DEATH_WAITS,
@@ -70,11 +78,11 @@ const INDEX_ASKS: [(&str, &str); 5] = [
     ),
     (
         WAITS,
-        "not yet in the patient index, kept there for a data steward: this patient number is of a patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. Until then nothing of this message is in a record, and a result with another given name or birth date than the patient who has the number is held. The bridge sends this again by itself. One patient: it is stored then. Two persons: give the second one a number of their own at the source and dismiss this",
+        "not yet in the patient index, kept there for a data steward: this patient number is of a patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. Until then nothing of this message is in a record, and a result with another given name or birth date than the patient who has the number is held. The bridge sends this again by itself. One patient: it is stored then, and a name or birth date that the patient's source recorded later is put back after it, so a typing error that is put right since does not stay. Two persons: give the second one a number of their own at the source and dismiss this",
     ),
     (
         DEATH_WAITS,
-        "this message says that the patient died, and the death is in no record yet. It is kept in the patient index for a data steward: this patient number is of a living patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. The bridge sends this again by itself. One patient: it is stored then. A correction is not taken before that, so have the data steward answer at once. Two persons: give the second one a number of their own at the source and dismiss this",
+        "this message says that the patient died, and the death is in no record yet. It is kept in the patient index for a data steward: this patient number is of a living patient who differs from this one. Answer it in the patient index, under Same patient?, and not here. The bridge sends this again by itself. One patient: it is stored then, and a name or birth date that the patient's source recorded later is put back after it. A correction is not taken before that, so have the data steward answer at once. Two persons: give the second one a number of their own at the source and dismiss this",
     ),
     (
         OWN_NUMBER,
@@ -89,9 +97,13 @@ const INDEX_ASKS: [(&str, &str); 5] = [
 /// Returns the reason code and what is asked of a person for a registration parked for `reason`,
 /// `None` for one about something else than whose its number is.
 pub(crate) fn asks_of(reason: &str) -> Option<(&'static str, &'static str)> {
-    std::iter::once((NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS))
-        .chain(INDEX_ASKS)
-        .find(|(code, _)| *code == reason)
+    [
+        (NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS),
+        (STILL_IN_QUESTION, CLEARED_ASKS),
+    ]
+    .into_iter()
+    .chain(INDEX_ASKS)
+    .find(|(code, _)| *code == reason)
 }
 
 /// Whether the patient index keeps what is parked for `reason`, so that it is sent again.
@@ -100,7 +112,9 @@ pub(crate) fn is_kept_there(reason: &str) -> bool {
 }
 
 /// Returns who is asked whose the number `value` of the identifier system `system` is, by a
-/// registration of any source that is still open, `None` when nobody is.
+/// registration of any source that is still open, `None` when nobody is. A question that was
+/// dismissed counts until an operator says that the number has one patient ([`has_one_patient`]):
+/// the person it was about can still be sent under it.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when the query fails.
@@ -123,11 +137,64 @@ pub(crate) async fn asked_whose(
     .fetch_all(pool)
     .await?;
     let asked = codes.iter().map(|code| match code.as_str() {
-        NUMBER_OF_ANOTHER_PERSON => Asked::Here,
+        NUMBER_OF_ANOTHER_PERSON | STILL_IN_QUESTION => Asked::Here,
         DEATH_REFUSED | REFUSED_THERE => Asked::Nobody,
         _ => Asked::InTheIndex,
     });
-    Ok(asked.max())
+    if let Some(asked) = asked.max() {
+        return Ok(Some(asked));
+    }
+    let is_told_apart: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM inbound_work w \
+           WHERE w.entity_key = $2 AND w.told_apart_at IS NOT NULL \
+             AND (w.tenant = $1 OR EXISTS (SELECT FROM inbound_tenant t \
+               WHERE t.source_id = w.source_id AND t.tenant = w.tenant \
+                 AND t.identifier_system = $1)))",
+    )
+    .bind(system)
+    .bind(value)
+    .fetch_one(pool)
+    .await?;
+    Ok(is_told_apart.then_some(Asked::Here))
+}
+
+/// Records on `connection` that `by` said, for `reason`, `because` of what the number of the item
+/// `key` has one patient since its question was dismissed, and returns whether that was still to be
+/// said.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when a statement fails.
+pub(crate) async fn has_one_patient(
+    connection: &mut PgConnection,
+    (key, because): (&WorkKey, Because),
+    (by, reason): (&str, &str),
+) -> Result<bool, sqlx::Error> {
+    let said = sqlx::query(
+        "WITH said AS ( \
+           UPDATE inbound_work w SET told_apart_at = NULL FROM failure f \
+           WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
+             AND w.told_apart_at IS NOT NULL AND f.lane = $4 AND f.record_key = $5 \
+             AND f.state IN ('resolved', 'dismissed') \
+           RETURNING f.id) \
+         INSERT INTO failure_history (failure_id, kind, actor, detail) \
+         SELECT id, $6, $7, $8 FROM said",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .bind(lane_name(Lane::Inbound))
+    .bind(super::inbound_key(key))
+    .bind(kind_name(EntryKind::HasOnePatient))
+    .bind(by)
+    .bind(match because {
+        Because::WasOnePatient => format!("the two are one patient: {reason}"),
+        Because::OtherHasOwnNumber => {
+            format!("the other person has a number of their own now: {reason}")
+        }
+    })
+    .execute(connection)
+    .await?;
+    Ok(said.rows_affected() > 0)
 }
 
 /// Records on `connection` that `by` said, for `reason`, that the open failure `record_key` of

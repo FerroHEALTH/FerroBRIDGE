@@ -172,6 +172,13 @@ async fn a_patient_without_a_given_name_and_a_birth_date_is_held() -> Result<(),
     is_held("Synthetic|||M").await
 }
 
+/// Nothing differs, and a newborn twin of the patient states the same.
+#[tokio::test]
+async fn a_birth_date_or_an_initial_alone_is_held() -> Result<(), Box<dyn Error>> {
+    is_held("Synthetic||19800101|M").await?;
+    is_held("Synthetic^S.^^^^^L||19800101|M").await
+}
+
 /// Whether the patient index asks a data steward, or refused a registration and asks nobody.
 #[tokio::test]
 async fn a_patient_without_a_name_is_held_while_the_index_decides() -> Result<(), Box<dyn Error>> {
@@ -186,7 +193,11 @@ async fn a_patient_without_a_name_is_held_while_the_index_decides() -> Result<()
 
 #[tokio::test]
 async fn what_is_the_same_in_all_that_both_state_is_stored() -> Result<(), Box<dyn Error>> {
-    for patient in [NAMED, "Synthetic^Sam^^^^^L|||M", "Synthetic||19800101|M"] {
+    for patient in [
+        NAMED,
+        "Synthetic^Sam^^^^^L|||M",
+        "Synthetic^Sam^Otto^^^^L||19800101|M",
+    ] {
         for asked in [Asked::Here, Asked::Coming] {
             let (ack, stored) = sent(asked, patient).await?;
             assert_eq!(Some("AA"), code(&ack), "{asked:?} {patient}: {ack}");

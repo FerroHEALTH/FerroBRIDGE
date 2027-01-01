@@ -24,6 +24,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use super::cache::{PseudonymCache, Since};
 use super::demographics::DemographicsError;
 use super::{IdentitySource, PseudonymError, day};
+use crate::identity::store::Asked;
 
 /// The messages and events whose patient differs from the patient index, by what differs: it
 /// names no patient, no number and no sender.
@@ -129,11 +130,11 @@ impl From<Compared> for Found {
 #[derive(Default, PartialEq, Eq)]
 pub struct Stated {
     /// The parts of the given names, folded.
-    given: Vec<String>,
+    pub(super) given: Vec<String>,
     /// The birth date, to the precision it is stated with.
-    birth: Option<String>,
+    pub(super) birth: Option<String>,
     /// The sex, `None` when it is unknown.
-    sex: Option<String>,
+    pub(super) sex: Option<String>,
     /// When what is said of them was done.
     done: Vec<String>,
 }
@@ -283,7 +284,7 @@ impl Stated {
     /// Whether the given names are the same as those of `held`, `None` when one of the two states
     /// none. All names of the one are among those of the other, and a letter by itself is the name
     /// it begins.
-    fn is_named_as(&self, held: &Self) -> Option<bool> {
+    pub(super) fn is_named_as(&self, held: &Self) -> Option<bool> {
         let begins = |one: &str, other: &str| one.chars().count() == 1 && other.starts_with(one);
         let is_in = |one: &String, all: &[String]| {
             all.iter()
@@ -296,7 +297,7 @@ impl Stated {
 
     /// Whether the birth date is the one of `held` to the precision both have, `None` when one of
     /// the two states none.
-    fn is_born_as(&self, held: &Self) -> Option<bool> {
+    pub(super) fn is_born_as(&self, held: &Self) -> Option<bool> {
         let (born, held) = (self.birth.as_deref()?, held.birth.as_deref()?);
         Some(born.starts_with(held) || held.starts_with(born))
     }
@@ -306,14 +307,10 @@ impl Stated {
         self.is_named_as(held).is_some() || self.is_born_as(held).is_some()
     }
 
-    /// Whether the given name, the birth date and the sex are the same as those of `held` wherever
-    /// both state them, and one of the first two is stated by both.
+    /// Whether the given names in their order, the birth date and the sex are the same as those of
+    /// `held` wherever both state them, and one of the first two is stated by both.
     fn is_the_same_as(&self, held: &Self) -> bool {
-        let is_other_sex = matches!((&self.sex, &held.sex), (Some(one), Some(held)) if one != held);
-        self.can_be_told_from(held)
-            && self.is_named_as(held) != Some(false)
-            && self.is_born_as(held) != Some(false)
-            && !is_other_sex
+        self.can_be_told_from(held) && self.can_be(held) && self.is_in_order_of(held)
     }
 
     /// Whether this and `other`, two patients under one number, are one patient who stands there
@@ -420,6 +417,16 @@ fn is_surely_held_by(stated: &Stated, held: &[Named]) -> bool {
     held.iter()
         .filter(|one| one.is_active || one.stated.tells())
         .any(|one| stated.is_the_same_as(&one.stated))
+}
+
+/// Whether what is `stated` is surely of who has the number by what `held` says, and names them by
+/// their first given name too. A birth date alone is that of each child born together.
+fn is_named_as_held_by(stated: &Stated, held: &[Named]) -> bool {
+    let mut named = held
+        .iter()
+        .filter(|one| one.is_active || one.stated.tells())
+        .filter(|one| stated.is_the_same_as(&one.stated));
+    is_surely_held_by(stated, held) && named.any(|one| stated.is_first_named_as(&one.stated))
 }
 
 /// Returns the `number` with what is `stated` of its patient and of those who are `held` to have
@@ -562,10 +569,11 @@ impl IdentitySource {
         }
     }
 
-    /// Compares as [`IdentitySource::judged`] does while a registration under the `number` is open,
-    /// so that the identity source may name the wrong one for it: one difference in the given name,
-    /// the birth date or the sex is [`Compared::InDoubt`], and so is a patient of whom neither a
-    /// name nor a birth date can be compared. Two active patients are
+    /// Compares more strictly than [`IdentitySource::judged`]: one difference in the given name, the
+    /// birth date or the sex is [`Compared::InDoubt`], and so is a patient of whom neither a name nor
+    /// a birth date can be compared. While it is `asked` whose the number is, the identity source may
+    /// name the wrong one for it, so a patient is then in doubt as well who is not named by the same
+    /// first given name. Two active patients are
     /// [`Compared::TwoPatients`] all the same, and `people` is then `None`: a person who says that
     /// this is one of them does not say whose the pseudonym is.
     ///
@@ -574,6 +582,7 @@ impl IdentitySource {
         &self,
         (number, stated): (&SourceIdentifier, &Stated),
         Held { since, named }: Held,
+        asked: Option<Asked>,
     ) -> Found {
         let mut compared = Compared::InDoubt;
         let mut is_another = false;
@@ -584,7 +593,11 @@ impl IdentitySource {
             if nearest == Compared::TwoPatients {
                 compared = nearest;
             }
-            if held.is_empty() || is_surely_held_by(stated, held) {
+            let is_theirs = match asked {
+                Some(_) => is_named_as_held_by(stated, held),
+                None => is_surely_held_by(stated, held),
+            };
+            if held.is_empty() || is_theirs {
                 return Compared::Same.into();
             }
         } else {
@@ -597,10 +610,13 @@ impl IdentitySource {
         };
         let all = held.iter().map(|one| with_sex(&one.stated)).collect();
         let is_of_two = are_several(&held);
+        // Where nothing differs and too little is said, the next message can be of another person.
+        let is_blind = !held.iter().any(|one| stated.can_be_told_from(&one.stated))
+            || is_surely_held_by(stated, &held);
         Found {
             compared,
             people: (!is_of_two).then(|| people_of((number, with_sex(stated)), all)),
-            is_blind: !held.iter().any(|one| stated.can_be_told_from(&one.stated)),
+            is_blind,
             is_another,
             is_of_two,
         }
@@ -729,7 +745,7 @@ impl IdentitySource {
     /// an identity source that offers no such question.
     // NOTE: PDQm 3.2.0 §2:3.78.4.1.3 Case 4 answers an unknown domain with a 404 and a `not-found`
     // issue, as a server without the resource does; ITI-83 has an answer of its own for the domain.
-    async fn having(
+    pub(super) async fn having(
         &self,
         number: &SourceIdentifier,
         on_behalf: &OnBehalfOf,
@@ -875,6 +891,8 @@ mod tests {
         for (nth, (given, birth, sex, is_same)) in [
             (&["Anna", "Maria"][..], "1940-01-01", "female", true),
             (&["Maria"], "1940", "unknown", true),
+            (&["Maria", "Anna"], "1940-01-01", "female", false),
+            (&["M.A."], "1940-01-01", "female", false),
             (&["A.M."], "1940-01-01", "female", true),
             (&["Anna"], "", "female", true),
             (&[], "1940-01-01", "female", true),
@@ -897,6 +915,39 @@ mod tests {
                 holder.is_the_same_as(&message),
                 "row {nth}, turned"
             );
+        }
+    }
+
+    /// While it is asked whose the number is: a result of the newborn twin of who has the number
+    /// states the birth date alone, a later name, or an initial.
+    #[test]
+    fn while_a_question_is_open_the_first_given_name_is_the_same_one() {
+        let of = |given: &[&str], birth: &str| stated(given, birth).of_sex(Some("female"));
+        let holder = || {
+            [Named {
+                id: String::from("synthetic"),
+                is_active: true,
+                stated: of(&["Anna", "Maria"], "1940-01-01"),
+                first_day: None,
+            }]
+        };
+        for (given, birth, is_held_by, is_named) in [
+            (&["Anna", "Maria"][..], "1940-01-01", true, true),
+            (&["Anna"], "1940-01-01", true, true),
+            (&["ANNA"], "", true, true),
+            (&["Anna M."], "1940-01-01", true, true),
+            (&[], "1940-01-01", true, false),
+            (&["Maria"], "1940-01-01", true, false),
+            (&["A."], "1940-01-01", true, false),
+            (&["A.M."], "1940-01-01", true, false),
+            (&["Anna"], "1940-10-01", false, false),
+            (&["Bo"], "1940-01-01", false, false),
+            (&[], "", false, false),
+        ] {
+            let message = of(given, birth);
+            let row = format!("{given:?} {birth}");
+            assert_eq!(is_held_by, is_surely_held_by(&message, &holder()), "{row}");
+            assert_eq!(is_named, is_named_as_held_by(&message, &holder()), "{row}");
         }
     }
 
@@ -928,7 +979,9 @@ mod tests {
                 r#"{{"resourceType":"Patient","birthDate":"1900-01-01","name":[{{"use":"{named}","given":["Nomen"]}}]}}"#
             );
             let patient = serde_json::from_str::<Value>(&patient).expect("a legal Patient");
-            assert!(!Stated::of(&patient).tells(), "{named}");
+            let newborn = Stated::of(&patient);
+            assert!(!newborn.tells(), "{named}");
+            assert!(!newborn.is_first_named_as(&newborn), "{named}");
         }
     }
 

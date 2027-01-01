@@ -156,6 +156,8 @@ pub struct Notifier {
     pool: sqlx::PgPool,
     /// The connections' last checks.
     checks: Arc<crate::connections::Checks>,
+    /// How long the intake keeps the record of a message that waits for a person.
+    kept: Option<Duration>,
 }
 
 /// Why the notifier could not be built.
@@ -187,7 +189,15 @@ impl Notifier {
             http,
             pool: store.pool().clone(),
             checks,
+            kept: None,
         })
+    }
+
+    /// Returns this notifier over an intake that keeps the record of a message that waits for a
+    /// person as long as `kept`, `None` without an intake.
+    #[must_use]
+    pub fn with_kept(self, kept: Option<Duration>) -> Self {
+        Self { kept, ..self }
     }
 
     /// Returns a message of `event` with `summary` and `facts`, from the

@@ -63,12 +63,15 @@ pub(super) enum Turn {
     Early,
     /// An operator is asked whose one of its two numbers is.
     InQuestion,
+    /// Another merge goes the other way round, and one of the two has no place in the order.
+    EachOther,
 }
 
 /// An item that a merge can have to wait for.
 #[derive(sqlx::FromRow)]
 struct Open {
-    /// The state of the item, or `changed` when its number changed since the merge came.
+    /// The state of the item, `changed` when its number changed since the merge came, or `mutual` when
+    /// it is a merge the other way round.
     state: String,
     /// Why it waits for a person, or for the answer of one.
     park_reason: Option<String>,
@@ -104,6 +107,7 @@ impl Open {
             },
             "discarded" if self.is_survivor && self.is_settled_later => Turn::Dismissed,
             "changed" => Turn::Changed,
+            "mutual" => Turn::EachOther,
             "parked" | "discarded" => Turn::Now,
             _ if is_asked || awaits && self.is_before == Some(true) => Turn::InQuestion,
             _ => Turn::Early,
@@ -116,7 +120,11 @@ impl InboxStore {
     /// before it is still on its way or waits for a person, a registration of either, from
     /// whichever source, or a merge into the one that ends.
     ///
-    /// An item of a source that is off is not on its way, and one that waits for a person does so
+    /// A registration under the number it goes into that a worker applies now is waited for also when it
+    /// came later, since it can give that number to somebody else before the merge arrives. It looks for
+    /// the merge in the same way ([`InboxStore::holder_changes`]), so one of the two sees the other.
+    ///
+    /// An item of a source that is off is not on its way, unless a worker still has it, and one that waits for a person does so
     /// whether its source is on or off. An event without a record has no place in the order, so its
     /// patient is waited for.
     ///
@@ -138,25 +146,35 @@ impl InboxStore {
         .execute(self.pool())
         .await?;
         let open: Vec<Open> = sqlx::query_as(
-            "SELECT w.state, w.park_reason, w.entity_key = $6 AS is_survivor, \
-               first.id < $4 AS is_before, s.kind = 'mllp' AND first.id IS NULL AS is_cleared, \
-               COALESCE(w.settled_at > (SELECT said.retried_at FROM inbound_event said \
-                 WHERE said.id = $7), true) \
+            "WITH said AS MATERIALIZED (SELECT CASE WHEN m.marked_at IS NULL THEN e.id END AS id, \
+                 COALESCE(m.marked_at, e.received_at) AS received_at, \
+                 CASE WHEN m.marked_at IS NULL THEN e.retried_at ELSE m.settled_at END AS retried_at \
+               FROM inbound_work m LEFT JOIN inbound_event e ON e.id = $7 \
+               WHERE m.source_id = $1 AND m.tenant = $2 AND m.entity_key = $3) \
+             SELECT CASE WHEN w.state IN ('pending', 'running', 'parked') \
+                 AND (first.id IS NULL OR $4::uuid IS NULL) AND w.entity_key = $6 \
+                 AND w.merges_into = $3 AND w.merges_in = $5 THEN 'mutual' ELSE w.state END AS state, \
+               w.park_reason, w.entity_key = $6 AS is_survivor, \
+               first.id < $4 OR w.question_cleared_at IS NOT NULL AS is_before, \
+               s.kind = 'mllp' AND first.id IS NULL OR w.question_cleared_at IS NOT NULL AS is_cleared, \
+               COALESCE(w.settled_at > (SELECT said.retried_at FROM said), true) \
                  AS is_settled_later \
              FROM inbound_source s \
              CROSS JOIN LATERAL (SELECT $5::text AS tenant UNION SELECT t.tenant FROM inbound_tenant t \
                WHERE t.source_id = s.id AND t.identifier_system = $5) AS named \
              JOIN inbound_work w ON w.source_id = s.id AND w.tenant = named.tenant \
                AND w.entity_key IN ($3, $6) \
-             LEFT JOIN LATERAL (SELECT e.id FROM inbound_event e \
+             LEFT JOIN LATERAL (SELECT e.id, e.survivor FROM inbound_event e \
                WHERE e.source_id = w.source_id AND e.tenant = w.tenant \
                  AND e.entity_key = w.entity_key AND e.body IS NOT NULL \
                ORDER BY e.id LIMIT 1) AS first ON true \
              WHERE w.change = 'upsert' \
                AND (w.state IN ('parked', 'discarded') \
-                 OR s.enabled AND w.state IN ('pending', 'running')) \
+                 OR s.enabled AND w.state IN ('pending', 'running') \
+                 OR w.state = 'running' AND w.leased_until > now()) \
                AND (w.source_id, w.tenant, w.entity_key) <> ($1, $2, $3) \
-               AND COALESCE(first.id < $4, true) \
+               AND (COALESCE(first.id < $4, true) OR w.question_cleared_at IS NOT NULL \
+                 OR w.state = 'running' AND w.entity_key = $6 AND first.survivor IS NULL) \
              UNION ALL \
              SELECT w.state, w.park_reason, false, true, false, false FROM inbound_event e \
              JOIN inbound_work w USING (source_id, tenant, entity_key) \
@@ -164,18 +182,18 @@ impl InboxStore {
              WHERE e.tenant = $5 AND e.survivor = $3 AND e.id < $4 AND s.enabled \
                AND w.state IN ('pending', 'running') \
              UNION ALL \
-             SELECT 'discarded', NULL, true, NULL, false, true FROM inbound_event said \
+             SELECT 'discarded', NULL, true, NULL, false, true FROM said \
              JOIN inbound_work w ON w.entity_key = $6 \
                AND w.question_dismissed_at > said.received_at \
                AND w.question_dismissed_at > COALESCE(said.retried_at, '-infinity') \
-             WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
+             WHERE (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
                WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5)) \
              UNION ALL \
-             SELECT 'changed', NULL, true, NULL, false, true FROM inbound_event said \
+             SELECT 'changed', NULL, true, NULL, false, true FROM said \
              JOIN inbound_work w ON w.entity_key = $6 \
                AND COALESCE(w.holder_changed_event_id > said.id, w.holder_changed_at > said.received_at) \
                AND w.holder_changed_at > COALESCE(said.retried_at, '-infinity') \
-             WHERE said.id = $7 AND (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
+             WHERE (w.tenant = $5 OR EXISTS (SELECT FROM inbound_tenant t \
                WHERE t.source_id = w.source_id AND t.tenant = w.tenant AND t.identifier_system = $5))",
         )
         .bind(merge.item.source_id)

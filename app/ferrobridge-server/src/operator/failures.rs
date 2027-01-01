@@ -42,7 +42,8 @@ use crate::etl::{Retry, RunOptions};
 use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
 use crate::failures::same_patient::{
-    DECIDED_IN_THE_INDEX, NUMBER_OF_ANOTHER_PERSON, OPEN_QUESTIONS,
+    DECIDED_IN_THE_INDEX, NUMBER_OF_ANOTHER_PERSON, OPEN_QUESTIONS, STILL_IN_QUESTION,
+    has_one_patient,
 };
 use crate::failures::words::{close_unasked, is_on_words};
 use crate::hl7v2::correction::signed::{self, Unaligned};
@@ -108,6 +109,7 @@ pub(super) fn routes(failures: Failures) -> Router {
         .route("/operator/failures/retry", post(retry))
         .route("/operator/failures/dismiss", post(dismiss))
         .route("/operator/failures/same-patient", post(same_patient))
+        .route("/operator/failures/one-patient-now", post(one_patient_now))
         .route("/operator/failures/assign", post(assign))
         .route("/operator/failures/{id}", get(one))
         .route("/operator/failures/{id}/notes", post(note))
@@ -261,6 +263,57 @@ async fn same_patient(
     Ok(axum::Json(settled).into_response())
 }
 
+/// `POST /operator/failures/one-patient-now`: says of each selected failure, dismissed while it asked
+/// whose a number is, that the number has one patient, and why. Results under it are compared as
+/// before the question then.
+async fn one_patient_now(
+    Lane(queue): Lane<Queue>,
+    access: Access,
+    axum::Json(said): axum::Json<failures::HasOnePatient>,
+) -> Result<Response, Refused> {
+    let decided = decided(&access, Decision::Discard, (&said.ids, &said.reason))?;
+    let targets = queue.targets(&said.ids).await;
+    let targets = targets.map_err(|error| unavailable(&error))?;
+    let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
+    let mut outcomes = Vec::with_capacity(said.ids.len());
+    for id in &said.ids {
+        let outcome = match targets.iter().find(|target| target.id == *id) {
+            None => OutcomeKind::Unknown,
+            Some(target) if target.open => OutcomeKind::NeedsDecision,
+            Some(target) => {
+                let is_said = if let Some(key) = &target.inbound {
+                    let by = (decided.by.as_str(), decided.reason.as_str());
+                    has_one_patient(&mut tx, (key, said.because), by)
+                        .await
+                        .map_err(|error| unavailable(&error))?
+                } else {
+                    false
+                };
+                if is_said {
+                    OutcomeKind::Done
+                } else {
+                    OutcomeKind::Closed
+                }
+            }
+        };
+        outcomes.push(Outcome { id: *id, outcome });
+    }
+    tx.commit().await.map_err(|error| unavailable(&error))?;
+    audited!(
+        decided.by.as_str(),
+        "failures-one-patient-now",
+        StatusCode::OK,
+        reason = decided.reason.as_str(),
+        failures = said.ids.len(),
+    )
+    .await;
+    let settled = Settled {
+        outcomes,
+        run: None,
+    };
+    Ok(axum::Json(settled).into_response())
+}
+
 /// Records for each failure of `settle` what the operator of `access` says of it, and returns that
 /// with what became of each.
 ///
@@ -297,6 +350,9 @@ async fn each_said_the_same(
 /// was refused before the index did so goes there when it is applied, whatever is said here.
 async fn is_answered_in_the_index(target: &Target, facade: Option<&Facade>) -> bool {
     let code = target.reason_code.as_str();
+    if code == STILL_IN_QUESTION {
+        return false;
+    }
     if code == DECIDED_IN_THE_INDEX || code != NUMBER_OF_ANOTHER_PERSON && is_open_question(code) {
         return true;
     }

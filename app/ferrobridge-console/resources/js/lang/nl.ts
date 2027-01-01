@@ -125,6 +125,14 @@ export const nl: ConsoleMessages = {
             title: `Vastgelegd als één patiënt voor ${count} van de geselecteerde fouten`,
             description: 'De andere zijn gesloten, of staan open om een andere reden.',
         }),
+        'failures-one-patient-now': () => ({
+            title: 'Vastgelegd: dit nummer heeft één patiënt',
+            description: 'Laat de tegengehouden uitslagen van die patiënt opnieuw versturen.',
+        }),
+        'failures-one-patient-now-some': (count: number) => ({
+            title: `Vastgelegd voor ${count} van de geselecteerde fouten`,
+            description: 'De andere staan nog open, of er wordt niets meer voor tegengehouden.',
+        }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? '1 fout toegewezen' : `${count} fouten toegewezen`,
         }),
@@ -479,6 +487,16 @@ export const nl: ConsoleMessages = {
             line: 'De voornaam en de geboortedatum verschillen allebei van de patiëntenindex. Zeg dit alleen als je hebt nagekeken van wie het nummer is: wat wordt verstuurd komt in het dossier van die patiënt. Bij een registratie toont de patiëntenindex daarna deze naam en geboortedatum in plaats van wat er nu staat.',
             confirm: 'Eén patiënt',
         },
+        otherHasOwnNumber: {
+            title: () => 'Heeft de andere persoon een eigen nummer?',
+            line: 'Zeg dit zodra hun registratie en hun uitslagen onder dat nummer binnenkomen. Uitslagen onder dit nummer worden dan weer opgeslagen als voorheen, ook die zonder naam.',
+            confirm: 'De ander heeft een eigen nummer',
+        },
+        wasOnePatient: {
+            title: () => 'Waren de twee één patiënt?',
+            line: 'Zeg dit alleen als je hebt nagekeken van wie het nummer is. Uitslagen onder dit nummer worden dan weer opgeslagen als voorheen, ook die zonder naam.',
+            confirm: 'Het was één patiënt',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? '1 fout toewijzen' : `${count} fouten toewijzen`),
             line: 'Wie de geselecteerde fouten uitzoekt.',
@@ -512,6 +530,11 @@ export const nl: ConsoleMessages = {
                 const among = merges === 1 ? '1 daarvan is een samenvoeging' : `${merges} daarvan zijn samenvoegingen`;
                 return merges === 0 ? waiting : messages === 1 ? '1 samenvoeging wacht' : `${waiting}, ${among}`;
             },
+            death: (deaths: number) =>
+                `${deaths === 1 ? 'Een van deze berichten meldt' : `${deaths} van deze berichten melden`} dat de patiënt is overleden. Dat overlijden staat nog niet in de patiëntenindex, dus laat dit meteen beantwoorden.`,
+            gone: 'De bridge heeft niet meer wat hier wachtte',
+            deathGone: (deaths: number) =>
+                `${deaths === 1 ? 'Een bericht dat meldde' : `${deaths} berichten die meldden`} dat de patiënt is overleden ${deaths === 1 ? 'heeft' : 'hebben'} hier te lang gewacht, en de bridge heeft ${deaths === 1 ? 'het' : 'ze'} gewist. Dat overlijden staat niet in de patiëntenindex. Kijk van wie het nummer is, en laat de bron ${deaths === 1 ? 'het bericht' : 'de berichten'} opnieuw sturen.`,
             merge: 'Ze gaan over hetzelfde patiëntnummer. Afwijzen laat alleen dit bericht vallen. Een samenvoeging blijft dan hier staan, voor een eigen besluit. Opnieuw proberen en Eén patiënt passen ook de samenvoeging toe, en die voegt twee patiënten samen.',
             updates: 'Ze gaan over hetzelfde patiëntnummer, en gaan door zodra dit opnieuw is geprobeerd of afgewezen.',
         },
@@ -527,6 +550,8 @@ export const nl: ConsoleMessages = {
                     'Een van de twee patiënten is niet op tijd geregistreerd. Kijk of beiden geregistreerd zijn.',
                 'merge-older-than-applied':
                     'De samenvoeging is ouder dan wat is toegepast op het nummer dat vervalt, dat nu van iemand anders kan zijn.',
+                'merges-into-each-other':
+                    'De bron zegt van elk van de twee nummers dat het in het andere opgaat. Wijs eerst de melding af van het nummer dat blijft, en probeer daarna die van het nummer dat vervalt opnieuw.',
                 'merge-behind-discarded': 'Een eerder bericht over een van de twee nummers is afgewezen.',
                 'merge-number-changed-since':
                     'Nadat deze samenvoeging binnenkwam, is onder het nummer waar die in opgaat een patiënt met een andere voornaam of geboortedatum naar de patiëntenindex gestuurd, of een bericht waarin een van de twee ontbreekt. Dat nummer kan nu van iemand anders zijn.',
@@ -545,6 +570,14 @@ export const nl: ConsoleMessages = {
             registration:
                 'Kijk van wie het nummer is. Eén patiënt: zeg dat hier, dan registreert de bridge deze naam en geboortedatum. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit. Schrijf die nooit over de eerste heen in de patiëntenindex.',
         },
+        holdsResults: {
+            title: 'Uitslagen onder dit nummer kunnen nog worden tegengehouden',
+            line: 'Een uitslag wordt alleen opgeslagen als de eerste voornaam dezelfde is als die van de patiënt met dit nummer, en verder niets verschilt. De bridge vroeg van wie het nummer is, en uitslagen van de andere persoon kunnen er nog onder binnenkomen.',
+            own: 'Ander heeft eigen nummer',
+            ownLine: 'Twee personen: kies “Ander heeft eigen nummer” zodra de ander een eigen nummer heeft. Uitslagen zonder naam worden dan weer opgeslagen.',
+            one: 'Het was één patiënt',
+            oneLine: 'Steeds één patiënt: kies “Het was één patiënt”. Uitslagen zonder naam worden dan weer opgeslagen.',
+        },
         index: {
             again: 'De bridge verstuurt het vanzelf opnieuw',
             title: {
@@ -553,16 +586,19 @@ export const nl: ConsoleMessages = {
                     'De patiënt is overleden. Dit wacht op het antwoord in de patiëntenindex',
                 'needs-a-number-of-their-own': 'Deze persoon heeft een eigen nummer nodig',
                 'refused-as-another-patient': 'De patiëntenindex weigerde dit als een andere patiënt',
+                'number-still-in-question': 'Van wie dit nummer is werd nooit beantwoord, en het bericht is weg',
                 'death-before-its-correction': 'De patiënt is overleden, en de patiëntenindex nam het niet aan',
                 'number-decided-in-the-patient-index': 'Vastgehouden tot de patiëntenindex zegt van wie het nummer is',
             },
             fix: {
                 'waits-for-the-patient-index':
-                    'Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: dan wordt het opgeslagen. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
+                    'Beantwoord dit in FerroPIX, onder Dezelfde patiënt?, en niet hier. Eén patiënt: dan wordt het opgeslagen, en een naam of geboortedatum die later is vastgelegd blijft staan. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'death-waits-for-the-patient-index':
                     'Het overlijden staat nog in geen dossier. Laat dit meteen beantwoorden in FerroPIX, onder Dezelfde patiënt?, en niet hier. Een correctie wordt niet eerder verwerkt. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit.',
                 'needs-a-number-of-their-own':
                     'Een data steward zei in FerroPIX dat dit een andere patiënt is dan die het nummer heeft. Geef deze persoon bij de bron een nummer, laat alles wat voor deze persoon kwam daaronder opnieuw versturen, ook de vastgehouden uitslagen, en sluit dit.',
+                'number-still-in-question':
+                    'Het bericht dat dit vroeg wachtte te lang en is gewist. Kijk van wie het nummer is. Twee personen: geef de tweede bij de bron een eigen nummer, laat de registratie en de vastgehouden uitslagen daaronder opnieuw versturen, en sluit dit. Eén patiënt: sluit dit, en laat daarna de registratie opnieuw versturen. Bij het sluiten vervallen de registraties die hier wachten: laat ook die opnieuw versturen.',
                 'refused-as-another-patient':
                     'Hiervan is niets opgeslagen, en in FerroPIX wordt niemand iets gevraagd. De patiënt die dit nummer heeft verschilt in voornaam en in geboortedatum of geslacht. Eén patiënt: laat de bron eerst de nieuwe naam versturen, met de geboortedatum en het geslacht zoals FerroPIX ze heeft, daarna de rest. Twee personen: geef de tweede het juiste nummer. Sluit dit daarna.',
                 'death-before-its-correction':
@@ -652,6 +688,7 @@ export const nl: ConsoleMessages = {
             'names-an-allergen': 'Er staat een allergeen',
             'says-there-is-none': 'Er staat dat er geen allergie is',
             'same-patient': 'Beiden zijn één patiënt',
+            'has-one-patient': 'Het nummer heeft één patiënt',
         },
         unassigned: 'Toewijzing ingetrokken',
         by: (at: string, who: string) => `${at} door ${who}`,
@@ -1151,6 +1188,7 @@ export const nl: ConsoleMessages = {
             'failures-note': 'Notitie toevoegen',
             'failures-retry': 'Opnieuw proberen',
             'failures-same-patient': 'Eén patiënt',
+            'failures-one-patient-now': 'Nummer heeft één patiënt',
             import: 'Importeren',
             'notifications-test': 'Meldingen testen',
             reconcile: 'Afstemmen',

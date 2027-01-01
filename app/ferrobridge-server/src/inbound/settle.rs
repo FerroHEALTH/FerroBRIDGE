@@ -7,8 +7,9 @@
 use ferrobridge_operator_api::failures::{Lane, Merge, State};
 use uuid::Uuid;
 
-use super::asks::{self, BEHIND_DISCARDED, OLDER_THAN_APPLIED};
+use super::asks::{self, OLDER_THAN_APPLIED};
 use super::bodies::clear_bodies;
+use super::cleared;
 use super::order::{behind, is_confirmed};
 use super::question::answered;
 use super::store::{InboxStore, Replay, WorkKey, listed};
@@ -27,7 +28,8 @@ pub enum Settled {
     /// Nothing: the merge it is about is compared with nobody, and the operator did not say that they
     /// compared its two numbers as they are now.
     NotConfirmed,
-    /// The message was discarded, and a merge behind it waits for a decision of its own.
+    /// The message was discarded, and a merge behind it waits for a decision of its own, at once or
+    /// after the updates before it.
     MergeStays,
 }
 
@@ -35,8 +37,9 @@ impl InboxStore {
     /// Settles the item `key` as `decided` says, recording who decided and why.
     ///
     /// A discard drops the one message in question. A merge behind it is never dropped with it, nor
-    /// applied without a person, since the number can be somebody else's: it is listed on its own.
-    /// Updates alone go on, but one that does not say in full whom it is about is asked about.
+    /// applied without a person, since the number can be somebody else's: it is listed on its own
+    /// once it is next. An update goes on and is judged by itself, and one that does not say in full
+    /// whom it is about is asked about.
     ///
     /// A retry reads the source again, also after a removal, since the source may hold the
     /// entity again.
@@ -63,8 +66,11 @@ impl InboxStore {
                change = CASE WHEN $4 = 'pending' THEN 'upsert' ELSE w.change END, \
                question_dismissed_at = CASE WHEN $4 = 'discarded' AND w.park_reason = ANY($11) \
                  THEN clock_timestamp() ELSE w.question_dismissed_at END, \
+               told_apart_at = CASE WHEN $4 = 'discarded' AND w.park_reason = ANY($11) \
+                 THEN clock_timestamp() ELSE w.told_apart_at END, \
                is_in_doubt = w.is_in_doubt OR $4 = 'discarded' AND COALESCE(w.park_reason = ANY($11), false), \
                looks_again_at = NULL, \
+               question_cleared_at = CASE WHEN $4 = 'pending' THEN w.question_cleared_at END, \
                index_asked_at = CASE WHEN $4 = 'pending' THEN w.index_asked_at END, \
                settled_by = $5, settled_reason = $6, settled_at = now(), updated_at = now() \
              WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
@@ -110,6 +116,16 @@ impl InboxStore {
                       AND entity_key = $3 AND body IS NOT NULL ORDER BY id LIMIT 1), \
                    (SELECT event_id FROM inbound_work WHERE source_id = $1 AND tenant = $2 \
                       AND entity_key = $3))",
+            )
+            .bind(key.source_id)
+            .bind(&key.tenant)
+            .bind(&key.entity)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE inbound_event SET is_behind_discarded = false WHERE id = ( \
+                   SELECT id FROM inbound_event WHERE source_id = $1 AND tenant = $2 \
+                     AND entity_key = $3 AND body IS NOT NULL ORDER BY id LIMIT 1)",
             )
             .bind(key.source_id)
             .bind(&key.tenant)
@@ -185,12 +201,14 @@ impl InboxStore {
     }
 }
 
-/// Drops the event of the discarded item `key` that is next, and lets the updates behind it go on,
-/// or has a person asked about them when a merge is among them.
+/// Drops the event of the discarded item `key` that is next, or, when that is cleared, every update
+/// that waits beside its question. An update that is next then goes on, and
+/// a person is asked about each merge behind, at once when it is next.
 async fn dropped(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
 ) -> Result<Settled, sqlx::Error> {
+    let is_cleared = cleared::dismissed(tx, key).await?;
     let behind = behind(tx, key).await?;
     let next: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM inbound_event \
@@ -202,15 +220,22 @@ async fn dropped(
     .bind(&key.entity)
     .fetch_optional(&mut **tx)
     .await?;
-    clear_bodies(tx, key, next).await?;
-    if behind.messages == 0 {
+    if !is_cleared {
+        cleared::names_the_death(tx, key, next).await?;
+        clear_bodies(tx, key, next).await?;
+    }
+    if behind.messages == 0 && behind.passed == 0 {
         return Ok(Settled::Done);
     }
-    let asks = (behind.merges > 0).then_some(if behind.is_held {
-        OLDER_THAN_APPLIED
-    } else {
-        BEHIND_DISCARDED
-    });
+    sqlx::query(
+        "UPDATE inbound_event SET is_behind_discarded = true WHERE source_id = $1 AND tenant = $2 \
+           AND entity_key = $3 AND body IS NOT NULL AND survivor IS NOT NULL",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .execute(&mut **tx)
+    .await?;
     sqlx::query(
         "UPDATE inbound_work SET park_reason = $4, \
            state = CASE WHEN $4::text IS NULL THEN 'pending' ELSE 'parked' END \
@@ -219,12 +244,16 @@ async fn dropped(
     .bind(key.source_id)
     .bind(&key.tenant)
     .bind(&key.entity)
-    .bind(asks)
+    .bind(behind.asks)
     .execute(&mut **tx)
     .await?;
-    let Some((code, reason)) = asks.and_then(asks::of) else {
+    let Some((code, reason)) = behind.asks.and_then(asks::of) else {
         INBOUND.notify(tx, &key.source_id.to_string()).await?;
-        return Ok(Settled::Done);
+        return Ok(if behind.merges > 0 {
+            Settled::MergeStays
+        } else {
+            Settled::Done
+        });
     };
     listed(tx, key, (code, reason, State::Parked)).await?;
     Ok(Settled::MergeStays)

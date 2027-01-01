@@ -12,10 +12,11 @@
 use ferrobridge_operator_api::failures::{Lane, Merge};
 use uuid::Uuid;
 
-use super::bodies::{Body, body_context, clear_bodies};
+use super::asks::{BEHIND_DISCARDED, OLDER_THAN_APPLIED};
+use super::bodies::{Body, body_context, clear_bodies, clear_each};
 use super::question::{answered, joining, out_of_doubt};
 use super::store::{BodyError, Claimed, InboxStore, WorkKey};
-use crate::failures::same_patient::OPEN_QUESTIONS;
+use crate::failures::same_patient::{OPEN_QUESTIONS, STILL_IN_QUESTION};
 use crate::store::claim::millis;
 use crate::store::seal::KeyId;
 
@@ -33,11 +34,26 @@ pub struct Waiting {
     pub stamp: Option<jiff::Timestamp>,
     /// Whether it is a merge older than what its patient applied, which waits for an operator.
     pub is_held: bool,
+    /// Whether it is a merge behind a message that an operator dismissed, which waits for one too.
+    pub is_behind_discarded: bool,
+    /// Whether it was applied already, while a person is asked about one before it.
+    pub is_passed: bool,
+}
+
+impl Waiting {
+    /// Returns when it arrived.
+    // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so they hold that time.
+    pub(super) fn arrived(&self) -> Option<jiff::Timestamp> {
+        let (seconds, nanoseconds) = self.event.get_timestamp()?.to_unix();
+        let (seconds, nanoseconds) = (seconds.try_into().ok()?, nanoseconds.try_into().ok()?);
+        jiff::Timestamp::new(seconds, nanoseconds).ok()
+    }
 }
 
 /// An event that waits as it is stored: its id, its sealed record with the key, whether it is held,
-/// and when its sender recorded it.
-type WaitingRow = (Uuid, Vec<u8>, String, bool, Option<String>);
+/// whether it is behind a dismissed one and whether it passed a question, and when its sender
+/// recorded it.
+type WaitingRow = (Uuid, Vec<u8>, String, bool, bool, bool, Option<String>);
 
 /// What waits of a patient as it is counted: the fields of [`Behind`] but `joining` and what was
 /// applied since, and the id and the stamp of the event that is next.
@@ -45,17 +61,26 @@ type NextRow = (
     Option<String>,
     i64,
     i64,
+    i64,
+    i64,
+    bool,
     bool,
     Option<Uuid>,
     Option<String>,
     bool,
 );
 
+/// Where the merge of an item went when it was last tried: the identifier system and the number,
+/// with the id and the stamp of the event that says it.
+type TriedRow = (Option<String>, Option<String>, Option<Uuid>, Option<String>);
+
 /// What waits of a patient: the event that is next, and what is behind it.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Behind {
     /// The number the event that is next merges its patient into, `None` when it is no merge.
     pub(crate) into: Option<String>,
+    /// The identifier system of both numbers of that merge.
+    system: String,
     /// Whether something about that number was applied after the merge was sent.
     into_applied_since: bool,
     /// How often something about that number was applied, or sent to the patient index for a patient
@@ -65,12 +90,19 @@ pub(crate) struct Behind {
     is_compared: bool,
     /// How many events.
     pub(crate) messages: i64,
+    /// How many of them say that the patient died.
+    pub(crate) deaths: i64,
+    /// How many others said that the patient died and waited until their record was cleared.
+    pub(crate) deaths_gone: i64,
+    /// How many others were applied already, while a person is asked about the one that is next.
+    pub(super) passed: i64,
     /// How many of them are merges.
     pub(crate) merges: i64,
     /// How many merges of other patients into this one wait for the answer about its number.
     pub(crate) joining: i64,
-    /// Whether the first of them is a merge older than what its patient applied.
-    pub(super) is_held: bool,
+    /// Why a person is asked about the first of them once the event that is next is dismissed, `None`
+    /// when it is no merge.
+    pub(super) asks: Option<&'static str>,
 }
 
 impl Behind {
@@ -91,7 +123,8 @@ impl Behind {
     }
 }
 
-/// Returns what waits of the patient `key`.
+/// Returns what waits of the patient `key`, all of it when the message in question is cleared. The event of a source whose events carry no record does not
+/// say that it is a merge, so the number is the one its item went into when it was last tried.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when the statement fails.
@@ -99,38 +132,85 @@ pub(crate) async fn behind(
     connection: &mut sqlx::PgConnection,
     key: &WorkKey,
 ) -> Result<Behind, sqlx::Error> {
-    let (into, messages, merges, is_held, merge, stamp, is_compared): NextRow = sqlx::query_as(
-        "SELECT max(survivor) FILTER (WHERE place = 1), count(*) FILTER (WHERE place > 1), \
+    let (next, messages, deaths, passed, merges, is_merge, is_held, merge, stamp, is_compared): NextRow = sqlx::query_as(
+        "SELECT max(survivor) FILTER (WHERE place = 1), count(*) FILTER (WHERE place > 1 AND passed_at IS NULL), \
+           count(*) FILTER (WHERE place > 1 AND passed_at IS NULL AND says_death), \
+           count(passed_at) FILTER (WHERE place > 1), \
            count(survivor) FILTER (WHERE place > 1), \
+           COALESCE(bool_or(survivor IS NOT NULL) FILTER (WHERE place = 2), false), \
            COALESCE(bool_or(superseded) FILTER (WHERE place = 2), false), \
            (array_agg(id) FILTER (WHERE place = 1))[1], max(stamp) FILTER (WHERE place = 1), \
            COALESCE(bool_or(is_compared) FILTER (WHERE place = 1), false) \
-         FROM (SELECT id, stamp, survivor, superseded, is_compared, row_number() OVER (ORDER BY id) AS place \
+         FROM (SELECT id, stamp, survivor, superseded, is_compared, passed_at, says_death, row_number() OVER (ORDER BY id) \
+             + (SELECT count(*) FROM failure f WHERE f.lane = $4 AND f.record_key = $5 \
+               AND f.reason_code = $6 AND f.state <> 'resolved') AS place \
            FROM inbound_event \
            WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL) AS waiting",
     )
     .bind(key.source_id)
     .bind(&key.tenant)
     .bind(&key.entity)
+    .bind(crate::failures::lane_name(Lane::Inbound))
+    .bind(crate::failures::inbound_key(key))
+    .bind(STILL_IN_QUESTION)
     .fetch_one(&mut *connection)
     .await?;
-    let (into_applied_since, into_changes) = match (&into, merge) {
-        (Some(into), Some(merge)) => {
-            let sent = (merge, stamp.as_deref());
-            since(connection, (&key.tenant, into), sent).await?
+    let mut into = next.map(|into| (key.tenant.clone(), into));
+    let mut sent = (merge, stamp);
+    if merge.is_none() {
+        let tried: Option<TriedRow> = sqlx::query_as(
+            "SELECT w.merges_in, w.merges_into, e.id, e.stamp FROM inbound_work w \
+                 LEFT JOIN inbound_event e ON e.id = w.event_id AND w.marked_at IS NULL \
+                 WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
+                   AND w.state <> 'discarded'",
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .fetch_optional(&mut *connection)
+        .await?;
+        if let Some((system, number, event, stamp)) = tried {
+            into = system.zip(number);
+            sent = (event, stamp);
         }
-        _ => (false, 0),
+    }
+    let (into_applied_since, into_changes) = match &into {
+        Some((system, number)) => {
+            let sent = (sent.0, sent.1.as_deref());
+            since(connection, (system, number), sent).await?
+        }
+        None => (false, 0),
     };
+    let deaths_gone = sqlx::query_scalar(
+        "SELECT count(*) FROM inbound_event WHERE source_id = $1 AND tenant = $2 \
+           AND entity_key = $3 AND body IS NULL AND says_death",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .fetch_one(&mut *connection)
+    .await?;
     let joining = joining(connection, key).await?;
+    let (system, into) = into.map_or((key.tenant.clone(), None), |(system, number)| {
+        (system, Some(number))
+    });
     Ok(Behind {
         into,
+        system,
         into_applied_since,
         into_changes,
         is_compared,
         messages,
+        deaths,
+        deaths_gone,
+        passed,
         merges,
         joining,
-        is_held,
+        asks: is_merge.then_some(if is_held {
+            OLDER_THAN_APPLIED
+        } else {
+            BEHIND_DISCARDED
+        }),
     })
 }
 
@@ -143,7 +223,7 @@ pub(crate) async fn behind(
 async fn since(
     connection: &mut sqlx::PgConnection,
     (system, into): (&str, &str),
-    (event, stamp): (Uuid, Option<&str>),
+    (event, stamp): (Option<Uuid>, Option<&str>),
 ) -> Result<(bool, i64), sqlx::Error> {
     // An item that an earlier release applied last says so by its state alone.
     let applied: Vec<(bool, Option<String>, i64)> = sqlx::query_as(
@@ -169,7 +249,19 @@ async fn since(
     Ok((is_since, changes.sum()))
 }
 
-/// Notes that `event` of the item `key` was applied.
+/// Returns the later one of two source stamps, `held` and the one `applied` now. One that is no RFC
+/// 3339 instant orders nothing, so the other one stays.
+fn later(held: Option<String>, applied: Option<String>) -> Option<String> {
+    let instant = |stamp: &Option<String>| stamp.as_deref()?.parse::<jiff::Timestamp>().ok();
+    match (instant(&held), instant(&applied)) {
+        (Some(since), Some(this)) if since > this => held,
+        (Some(_), None) => held,
+        _ => applied.or(held),
+    }
+}
+
+/// Notes that `event` of the item `key` was applied, and when it was recorded, unless something
+/// recorded later was applied before it.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when the statement fails.
@@ -178,15 +270,28 @@ pub(super) async fn note_applied(
     key: &WorkKey,
     event: Uuid,
 ) -> Result<(), sqlx::Error> {
+    let stamps: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT w.applied_stamp, (SELECT e.stamp FROM inbound_event e WHERE e.id = $4) \
+         FROM inbound_work w WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
+         FOR UPDATE OF w",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .bind(event)
+    .fetch_optional(&mut **tx)
+    .await?;
     // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so the greatest came last.
     sqlx::query(
-        "UPDATE inbound_work SET applied_event_id = GREATEST(applied_event_id, $4), changes = changes + 1 \
+        "UPDATE inbound_work SET applied_event_id = GREATEST(applied_event_id, $4), \
+           changes = changes + 1, applied_stamp = $5 \
          WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
     )
     .bind(key.source_id)
     .bind(&key.tenant)
     .bind(&key.entity)
     .bind(event)
+    .bind(stamps.and_then(|(held, applied)| later(held, applied)))
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -213,7 +318,7 @@ pub(crate) async fn is_confirmed(
              AND t.tenant = w.tenant AND t.identifier_system = $1)) \
          ORDER BY w.source_id, w.tenant FOR UPDATE OF w",
     )
-    .bind(&key.tenant)
+    .bind(&next.system)
     .bind(into)
     .execute(&mut **tx)
     .await?;
@@ -321,7 +426,9 @@ impl InboxStore {
     pub async fn waiting(&self, key: &WorkKey, generation: i64) -> Result<Vec<Waiting>, BodyError> {
         // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so they sort by when they were stored.
         let rows: Vec<WaitingRow> = sqlx::query_as(
-            "SELECT e.id, e.body, e.body_key_id, e.superseded, e.stamp FROM inbound_work w \
+            "SELECT e.id, e.body, e.body_key_id, e.superseded, e.is_behind_discarded, \
+               e.passed_at IS NOT NULL, e.stamp \
+             FROM inbound_work w \
              JOIN inbound_event e USING (source_id, tenant, entity_key) \
              WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
                AND w.generation = $4 AND e.id <= w.event_id AND e.body IS NOT NULL \
@@ -335,18 +442,22 @@ impl InboxStore {
         .await?;
         let context = body_context(key.source_id, &key.tenant, &key.entity);
         rows.into_iter()
-            .map(|(event, sealed, key_id, is_held, stamp)| {
-                let keys = self.seal().ok_or(BodyError::Unsealed)?;
-                let key_id = KeyId::new(&key_id).map_err(|_invalid| BodyError::KeyId)?;
-                let opened = keys.open(&key_id, &context, &sealed)?;
-                Ok(Waiting {
-                    event,
-                    body: Body::new(opened),
-                    // NOTE: our own design; a stamp that is no RFC 3339 instant orders nothing.
-                    stamp: stamp.and_then(|stamp| stamp.parse().ok()),
-                    is_held,
-                })
-            })
+            .map(
+                |(event, sealed, key_id, is_held, is_behind_discarded, is_passed, stamp)| {
+                    let keys = self.seal().ok_or(BodyError::Unsealed)?;
+                    let key_id = KeyId::new(&key_id).map_err(|_invalid| BodyError::KeyId)?;
+                    let opened = keys.open(&key_id, &context, &sealed)?;
+                    Ok(Waiting {
+                        event,
+                        body: Body::new(opened),
+                        // NOTE: our own design; a stamp that is no RFC 3339 instant orders nothing.
+                        stamp: stamp.and_then(|stamp| stamp.parse().ok()),
+                        is_held,
+                        is_behind_discarded,
+                        is_passed,
+                    })
+                },
+            )
             .collect()
     }
 
@@ -404,10 +515,7 @@ impl InboxStore {
             note_applied(&mut tx, key, *correction).await?;
         }
         clear_bodies(&mut tx, key, Some(refused)).await?;
-        sqlx::query("UPDATE inbound_event SET body = NULL, body_key_id = NULL WHERE id = ANY($1)")
-            .bind(through)
-            .execute(&mut *tx)
-            .await?;
+        clear_each(&mut *tx, through).await?;
         let failure = crate::failures::inbound_key(key);
         crate::failures::resolved(&mut tx, Lane::Inbound, &[failure], CORRECTED).await?;
         tx.commit().await

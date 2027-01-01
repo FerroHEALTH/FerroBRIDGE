@@ -274,7 +274,13 @@ fn settings_lanes(
         store,
         Arc::clone(&registers),
         Arc::clone(checks),
-    )?;
+    )?
+    .with_kept(
+        settings
+            .inbound
+            .as_ref()
+            .map(|inbound| inbound.parked_body_retention),
+    );
     Ok((Some(registers), Some(Arc::new(notifier))))
 }
 

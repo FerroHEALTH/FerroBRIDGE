@@ -7,7 +7,9 @@
 use fhir_types::codec::Value;
 
 use super::order::Waiting;
-use crate::identity_source::holder::{Compared, Stated};
+use crate::identity::death::Death;
+use crate::identity::placed::Digest;
+use crate::identity_source::holder::Stated;
 
 /// The member of a merge statement that says whom its sender takes the survivor for.
 const SURVIVOR: &str = "contained";
@@ -15,15 +17,40 @@ const SURVIVOR: &str = "contained";
 /// What the record of a message that states when it was recorded names as its source.
 const TIMED: &str = "#EVN-2";
 
+/// The member of the registration of a refused message that says so, with the visit whose discharge
+/// the message is.
+const ASKED: &str = "text";
+
+/// The members of a `Patient` that say which child of several they are.
+const BORN_AMONG: [&str; 2] = ["multipleBirthInteger", "multipleBirthBoolean"];
+
+/// `Patient.deceasedBoolean`.
+const DECEASED: &str = "deceasedBoolean";
+
+/// `Patient.deceasedDateTime`.
+const DECEASED_AT: &str = "deceasedDateTime";
+
 /// An event that waits, with what it says.
 pub(super) struct Told<'a> {
     /// The event.
     pub(super) one: &'a Waiting,
     /// The record it carries.
     pub(super) patient: Value,
+    /// Whether it was applied already, while a person is asked about one before it.
+    pub(super) is_passed: bool,
 }
 
 impl Told<'_> {
+    /// Whether what came after it waits for it: a merge, or an event that a person decides about.
+    pub(super) fn lets_nothing_by(&self) -> bool {
+        is_merge(&self.patient) || self.one.is_held || self.one.is_behind_discarded
+    }
+
+    /// Whether it was recorded before `since`, when both times are known.
+    pub(super) fn is_older_than(&self, since: Option<jiff::Timestamp>) -> bool {
+        matches!((self.one.stamp, since), (Some(this), Some(since)) if this < since)
+    }
+
     /// Returns whether the updates among `later`, up to the next merge, say all that this update
     /// says: there is one, and each names the same person in the same way, states no less, a death
     /// among it, and is not older. A corrected name or birth date is applied by itself, since the next message is
@@ -32,20 +59,44 @@ impl Told<'_> {
         if is_merge(&self.patient) {
             return false;
         }
-        let stated = Stated::of(&self.patient);
-        let is_dead = says_death(&self.patient);
-        let is_again = |next: &Told<'_>| {
-            let is_older =
-                matches!((next.one.stamp, self.one.stamp), (Some(next), Some(this)) if next < this);
-            let is_lost = is_dead && !says_death(&next.patient);
-            let next = Stated::of(&next.patient);
-            !is_older
-                && !is_lost
-                && next.says_no_less_than(&stated)
-                && next.compared(&stated) == Compared::Same
-        };
         let mut later = later.take_while(|next| !is_merge(&next.patient)).peekable();
-        later.peek().is_some() && later.all(is_again)
+        later.peek().is_some() && later.all(|next| self.is_all_said_by(next))
+    }
+
+    /// Whether `next`, an update that came later, says all that this update says, a death among it.
+    fn is_all_said_by(&self, next: &Told<'_>) -> bool {
+        let is_lost = says_death(&self.patient) && !says_death(&next.patient);
+        !is_lost && self.is_of_the_person(next)
+    }
+
+    /// Whether this update and `next`, one that is not older, name one person in one way, and `next`
+    /// states every number this one does. Two children born together can share a name, so nothing less
+    /// than the same names, birth date, sex and order of birth is one person, unless this leaves out
+    /// the name or the birth date.
+    pub(super) fn is_of_the_person(&self, next: &Told<'_>) -> bool {
+        let is_older =
+            matches!((next.one.stamp, self.one.stamp), (Some(next), Some(this)) if next < this);
+        let is_one = Stated::of(&self.patient).is_said_by(&Stated::of(&next.patient));
+        !is_older && is_one && self.can_be_replaced_by(next)
+    }
+
+    /// Whether `next` says the same order of birth, and states a number of every identifier system this
+    /// update states one of: without that the two can be two children born together.
+    pub(super) fn can_be_replaced_by(&self, next: &Told<'_>) -> bool {
+        let is_as = |member: &&str| self.patient.get(member) == next.patient.get(member);
+        if !BORN_AMONG.iter().all(is_as) {
+            return false;
+        }
+        let (this, next) = (systems(&self.patient), systems(&next.patient));
+        this.iter().all(|system| next.contains(system))
+    }
+
+    /// Whether one of `later` passed a question before this update and says all that this one says,
+    /// so that applying this one now would only take back what the later one brought.
+    pub(super) fn is_overtaken<'b>(&self, mut later: impl Iterator<Item = &'b Told<'b>>) -> bool {
+        !self.is_passed
+            && !is_merge(&self.patient)
+            && later.any(|next| next.is_passed && self.is_all_said_by(next))
     }
 
     /// Whether one of `before`, which came before this update, is a merge that ended the number, and
@@ -65,10 +116,92 @@ impl Told<'_> {
     }
 }
 
+/// Returns the identifier systems `patient` has a number of.
+fn systems(patient: &Value) -> Vec<&str> {
+    let numbers = patient.get("identifier").and_then(Value::as_array);
+    numbers
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|number| number.get("system").and_then(Value::as_str))
+        .collect()
+}
+
 /// Whether `patient`, a FHIR `Patient`, states that they died.
-pub(super) fn says_death(patient: &Value) -> bool {
-    patient.get("deceasedDateTime").is_some()
-        || matches!(patient.get("deceasedBoolean"), Some(Value::Bool(true)))
+pub(crate) fn says_death(patient: &Value) -> bool {
+    patient.get(DECEASED_AT).is_some() || matches!(patient.get(DECEASED), Some(Value::Bool(true)))
+}
+
+/// Whether `patient` states that they died or that they did not.
+pub(super) fn speaks_of_death(patient: &Value) -> bool {
+    says_death(patient) || patient.get(DECEASED).is_some()
+}
+
+/// Returns the death `patient` states, `None` when it states none.
+pub(super) fn death_of(patient: &Value) -> Option<Death> {
+    let time = patient.get(DECEASED_AT).and_then(Value::as_str);
+    says_death(patient).then(|| Death {
+        time: time.map(str::to_owned),
+    })
+}
+
+/// Writes into `patient` the death that `stands`, at its time when one is known. Without one, a
+/// death that a newer message took back leaves the record, and a statement that the patient is not
+/// dead stays.
+pub(crate) fn follow(patient: &mut Value, stands: Option<&Death>) {
+    let Value::Object(patient) = patient else {
+        return;
+    };
+    patient.remove(DECEASED_AT);
+    if stands.is_some() || patient.get(DECEASED) == Some(&Value::Bool(true)) {
+        patient.remove(DECEASED);
+    }
+    match stands {
+        Some(Death { time: Some(time) }) => {
+            patient.insert(String::from(DECEASED_AT), Value::String(time.clone()));
+        }
+        Some(Death { time: None }) => {
+            patient.insert(String::from(DECEASED), Value::Bool(true));
+        }
+        None => {}
+    }
+}
+
+/// Returns `patient` with the `members` that `other` states.
+pub(super) fn with_members(patient: &Value, other: &Value, members: &[&str]) -> Value {
+    let mut patient = patient.clone();
+    if let Value::Object(patient) = &mut patient {
+        for name in members.iter().copied() {
+            if let Some(value) = other.get(name) {
+                patient.insert(String::from(name), value.clone());
+            }
+        }
+    }
+    patient
+}
+
+/// Notes in `patient`, the registration of a message that is refused, that nothing of it was noted
+/// under the number, and the visit whose `discharge` the message is. Nothing of it goes to the
+/// identity source.
+pub(crate) fn note_asked(patient: &mut Value, discharge: Option<&Digest>) {
+    if let Value::Object(patient) = patient {
+        let visit = discharge.map_or_else(String::new, ToString::to_string);
+        patient.insert(String::from(ASKED), Value::String(visit));
+    }
+}
+
+/// The refused message a registration is of.
+pub(super) struct Refused {
+    /// The visit whose discharge it is, `None` when it is none.
+    pub(super) discharge: Option<Digest>,
+}
+
+/// Returns the refused message that `patient` is the registration of, `None` when their message was
+/// not refused.
+pub(super) fn refused_of(patient: &Value) -> Option<Refused> {
+    let visit = patient.get(ASKED).and_then(Value::as_str)?;
+    Some(Refused {
+        discharge: (!visit.is_empty()).then(|| Digest::spelled(visit)),
+    })
 }
 
 /// Returns whether `patient` is the statement that it was merged into another one.
