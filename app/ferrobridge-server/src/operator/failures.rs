@@ -41,8 +41,13 @@ use crate::etl::launch::Launcher;
 use crate::etl::{Retry, RunOptions};
 use crate::facade::Facade;
 use crate::failures::queue::{Filter, Queue, Target};
+use crate::failures::same_patient::{
+    DECIDED_IN_THE_INDEX, NUMBER_OF_ANOTHER_PERSON, OPEN_QUESTIONS, STILL_IN_QUESTION,
+    has_one_patient,
+};
 use crate::failures::words::{close_unasked, is_on_words};
 use crate::hl7v2::correction::signed::{self, Unaligned};
+use crate::identity_source::index::Keeps;
 use crate::inbound::settle;
 use crate::inbound::store::InboxStore;
 use crate::misfiled::carry::CarryError;
@@ -104,6 +109,7 @@ pub(super) fn routes(failures: Failures) -> Router {
         .route("/operator/failures/retry", post(retry))
         .route("/operator/failures/dismiss", post(dismiss))
         .route("/operator/failures/same-patient", post(same_patient))
+        .route("/operator/failures/one-patient-now", post(one_patient_now))
         .route("/operator/failures/assign", post(assign))
         .route("/operator/failures/{id}", get(one))
         .route("/operator/failures/{id}/notes", post(note))
@@ -131,7 +137,7 @@ struct Asked {
     limit: Option<u32>,
 }
 
-/// `GET /operator/failures`: one page of the queue, newest seen first.
+/// `GET /operator/failures`: one page of the queue, in the order of [`Queue::page`].
 async fn page(Lane(queue): Lane<Queue>, Query(asked): Query<Asked>) -> Result<Response, Refused> {
     let states = match asked.state.as_deref().unwrap_or("open") {
         "open" => vec![
@@ -190,16 +196,18 @@ async fn retry(
     Lane(queue): Lane<Queue>,
     State(launcher): State<Option<Arc<Launcher>>>,
     access: Access,
-    axum::Json(settle): axum::Json<Settle>,
+    axum::Json(retry): axum::Json<failures::Retry>,
 ) -> Result<Response, Refused> {
-    let decided = decided(&access, Decision::Retry, &settle)?;
-    let settled = settled((&queue, None), launcher.as_deref(), &settle.ids, &decided).await?;
+    let decided = decided(&access, Decision::Retry, (&retry.ids, &retry.reason))?;
+    let through = (&*queue, None);
+    let selection = (retry.ids.as_slice(), retry.confirmed.as_ref());
+    let settled = settled(through, launcher.as_deref(), selection, &decided).await?;
     audited!(
         decided.by.as_str(),
         "failures-retry",
         StatusCode::OK,
         reason = decided.reason.as_str(),
-        failures = settle.ids.len(),
+        failures = retry.ids.len(),
         run = settled.run.as_deref().unwrap_or("-"),
     )
     .await;
@@ -215,8 +223,9 @@ async fn dismiss(
     access: Access,
     axum::Json(settle): axum::Json<Settle>,
 ) -> Result<Response, Refused> {
-    let decided = decided(&access, Decision::Discard, &settle)?;
-    let settled = settled((&queue, facade.as_deref()), None, &settle.ids, &decided).await?;
+    let decided = decided(&access, Decision::Discard, (&settle.ids, &settle.reason))?;
+    let through = (&*queue, facade.as_deref());
+    let settled = settled(through, None, (&settle.ids, None), &decided).await?;
     audited!(
         decided.by.as_str(),
         "failures-dismiss",
@@ -233,10 +242,12 @@ async fn dismiss(
 /// message is taken when its sender sends it again.
 async fn same_patient(
     Lane(queue): Lane<Queue>,
+    State(facade): State<Option<Arc<Facade>>>,
     access: Access,
-    axum::Json(settle): axum::Json<Settle>,
+    axum::Json(settle): axum::Json<failures::Retry>,
 ) -> Result<Response, Refused> {
-    let (decided, outcomes) = each_said_the_same(&queue, &access, &settle).await?;
+    let through = (&*queue, facade.as_deref());
+    let (decided, outcomes) = each_said_the_same(through, &access, &settle).await?;
     audited!(
         decided.by.as_str(),
         "failures-same-patient",
@@ -252,17 +263,68 @@ async fn same_patient(
     Ok(axum::Json(settled).into_response())
 }
 
+/// `POST /operator/failures/one-patient-now`: says of each selected failure, dismissed while it asked
+/// whose a number is, that the number has one patient, and why. Results under it are compared as
+/// before the question then.
+async fn one_patient_now(
+    Lane(queue): Lane<Queue>,
+    access: Access,
+    axum::Json(said): axum::Json<failures::HasOnePatient>,
+) -> Result<Response, Refused> {
+    let decided = decided(&access, Decision::Discard, (&said.ids, &said.reason))?;
+    let targets = queue.targets(&said.ids).await;
+    let targets = targets.map_err(|error| unavailable(&error))?;
+    let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
+    let mut outcomes = Vec::with_capacity(said.ids.len());
+    for id in &said.ids {
+        let outcome = match targets.iter().find(|target| target.id == *id) {
+            None => OutcomeKind::Unknown,
+            Some(target) if target.open => OutcomeKind::NeedsDecision,
+            Some(target) => {
+                let is_said = if let Some(key) = &target.inbound {
+                    let by = (decided.by.as_str(), decided.reason.as_str());
+                    has_one_patient(&mut tx, (key, said.because), by)
+                        .await
+                        .map_err(|error| unavailable(&error))?
+                } else {
+                    false
+                };
+                if is_said {
+                    OutcomeKind::Done
+                } else {
+                    OutcomeKind::Closed
+                }
+            }
+        };
+        outcomes.push(Outcome { id: *id, outcome });
+    }
+    tx.commit().await.map_err(|error| unavailable(&error))?;
+    audited!(
+        decided.by.as_str(),
+        "failures-one-patient-now",
+        StatusCode::OK,
+        reason = decided.reason.as_str(),
+        failures = said.ids.len(),
+    )
+    .await;
+    let settled = Settled {
+        outcomes,
+        run: None,
+    };
+    Ok(axum::Json(settled).into_response())
+}
+
 /// Records for each failure of `settle` what the operator of `access` says of it, and returns that
 /// with what became of each.
 ///
 /// # Errors
 /// Returns the refusals of [`decided`] and of a store that does not answer.
 async fn each_said_the_same(
-    queue: &Queue,
+    (queue, facade): (&Queue, Option<&Facade>),
     access: &Access,
-    settle: &Settle,
+    settle: &failures::Retry,
 ) -> Result<(Decided, Vec<Outcome>), Refused> {
-    let decided = decided(access, Decision::Retry, settle)?;
+    let decided = decided(access, Decision::Retry, (&settle.ids, &settle.reason))?;
     let targets = queue.targets(&settle.ids).await;
     let targets = targets.map_err(|error| unavailable(&error))?;
     let mut outcomes = Vec::with_capacity(settle.ids.len());
@@ -273,23 +335,53 @@ async fn each_said_the_same(
             Some(target) if settle.ids.len() > 1 && has_merge(queue, target).await? => {
                 OutcomeKind::MergeStays
             }
-            Some(target) => said_the_same(queue, target, &decided).await?,
+            Some(target) => {
+                let confirmed = settle.confirmed.as_ref();
+                said_the_same(target, (&decided, confirmed), (queue, facade)).await?
+            }
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
     Ok((decided, outcomes))
 }
 
+/// Whether whose the number of the open failure `target` is, is answered in the patient index: it
+/// keeps the registration, or it decides that itself and `target` is a message. A registration that
+/// was refused before the index did so goes there when it is applied, whatever is said here.
+async fn is_answered_in_the_index(target: &Target, facade: Option<&Facade>) -> bool {
+    let code = target.reason_code.as_str();
+    if code == STILL_IN_QUESTION {
+        return false;
+    }
+    if code == DECIDED_IN_THE_INDEX || code != NUMBER_OF_ANOTHER_PERSON && is_open_question(code) {
+        return true;
+    }
+    match facade {
+        Some(facade) if target.lane == failures::Lane::Hl7v2 && is_open_question(code) => {
+            facade.settings().subject.identity().keeps_holder().await == Keeps::Stated
+        }
+        _ => false,
+    }
+}
+
+/// Whether `code` asks whose a number is.
+fn is_open_question(code: &str) -> bool {
+    OPEN_QUESTIONS.contains(&code)
+}
+
 /// Records what `decided` says of the open failure `target`, and applies it when the bridge
-/// holds its patient event.
+/// holds its patient event. Nothing is said of a merge that needs `confirmed` and is not that one.
 ///
 /// # Errors
 /// Returns the refusal of a store that could not be written.
 async fn said_the_same(
-    queue: &Queue,
     target: &Target,
-    decided: &Decided,
+    (decided, confirmed): (&Decided, Option<&failures::Merge>),
+    (queue, facade): (&Queue, Option<&Facade>),
 ) -> Result<OutcomeKind, Refused> {
+    if is_answered_in_the_index(target, facade).await {
+        return Ok(OutcomeKind::AnsweredInTheIndex);
+    }
     let mut tx = queue.begin().await.map_err(|error| unavailable(&error))?;
     let failure = (target.lane, target.record_key.as_str());
     let by = (decided.by.as_str(), decided.reason.as_str());
@@ -297,9 +389,15 @@ async fn said_the_same(
     if !said.map_err(|error| unavailable(&error))? {
         return Ok(OutcomeKind::NeedsDecision);
     }
+    if let Some(key) = &target.inbound {
+        let is_confirmed = crate::inbound::order::is_confirmed(&mut tx, key, confirmed).await;
+        if !is_confirmed.map_err(|error| unavailable(&error))? {
+            return Ok(OutcomeKind::NotConfirmed);
+        }
+    }
     tx.commit().await.map_err(|error| unavailable(&error))?;
     match target.lane {
-        failures::Lane::Inbound => lane_settled((queue, None), target, decided).await,
+        failures::Lane::Inbound => lane_settled((queue, None), target, (decided, confirmed)).await,
         _ => Ok(OutcomeKind::SenderResends),
     }
 }
@@ -454,7 +552,19 @@ const fn stopped(error: &CarryError) -> (Kind, &'static str) {
         ),
         CarryError::Diverged => (
             Kind::NotMovable,
-            "the composition and its copy were both changed in the CDR: compare them by hand",
+            "the composition and its copy were both changed in the CDR: compare them, delete the one in the wrong record there, and ask for the move again",
+        ),
+        CarryError::InBoth { .. } => (
+            Kind::NotMovable,
+            "this composition stands in two records, which the history of the failure names, and the bridge does not know whose it is: delete the wrong one in the CDR, and ask for the move again",
+        ),
+        CarryError::TakenBack => (
+            Kind::NotMovable,
+            "the patient index does not say any more that this composition belongs to the other person: its copy was deleted there, and it stays where it was",
+        ),
+        CarryError::Inactive => (
+            Kind::NotMovable,
+            "this composition is marked as no longer valid for use, and its copy would be current: store its content again as complete when it holds and ask again, or delete it in the CDR",
         ),
         CarryError::Draft => (
             Kind::NotMovable,
@@ -514,11 +624,15 @@ async fn check(
     Ok(axum::Json(checked).into_response())
 }
 
-/// Returns the decision `access` takes over the selection `settle`, refusing
+/// Returns the decision `access` takes over the selection `ids`, refusing
 /// an empty selection or an unusable reason.
-fn decided(access: &Access, decision: Decision, settle: &Settle) -> Result<Decided, Refused> {
-    selected(&settle.ids)?;
-    let reason = reasoned(&settle.reason).ok_or(Refused::Problem(
+fn decided(
+    access: &Access,
+    decision: Decision,
+    (ids, reason): (&[u64], &str),
+) -> Result<Decided, Refused> {
+    selected(ids)?;
+    let reason = reasoned(reason).ok_or(Refused::Problem(
         Kind::ReasonRequired,
         "a settlement names its reason in one short line",
     ))?;
@@ -542,7 +656,8 @@ fn selected(ids: &[u64]) -> Result<(), Refused> {
 
 /// Settles the failures `ids` as `decided` says through each one's lane,
 /// a retry of OMOP ETL failures by one run `launcher` starts; returns what
-/// became of each, in the order of `ids`.
+/// became of each, in the order of `ids`. A merge that needs it is retried when it is the one that
+/// the operator `confirmed`.
 ///
 /// # Errors
 /// Returns the refusal of a retry run that did not start, which settles no
@@ -550,7 +665,7 @@ fn selected(ids: &[u64]) -> Result<(), Refused> {
 async fn settled(
     (queue, facade): (&Queue, Option<&Facade>),
     launcher: Option<&Launcher>,
-    ids: &[u64],
+    (ids, confirmed): (&[u64], Option<&failures::Merge>),
     decided: &Decided,
 ) -> Result<Settled, Refused> {
     let targets = queue
@@ -603,7 +718,7 @@ async fn settled(
             {
                 OutcomeKind::MergeStays
             }
-            Some(target) => lane_settled((queue, facade), target, decided).await?,
+            Some(target) => lane_settled((queue, facade), target, (decided, confirmed)).await?,
         };
         outcomes.push(Outcome { id: *id, outcome });
     }
@@ -638,7 +753,7 @@ async fn has_merge(queue: &Queue, target: &Target) -> Result<bool, Refused> {
 async fn lane_settled(
     (queue, facade): (&Queue, Option<&Facade>),
     target: &Target,
-    decided: &Decided,
+    (decided, confirmed): (&Decided, Option<&failures::Merge>),
 ) -> Result<OutcomeKind, Refused> {
     let done = match (target.lane, &target.dead_letter, &target.inbound) {
         (failures::Lane::OmopEtl, _, _) => true,
@@ -655,12 +770,13 @@ async fn lane_settled(
         }
         (failures::Lane::Inbound, _, Some(key)) => {
             let settled = InboxStore::new(queue.pool().clone())
-                .settle(key, decided)
+                .settle(key, decided, confirmed)
                 .await
                 .map_err(|error| unavailable(&error))?;
             return Ok(match settled {
                 settle::Settled::NotWaiting => OutcomeKind::Closed,
                 settle::Settled::Done => OutcomeKind::Done,
+                settle::Settled::NotConfirmed => OutcomeKind::NotConfirmed,
                 settle::Settled::MergeStays => OutcomeKind::MergeStays,
             });
         }

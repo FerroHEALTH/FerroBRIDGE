@@ -27,6 +27,7 @@ pub mod files;
 pub(crate) mod finish;
 mod fitted;
 mod held;
+pub(crate) mod in_error;
 pub(crate) mod ingested;
 mod judged;
 mod known;
@@ -43,6 +44,7 @@ pub(crate) mod refusal;
 pub mod remarks;
 mod replace;
 mod results;
+pub mod revision;
 pub mod selection;
 pub mod several;
 pub(crate) mod single;
@@ -68,7 +70,6 @@ use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_mapping_core::composition::CanonicalComposition;
-use openehr_rm::v1_2::composition::composition::Composition;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -189,20 +190,28 @@ pub enum Cause {
     ChangedSince,
     /// A person has to decide first in whose record the composition belongs.
     AwaitsDecision,
-    /// The patient was merged, has a record under the old number alone, and
-    /// none is created.
+    /// The number a composition came in under is another patient's now.
+    NumberPassedOn,
+    /// The patient was merged, has a record under the old number alone, and none is created.
     MergedWithoutRecord,
     /// The number names another person at the identity source than the message does.
     AnotherPerson,
+    /// The number has two active patients at the identity source, and nothing says whose it is.
+    TwoPatients,
+    /// What is sent was done before the number was theirs, and may be of who had it before.
+    BeforeTheirs,
+    /// The identity source decides whose the number is, and what is sent differs from the holder.
+    DecidedInTheIndex,
     /// The number names another record than the one an earlier delivery was stored in.
     AnotherRecord,
     /// A registration under the number is open, and the message is not surely about who has it.
     NumberInDoubt,
-    /// The Bundle changes something in each of the two records a merged patient
-    /// has.
+    /// The Bundle changes something in each of the two records a merged patient has.
     TwoRecords,
     /// The author of the composition is still writing its latest version.
     BeingWritten,
+    /// The composition is marked as no longer valid for use.
+    MarkedInactive,
     /// Another delivery of the same source is being stored.
     InFlight,
     /// Another delivery took what this one holds, or made the record it goes into, so
@@ -418,25 +427,6 @@ pub struct Update {
     /// follows the latest when it is stored.
     pub standing: Option<Arc<Stored>>,
     /// Whether what stands may be no resource of the mapping: its source withheld it.
-    pub withheld: bool,
-}
-
-/// The composition version one update follows, and the entry of it the
-/// update replaces.
-#[derive(Debug, Clone, Copy)]
-pub struct Revision<'a> {
-    /// The EHR the composition lives in.
-    pub ehr_id: &'a EhrId,
-    /// The version container of the composition.
-    pub container: &'a HierObjectId,
-    /// The version the write follows, so a concurrent writer meets the `412`
-    /// the CDR answers.
-    pub preceding: &'a ObjectVersionId,
-    /// The composition the CDR holds as `preceding`.
-    pub standing: &'a Composition,
-    /// The path the identity map binds the updated resource's entry by.
-    pub entry_path: &'a str,
-    /// Whether what stands may be no resource of the mapping ([`Update::withheld`]).
     pub withheld: bool,
 }
 
@@ -800,9 +790,8 @@ impl<'a> Ingest<'a> {
         self
     }
 
-    /// Returns this ingest naming `originating` as the system every
-    /// composition originated in (`originating_system_audit.system_id`), with
-    /// the bridge as the feeder system.
+    /// Returns this ingest naming `originating` as the system every composition originated in
+    /// (`originating_system_audit.system_id`), with the bridge as the feeder system.
     ///
     /// The default names none, so the bridge is the originating system.
     #[must_use]

@@ -113,10 +113,11 @@ pub(super) async fn open_as(
             ("http://localhost:8070", &origin),
             ("http://localhost:8180/quickstart", &issuer),
             ("kind = \"local\"", &format!("kind = {kind:?}")),
-            // The harness writes the table of the database itself.
+            // The harness writes the table of the database itself. A data steward answers over the
+            // operator API.
             (
                 "[db]\nurl_file = \"/run/ferropix/db-url\"\ndata_key_file = \"/run/ferropix/data-key\"\n",
-                "",
+                "[operator]\nenabled = true\n",
             ),
         ],
     )?;
@@ -442,6 +443,44 @@ impl Hospital {
         Ok(answered.text().await?)
     }
 
+    /// Returns a token of the bridge for the patient index, which grants `scope`.
+    async fn granted(&self, scope: &str) -> Result<String, Box<dyn Error>> {
+        let token: Value = self
+            .http
+            .post(&self.token)
+            .basic_auth(CLIENT.0, Some(CLIENT.1))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .body(format!("grant_type=client_credentials&scope={scope}"))
+            .send()
+            .await?
+            .json()
+            .await?;
+        Ok(token["access_token"].as_str().ok_or("a token")?.to_owned())
+    }
+
+    /// Returns what the patient index answers a data steward at `path` of its operator API, who
+    /// sends `body` when there is one.
+    pub(super) async fn steward(
+        &self,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, Box<dyn Error>> {
+        let origin = self.pix.strip_suffix("/fhir").ok_or("the FHIR base")?;
+        let at = format!("{origin}/operator/{path}");
+        let request = match body {
+            Some(body) => self.http.post(at).json(body),
+            None => self.http.get(at),
+        };
+        let token = self.granted("__ferropix.steward").await?;
+        let answered = request.bearer_auth(token).send().await?;
+        let status = answered.status();
+        let text = answered.text().await?;
+        if !status.is_success() {
+            return Err(format!("{path} is answered {status}: {text}").into());
+        }
+        Ok(serde_json::from_str(&text)?)
+    }
+
     /// Returns the person of `pid` once it is `expected` or `patience` is over.
     async fn person_within(
         &self,
@@ -454,17 +493,7 @@ impl Hospital {
             .find(|number| number.contains("2.999.1.1"))
             .and_then(|number| number.split('^').next())
             .ok_or("a number of the hospital")?;
-        let token: Value = self
-            .http
-            .post(&self.token)
-            .basic_auth(CLIENT.0, Some(CLIENT.1))
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .body("grant_type=client_credentials&scope=system%2FPatient.rs")
-            .send()
-            .await?
-            .json()
-            .await?;
-        let token = token["access_token"].as_str().ok_or("a token")?;
+        let token = self.granted("system%2FPatient.rs").await?;
         let deadline = tokio::time::Instant::now() + patience;
         loop {
             let answered = self
@@ -473,7 +502,7 @@ impl Hospital {
                     "{}/Patient?identifier={PATIENTS}%7C{number}",
                     self.pix
                 ))
-                .bearer_auth(token)
+                .bearer_auth(&token)
                 .header("Accept", "application/fhir+json")
                 .send()
                 .await?;

@@ -217,7 +217,10 @@ DEVELOPMENT: the reads, creates, updates and deletes of `PERSON`,
 `ORGANISATION` and `ROLE`, and the facade serves every party context's
 resource type from it ([Party resources](../integrate/fhir-facade.md#party-resources)).
 With the key off, a party context of your own is a boot refusal, and a
-shipped set runs without its party contexts. A Release
+shipped set runs without its party contexts. To recognise a patient whom the
+CDR holds already, the bridge also needs a `system_query` for `Patient` under
+[`[facade.party_search]`](#facadeparty_search). Without one a `POST Patient` stores such a patient
+a second time, and the bridge warns of that at its start. A Release
 1.1.0 `PARTY` may carry `reverse_relationships`, which the development line
 removed; the bridge drops the member before it reads the party and counts the
 entries it dropped. Each entry restates a relationship the demographic
@@ -1323,8 +1326,9 @@ stable: a demographic root, `WHERE` and `LIKE` over the parameters,
 
 - **`identifier`** matches a bare value whatever its system, so two parties
   that carry it are two entries, and `[system]|[value]` runs `system_query`.
-  Write it for `Patient`: the bridge finds out with it whether a patient is
-  stored [after a create the CDR gave no answer to](../integrate/fhir-facade.md#party-resources).
+  Write it for `Patient`: the bridge finds out with it whether the CDR holds a
+  patient already, before each create of one it does not know and
+  [after a create the CDR gave no answer to](../integrate/fhir-facade.md#party-resources).
   Name the `ELEMENT` of the number once, as the example does, so that the
   value and the system are those of one number.
 - **`name`** matches a name that starts with the value, ignoring case, as R4
@@ -1361,8 +1365,8 @@ The example fits the `Patient` of the shipped mappings, which is stored under
 `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`. For persons under another definition, write the paths of
 that one. **Try the queries on a patient you know before you use them:** search
 `Patient?identifier=<system>|<number>`. A query that does not fit the definition finds nobody and gives
-no error. After a create the CDR gave no answer to, the bridge then takes "nobody" for an answer and
-stores a second person.
+no error. The bridge then takes "nobody" for an answer and stores a second person. A query the CDR
+refuses stops the create of each patient the bridge does not know.
 
 A type with only `_id` needs no query: write its table empty. On with no
 type, a `system_query` with no `query`, a query that does not bind its

@@ -21,6 +21,7 @@ async fn a_bridge_without_state_keeps_no_failures_queue() -> Result<(), Box<dyn 
     for path in [
         "/operator/failures/retry",
         "/operator/failures/dismiss",
+        "/operator/failures/one-patient-now",
         "/operator/failures/assign",
         "/operator/failures/1/notes",
         "/operator/failures/1/answer",

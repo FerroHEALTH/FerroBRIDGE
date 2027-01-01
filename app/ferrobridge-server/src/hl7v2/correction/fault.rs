@@ -33,6 +33,27 @@ pub enum Fault {
     Before,
 }
 
+/// The reason code of a message that changes a composition somebody has a draft of.
+pub(in crate::hl7v2) const DRAFT: &str = "draft-open";
+
+/// The reason code of a change of a composition that somebody marked as no longer valid for use. A
+/// person decides whether it holds again.
+pub(in crate::hl7v2) const INACTIVE: &str = "marked-inactive";
+
+/// The reason codes of a refused message after which a result can still stand that its
+/// laboratory took back. With [`DRAFT`] it can be any other change too, and waits for a person
+/// as well.
+pub(crate) const STILL_STANDS: [&str; 8] = [
+    Fault::Shared.reason().0,
+    Fault::Unclear.reason().0,
+    Fault::Unfound.reason().0,
+    Fault::Unnumbered.reason().0,
+    Fault::Older.reason().0,
+    Fault::OtherPatient.reason().0,
+    Fault::InPart.reason().0,
+    DRAFT,
+];
+
 impl Fault {
     /// Returns its reason code and what a person has to do.
     pub(in crate::hl7v2) const fn reason(self) -> (&'static str, &'static str) {
@@ -63,7 +84,7 @@ impl Fault {
             ),
             Self::Shared => (
                 "withdrawal-changed-since",
-                "the result was not taken back and still stands: somebody else, or an earlier release of the bridge, changed its composition in the CDR since the bridge stored it: look at what stands there, and correct the record by hand",
+                "the result was not taken back and still stands, while the laboratory says that it does not hold: somebody else, or an earlier release of the bridge, changed its composition in the CDR since the bridge stored it, and the bridge cannot tell what of it is theirs, or its template has no place to say that the result is withdrawn. Take the result out by hand, or mark it as entered in error, and close this entry: the message need not be sent again. Leave the other results of the report, and delete the composition only when it holds no other result",
             ),
             Self::InPart => (
                 "withdrawal-in-part",

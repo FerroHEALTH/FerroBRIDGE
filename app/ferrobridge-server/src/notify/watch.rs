@@ -9,18 +9,22 @@
 //! refusal count), so a message is sent once whichever replica leads. Only
 //! what was seen in the last hour is read, so a destination named later is
 //! not flooded with the past. An outage's row is deleted once the
-//! connection answers again, so the next outage is reported. A row older
-//! than two days is deleted. No specification governs notifications: our
+//! connection answers again, so the next outage is reported, and that of a
+//! refused withdrawal once its entry is closed. Any other row older than two
+//! days is deleted. No specification governs notifications: our
 //! own design.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use ferrobridge_operator_api::registers::Notifications;
 use sqlx::PgPool;
 
+use crate::hl7v2::correction::fault::STILL_STANDS;
+
 use super::{DOWN_IN_A_ROW, Event, Message, Notifier, REFUSALS_IN_AN_HOUR};
 
-/// The most parked items one pass reports.
+/// The most parked items one pass reports, and the most refused withdrawals.
 const PARKED_MOST: i64 = 50;
 
 /// One message the pass found to send, with the key it is recorded under.
@@ -38,8 +42,9 @@ struct Due {
 
 impl Notifier {
     /// Runs one pass: reads the register, finds what is due, sends it and
-    /// records what every destination took.
-    pub(super) async fn pass(&self) {
+    /// records what every destination took. The lane runs it every
+    /// [`EVERY`](super::EVERY).
+    pub async fn pass(&self) {
         let notifications = match self.notifications().await {
             Ok(notifications) => notifications,
             Err(error) => {
@@ -65,9 +70,17 @@ impl Notifier {
             .map(|(name, _)| (*name).to_owned())
             .collect();
         ended(&self.pool, &answering).await?;
+        closed(&self.pool).await?;
         if notifications.has_destination() {
             if Event::Parked.is_on(notifications) {
                 due.extend(parked(&self.pool).await?);
+                due.extend(deaths(&self.pool).await?);
+                if let Some(kept) = self.kept {
+                    due.extend(going(&self.pool, kept).await?);
+                }
+            }
+            if Event::WithdrawalRefused.is_on(notifications) {
+                due.extend(withdrawals(&self.pool).await?);
             }
             if Event::RunRefusals.is_on(notifications) {
                 due.extend(runs(&self.pool).await?);
@@ -97,9 +110,13 @@ impl Notifier {
                 .await?;
             }
         }
-        sqlx::query("DELETE FROM notification_sent WHERE sent_at < now() - interval '2 days'")
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "DELETE FROM notification_sent \
+             WHERE sent_at < now() - interval '2 days' AND event <> $1",
+        )
+        .bind(Event::WithdrawalRefused.name())
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 }
@@ -107,22 +124,24 @@ impl Notifier {
 /// Returns a message for each item parked in the last hour and not yet
 /// reported.
 async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
-    let rows: Vec<(i64, String, String)> = sqlx::query_as(
-        "SELECT f.id, f.lane, f.record FROM failure f \
-         WHERE f.state = 'parked' AND f.reason_code = ANY($1) \
+    let rows: Vec<(i64, String, String, bool)> = sqlx::query_as(
+        "SELECT f.id, f.lane, f.record, EXISTS (SELECT 1 FROM inbound_event e \
+           WHERE e.source_id = f.inbound_source AND e.tenant = f.inbound_tenant \
+             AND e.entity_key = f.inbound_entity AND e.says_death AND e.passed_at IS NULL) \
+         FROM failure f \
+         WHERE (f.state = 'parked' OR f.state = 'needs-decision' AND f.inbound_source IS NOT NULL) \
+           AND f.reason_code = ANY($1) \
            AND f.last_seen > now() - interval '1 hour' \
            AND NOT EXISTS (SELECT 1 FROM notification_sent s \
              WHERE s.event = $2 AND s.key = f.id::text) \
          ORDER BY f.id LIMIT $3",
     )
     .bind(
-        [
-            crate::failures::PARKED,
-            crate::failures::same_patient::NUMBER_OF_ANOTHER_PERSON,
-        ]
-        .into_iter()
-        .chain(crate::inbound::asks::codes())
-        .collect::<Vec<_>>(),
+        [crate::failures::PARKED]
+            .into_iter()
+            .chain(crate::failures::same_patient::OPEN_QUESTIONS)
+            .chain(crate::inbound::asks::codes())
+            .collect::<Vec<_>>(),
     )
     .bind(Event::Parked.name())
     .bind(PARKED_MOST)
@@ -130,10 +149,58 @@ async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, lane, record)| Due {
+        .map(|(id, lane, record, is_of_death)| {
+            let death = if is_of_death { DEATH_WAITS } else { "" };
+            Due {
+                event: Event::Parked,
+                key: id.to_string(),
+                summary: format!(
+                    "A record of the {lane} lane was parked after its last try.{death}"
+                ),
+                facts: BTreeMap::from([
+                    ("failure", id.to_string()),
+                    ("lane", lane),
+                    ("record", record),
+                ]),
+            }
+        })
+        .collect())
+}
+
+/// What a message adds about an item in which a death waits.
+const DEATH_WAITS: &str = " A message that waits there says that the patient died, and that death is not in the patient index yet.";
+
+/// Returns a message for each death that came in the last hour and waits behind an item that was
+/// parked before it, and that no message told yet.
+///
+/// The message about the item itself tells of the deaths it found, so a death is reported here when
+/// it came after that one was sent, or when that one is too old to be sent at all.
+async fn deaths(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT f.id, f.lane, f.record, e.id::text FROM failure f \
+         JOIN inbound_work w ON w.source_id = f.inbound_source AND w.tenant = f.inbound_tenant \
+           AND w.entity_key = f.inbound_entity \
+         JOIN inbound_event e ON e.source_id = w.source_id AND e.tenant = w.tenant \
+           AND e.entity_key = w.entity_key \
+         WHERE f.state IN ('parked', 'needs-decision') AND w.state = 'parked' \
+           AND e.says_death AND e.passed_at IS NULL \
+           AND e.received_at > now() - interval '1 hour' \
+           AND NOT EXISTS (SELECT 1 FROM notification_sent s WHERE s.event = $1 \
+             AND (s.key = f.id || '/' || e.id OR s.key = f.id::text AND s.sent_at >= e.received_at)) \
+           AND (f.last_seen <= now() - interval '1 hour' OR EXISTS (SELECT 1 \
+             FROM notification_sent s WHERE s.event = $1 AND s.key = f.id::text)) \
+         ORDER BY e.id LIMIT $2",
+    )
+    .bind(Event::Parked.name())
+    .bind(PARKED_MOST)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, lane, record, event)| Due {
             event: Event::Parked,
-            key: id.to_string(),
-            summary: format!("A record of the {lane} lane was parked after its last try."),
+            key: format!("{id}/{event}"),
+            summary: format!("A parked record of the {lane} lane holds up a death.{DEATH_WAITS}"),
             facts: BTreeMap::from([
                 ("failure", id.to_string()),
                 ("lane", lane),
@@ -141,6 +208,98 @@ async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
             ]),
         })
         .collect())
+}
+
+/// How long before its record is cleared a death that waits is told once more.
+const BEFORE_IT_GOES: Duration = Duration::from_hours(24);
+
+/// Returns a message for each item whose waiting death the intake clears within a day, `kept` after
+/// the item was parked, or within half that time when it keeps one for less than two days.
+async fn going(pool: &PgPool, kept: Duration) -> Result<Vec<Due>, sqlx::Error> {
+    let told_after = kept.saturating_sub(BEFORE_IT_GOES.min(kept / 2));
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT f.id, f.lane, f.record FROM failure f \
+         JOIN inbound_work w ON w.source_id = f.inbound_source AND w.tenant = f.inbound_tenant \
+           AND w.entity_key = f.inbound_entity \
+         WHERE f.state IN ('parked', 'needs-decision') AND w.state = 'parked' \
+           AND w.looks_again_at IS NULL \
+           AND w.updated_at < now() - $2 * interval '1 millisecond' \
+           AND EXISTS (SELECT 1 FROM inbound_event e WHERE e.source_id = w.source_id \
+             AND e.tenant = w.tenant AND e.entity_key = w.entity_key \
+             AND e.body IS NOT NULL AND e.says_death AND e.passed_at IS NULL) \
+           AND NOT EXISTS (SELECT 1 FROM notification_sent s \
+             WHERE s.event = $1 AND s.key = f.id || '/goes') \
+         ORDER BY f.id LIMIT $3",
+    )
+    .bind(Event::Parked.name())
+    .bind(crate::store::claim::millis(told_after))
+    .bind(PARKED_MOST)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, lane, record)| Due {
+            event: Event::Parked,
+            key: format!("{id}/goes"),
+            summary: format!(
+                "A parked record of the {lane} lane still holds up a death, and the bridge soon clears the message that says it ([inbound] parked_body_retention).{DEATH_WAITS}"
+            ),
+            facts: BTreeMap::from([
+                ("failure", id.to_string()),
+                ("lane", lane),
+                ("record", record),
+            ]),
+        })
+        .collect())
+}
+
+/// Returns a message for each open entry of the last hour, not yet reported, after which a
+/// result that its laboratory withdrew can still stand in the record.
+async fn withdrawals(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT f.id, f.lane, f.record, f.reason_code FROM failure f \
+         WHERE f.reason_code = ANY($1) AND f.state NOT IN ('resolved', 'dismissed') \
+           AND f.last_seen > now() - interval '1 hour' \
+           AND NOT EXISTS (SELECT 1 FROM notification_sent s \
+             WHERE s.event = $2 AND s.key = f.id::text) \
+         ORDER BY f.id LIMIT $3",
+    )
+    .bind(STILL_STANDS)
+    .bind(Event::WithdrawalRefused.name())
+    .bind(PARKED_MOST)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, lane, record, reason)| Due {
+            event: Event::WithdrawalRefused,
+            key: id.to_string(),
+            summary: format!(
+                "A message of the {lane} lane was refused, and a result that its laboratory \
+                 withdrew can still stand in the record. Look at the entry in Failures."
+            ),
+            facts: BTreeMap::from([
+                ("failure", id.to_string()),
+                ("lane", lane),
+                ("reason", reason),
+                ("record", record),
+            ]),
+        })
+        .collect())
+}
+
+/// Forgets each reported withdrawal whose entry is closed, so the same message refused again is
+/// reported.
+async fn closed(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM notification_sent s WHERE s.event = $1 \
+         AND NOT EXISTS (SELECT 1 FROM failure f \
+           WHERE f.id::text = s.key AND f.state NOT IN ('resolved', 'dismissed'))",
+    )
+    .bind(Event::WithdrawalRefused.name())
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Returns a message for each OMOP ETL run that refused records in the

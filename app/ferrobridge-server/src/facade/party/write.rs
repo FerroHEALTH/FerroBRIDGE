@@ -57,6 +57,7 @@ use crate::facade::outcome::IssueType;
 use crate::facade::party;
 use crate::facade::party::Accepted;
 use crate::facade::party::Call;
+use crate::facade::party::on_record;
 use crate::facade::party::registration;
 use crate::facade::party::registration::Creation;
 use crate::facade::party::registration::Registered;
@@ -75,6 +76,7 @@ use crate::terminology::Direction;
 ///
 /// The create of a patient who is stored already stores nothing: one with
 /// `If-None-Exist` that finds the patient is answered with them, and another is a `409`.
+/// One of whom the CDR holds a person with nothing but numbers is stored over that person.
 pub(crate) async fn create(
     call: Call<'_>,
     resource_type: &str,
@@ -106,16 +108,25 @@ pub(crate) async fn create(
     let initial = commit(call.cx.facade, call.loaded, Change::Creation)?;
     let modification = commit(call.cx.facade, call.loaded, Change::Modification)?;
     let deletion = commit(call.cx.facade, call.loaded, Change::Deleted)?;
-    let registration = match &person {
+    let (registration, built, over) = match &person {
         Some(person) => match registration::hold(call, &client, (person, &document)).await? {
-            Registered::Not(registration) => Some(registration),
+            Registered::Not(registration) => (Some(registration), built, None),
+            Registered::Numbered(registration, held) => {
+                match on_record::joined(call.loaded, &held, &built) {
+                    Ok(joined) => (Some(registration), joined, Some(held.version)),
+                    Err(refused) => {
+                        registration.end().await;
+                        return Err(refused);
+                    }
+                }
+            }
             Registered::As(party) => {
                 return if_none_exist(call, &client, resource_type)
                     .await?
                     .ok_or_else(|| registration::standing(&party));
             }
         },
-        None => None,
+        None => (None, built, None),
     };
     let (party, version) = Creation {
         client: client.clone(),
@@ -126,6 +137,7 @@ pub(crate) async fn create(
         modification,
         deletion,
         registration,
+        over,
     }
     .run()
     .await?;
@@ -719,7 +731,11 @@ pub(super) async fn withdraw(
 
 /// Returns `built` with the relationships it awaits sourced at the party
 /// `uid` names.
-fn sourced(loaded: &Loaded, built: &CanonicalParty, uid: &str) -> Result<CanonicalParty, Refusal> {
+pub(super) fn sourced(
+    loaded: &Loaded,
+    built: &CanonicalParty,
+    uid: &str,
+) -> Result<CanonicalParty, Refusal> {
     loaded
         .index()
         .source_relationships(built, uid, NAMESPACE)
@@ -727,7 +743,7 @@ fn sourced(loaded: &Loaded, built: &CanonicalParty, uid: &str) -> Result<Canonic
 }
 
 /// Returns the refusal of a party whose relationships do not build.
-fn unbuilt(error: openehr_mapping_core::party::PartyError) -> Refused {
+pub(super) fn unbuilt(error: openehr_mapping_core::party::PartyError) -> Refused {
     crate::facade::ingest::refusal::engine_refusal(&EngineError::PartyBuild {
         source: Box::new(error),
     })

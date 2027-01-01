@@ -49,7 +49,8 @@ pub enum State {
 }
 
 /// What `GET /operator/failures` answers with: one page of the failures the
-/// filters select, the newest seen first.
+/// filters select: the open ones that say a withdrawn result still stands, then the others,
+/// the newest seen first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Page {
@@ -148,6 +149,14 @@ pub struct Failure {
     /// settled, `None` when nothing does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub behind: Option<Behind>,
+    /// When the bridge sends it again by itself, RFC 3339 UTC, when the patient index keeps it for a
+    /// data steward. `None` when nothing is sent again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_again_at: Option<String>,
+    /// Whether it was dismissed while it asked whose its number is, and nobody said since that the
+    /// number has one patient: what does not name that patient surely is held under it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holds_results: bool,
 }
 
 /// A merge of two patients that waits, by their numbers. Its `Debug` names neither.
@@ -158,6 +167,19 @@ pub struct Merge {
     pub from: String,
     /// The number that goes on.
     pub into: String,
+    /// Whether something about the number that goes on was applied after the merge was sent, so
+    /// that it can be somebody else's by now.
+    #[serde(default)]
+    pub into_applied_since: bool,
+    /// Whether the bridge compares nobody before it applies the merge, since its message names whom
+    /// it goes into by no given name and birth date, or the patient index offers no search. A retry
+    /// then has to state the merge as [`Retry::confirmed`].
+    #[serde(default)]
+    pub needs_confirmation: bool,
+    /// How often something about the number that goes on was applied, or sent to the patient index
+    /// for a patient who differs. A confirmation holds for the count it was given for.
+    #[serde(default)]
+    pub changes: u64,
 }
 
 impl std::fmt::Debug for Merge {
@@ -166,12 +188,17 @@ impl std::fmt::Debug for Merge {
     }
 }
 
-/// The messages that wait behind an open failure.
+/// The messages that wait behind an open failure, and the deaths that waited too long.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Behind {
     /// How many messages.
     pub messages: u64,
+    /// How many of them say that the patient died, which is then in no record yet.
+    pub deaths: u64,
+    /// How many messages said that the patient died and waited for so long that the bridge cleared
+    /// them. That death is in no record yet, and the source has to send the message again.
+    pub deaths_gone: u64,
     /// How many of them merge the patient into another one.
     pub merges: u64,
 }
@@ -279,10 +306,26 @@ pub enum EntryKind {
     SaysThereIsNone,
     /// An operator said that a number which names another person is of one patient.
     SamePatient,
+    /// An operator said, after the question about a number was dismissed, that it has one patient.
+    HasOnePatient,
 }
 
-/// The body of `POST /operator/failures/retry`, `/same-patient` and `/dismiss`: the failures
-/// an operator selected and why.
+/// The body of `POST /operator/failures/retry` and `/same-patient`: the failures an operator
+/// selected and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Retry {
+    /// The selected failures.
+    pub ids: Vec<u64>,
+    /// Why, in the operator's words.
+    pub reason: String,
+    /// The [`Merge`] of the one selected failure as it was read, which says that the operator
+    /// compared its two numbers. One that needs a confirmation is not applied without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed: Option<Merge>,
+}
+
+/// The body of `POST /operator/failures/dismiss`: the failures an operator selected and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settle {
@@ -290,6 +333,29 @@ pub struct Settle {
     pub ids: Vec<u64>,
     /// Why, in the operator's words.
     pub reason: String,
+}
+
+/// The body of `POST /operator/failures/one-patient-now`: why each selected failure, dismissed while
+/// it asked whose a number is, leaves one patient under that number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HasOnePatient {
+    /// The selected failures.
+    pub ids: Vec<u64>,
+    /// Which of the two it is.
+    pub because: Because,
+    /// Why, in the operator's words.
+    pub reason: String,
+}
+
+/// Why a number that was in question has one patient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Because {
+    /// The two were one patient all the time.
+    WasOnePatient,
+    /// The other person has a number of their own now.
+    OtherHasOwnNumber,
 }
 
 /// The body of `POST /operator/failures/assign`.
@@ -363,6 +429,11 @@ pub enum OutcomeKind {
     /// A merge of two patients waits for a decision of its own, and the failure stays open: the
     /// message before it is dropped, or it was retried or answered together with other failures.
     MergeStays,
+    /// The merge it is about needs a confirmation, and none was given or it was given before
+    /// something else came about the number it goes into; nothing changes.
+    NotConfirmed,
+    /// Whose the number is, is answered in the patient index and not here; nothing changes.
+    AnsweredInTheIndex,
 }
 
 /// The body of `POST /operator/failures/{id}/move`: why the composition goes
@@ -397,6 +468,9 @@ pub struct Checked {
     /// The compositions whose versions came in under the numbers of two
     /// persons.
     pub mixed: u64,
+    /// The compositions whose patient number is another patient's now, while nothing says that the
+    /// two were one when it was stored.
+    pub passed_on: u64,
     /// The compositions the patient index gives no answer about that decides
     /// it.
     pub undecided: u64,

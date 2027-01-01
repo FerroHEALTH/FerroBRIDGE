@@ -244,7 +244,7 @@ async fn parked(Lane(intake): Lane<Intake>, Path(id): Path<String>) -> Result<Re
 }
 
 /// `POST /operator/sources/{id}/settle`: `204` once settled, `404` when no
-/// parked item has the entity.
+/// parked item has the entity, and `409` for the retry of a merge nobody confirmed.
 async fn settle(
     State(intake): Held,
     Path(id): Path<String>,
@@ -270,16 +270,19 @@ async fn settle(
         async |decided| {
             let settled = intake
                 .store()
-                .settle(&key, decided)
+                .settle(&key, decided, body.confirmed.as_ref())
                 .await
                 .map_err(unavailable("a parked inbound item could not be settled"))?;
-            if settled == Settled::NotWaiting {
-                Err(Refused::Problem(
+            match settled {
+                Settled::NotWaiting => Err(Refused::Problem(
                     Kind::NotParked,
                     "no parked item has this entity",
-                ))
-            } else {
-                Ok(())
+                )),
+                Settled::NotConfirmed => Err(Refused::Problem(
+                    Kind::MergeNotConfirmed,
+                    "compare the two numbers of the merge, and send it as its failure shows it now",
+                )),
+                Settled::Done | Settled::MergeStays => Ok(()),
             }
         },
     )

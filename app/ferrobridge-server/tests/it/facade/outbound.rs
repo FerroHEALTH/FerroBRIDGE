@@ -476,6 +476,101 @@ async fn a_draft_over_a_sent_version_retracts_nothing() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test]
+async fn a_version_marked_inactive_is_retracted_and_goes_out_again_once_complete()
+-> Result<(), Box<dyn Error>> {
+    // openEHR RM development Common, §Abandoned and Inactive States; what a receiver is told of
+    // it is our own design (#3867).
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    let composition = harness.composition();
+    mount_read(&harness.cdr, VERSION_ONE, &composition).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    lane.outbound.process(&event(1, "249", false)?).await?;
+    lane.commit().await?;
+    lane.harness.cdr.reset().await;
+    super::drafts::mount_draft(
+        &lane.harness,
+        VERSION_TWO,
+        super::drafts::INACTIVE,
+        &composition,
+    )
+    .await;
+    mount_version_read(&lane.harness.cdr, VERSION_ONE, &composition).await;
+    mount_versions(
+        &lane.harness.cdr,
+        &[
+            (VERSION_ONE, COMPLETE),
+            (VERSION_TWO, super::drafts::INACTIVE),
+        ],
+    )
+    .await;
+    lane.outbound.process(&event(2, "251", false)?).await?;
+    lane.commit().await?;
+    assert!(lane.recorded().await?.is_empty(), "the record forgets it");
+    lane.harness.cdr.reset().await;
+    mount_read(
+        &lane.harness.cdr,
+        &VERSION_TWO.replace("::2", "::3"),
+        &composition,
+    )
+    .await;
+    lane.outbound.process(&event(3, "251", false)?).await?;
+    lane.commit().await?;
+    let received = bundles(&lane.endpoint).await;
+    let sent: Vec<_> = received.iter().map(requests).collect();
+    let of = |method: &str| vec![(method.to_owned(), format!("Condition/{id}"))];
+    assert_eq!(vec![of("PUT"), of("DELETE"), of("PUT")], sent);
+    Ok(())
+}
+
+/// The upgrade page says to store a document as complete and then as inactive again when an earlier
+/// release sent its inactive version as a current one.
+#[tokio::test]
+async fn a_version_stored_as_complete_and_as_inactive_again_is_retracted()
+-> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    let composition = harness.composition();
+    // What the earlier release did with the second version.
+    mount_read(&harness.cdr, VERSION_TWO, &composition).await;
+    let Some(lane) = lane(harness, 200).await? else {
+        return Ok(());
+    };
+    lane.outbound.process(&event(1, "251", false)?).await?;
+    lane.commit().await?;
+    assert!(!lane.recorded().await?.is_empty(), "the receiver holds it");
+    lane.harness.cdr.reset().await;
+    let third = VERSION_TWO.replace("::2", "::3");
+    let fourth = VERSION_TWO.replace("::2", "::4");
+    mount_read(&lane.harness.cdr, &third, &composition).await;
+    lane.outbound.process(&event(2, "251", false)?).await?;
+    lane.commit().await?;
+    lane.harness.cdr.reset().await;
+    let inactive = super::drafts::INACTIVE;
+    super::drafts::mount_draft(&lane.harness, &fourth, inactive, &composition).await;
+    mount_versions(
+        &lane.harness.cdr,
+        &[
+            (VERSION_ONE, COMPLETE),
+            (VERSION_TWO, inactive),
+            (&third, COMPLETE),
+            (&fourth, inactive),
+        ],
+    )
+    .await;
+    lane.outbound.process(&event(3, "251", false)?).await?;
+    lane.commit().await?;
+    assert!(lane.recorded().await?.is_empty(), "the record forgets it");
+    let received = bundles(&lane.endpoint).await;
+    let sent: Vec<_> = received.iter().map(requests).collect();
+    let retracted = vec![("DELETE".to_owned(), format!("Condition/{id}"))];
+    assert_eq!(Some(&retracted), sent.last(), "{sent:?}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_erased_composition_is_retracted() -> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     let id = create_one(&harness).await?;

@@ -20,28 +20,27 @@ use ferrobridge_hl7v2::map::terminology::Contradicted;
 use ferrobridge_hl7v2::map::{MapError, Outcome};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
 
+use crate::facade::ingest::whose::{BEFORE_THEIRS, DECIDED_THERE, NUMBER_PASSED_ON, TWO_PATIENTS};
 use crate::facade::ingest::{Cause, Ingested, Refused};
 use crate::facade::outcome::Issue;
 use crate::facade::status::is_no_answer;
+use crate::failures::same_patient::DECIDED_IN_THE_INDEX;
 use crate::hl7v2::answer::authority::Unsettled;
-use crate::hl7v2::correction;
 use crate::hl7v2::correction::disputed::Disputed;
-use crate::hl7v2::document;
-use crate::hl7v2::file;
+use crate::hl7v2::correction::fault::{DRAFT, INACTIVE};
 use crate::hl7v2::holder::{ANOTHER_PERSON, IN_DOUBT};
 use crate::hl7v2::intake::PID_30;
-use crate::hl7v2::known;
 use crate::hl7v2::number::{self, Why};
 use crate::hl7v2::origin::OtherSpecimen;
-use crate::hl7v2::status;
-use crate::hl7v2::times;
-use crate::hl7v2::vaccination;
 use crate::hl7v2::visit::stored;
+use crate::hl7v2::{correction, document, file, known, status, times, vaccination};
+use crate::misfiled::PASSED_ON;
 
 pub mod authority;
 mod receiver;
 pub mod tally;
 pub(super) mod unnamed;
+mod unstored;
 pub(super) mod vaccinations;
 pub(super) mod visits;
 
@@ -395,19 +394,27 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         Cause::PatientUnknown => Some(("patient-unknown", UNKNOWN)),
         Cause::DomainUnknown => Some(("patient-domain-unknown", DOMAIN_UNKNOWN)),
         Cause::AnotherPerson => Some(("number-of-another-person", ANOTHER_PERSON)),
+        Cause::DecidedInTheIndex => Some((DECIDED_IN_THE_INDEX, DECIDED_THERE)),
         Cause::NumberInDoubt => Some(("number-of-another-person", IN_DOUBT)),
-        Cause::AwaitsDecision => Some(("awaits-a-decision", AWAITS_DECISION)),
-        Cause::MergedWithoutRecord => {
-            Some(("patient-merged-without-record", MERGED_WITHOUT_RECORD))
-        }
-        Cause::TwoRecords => Some(("patient-with-two-records", TWO_RECORDS)),
+        Cause::TwoPatients => Some(("number-of-two-patients", TWO_PATIENTS)),
+        Cause::BeforeTheirs => Some(("number-of-another-person", BEFORE_THEIRS)),
+        Cause::AwaitsDecision => Some(("awaits-a-decision", unstored::AWAITS_DECISION)),
+        Cause::NumberPassedOn => Some((PASSED_ON, NUMBER_PASSED_ON)),
+        Cause::MergedWithoutRecord => Some((
+            "patient-merged-without-record",
+            unstored::MERGED_WITHOUT_RECORD,
+        )),
+        Cause::TwoRecords => Some(("patient-with-two-records", unstored::TWO_RECORDS)),
         Cause::AnotherRecord => Some(known::allergy_words::ANOTHER_RECORD),
         Cause::ResultUnclear => Some(("correction-unclear", correction::answer::RESULT_UNCLEAR)),
         Cause::OrganismUnclear => Some(("organism-unclear", correction::answer::ORGANISM_UNCLEAR)),
-        Cause::WrittenSince => Some(("withdrawal-changed-since", CHANGED_MEANWHILE)),
-        Cause::WrittenSinceInPart => Some(("withdrawal-changed-since", CHANGED_AFTER_A_PART)),
-        Cause::ChangedSince => Some(("changed-while-stored", CHANGED_WHILE_STORED)),
-        Cause::BeingWritten => Some(("draft-open", DRAFT_OPEN)),
+        Cause::WrittenSince => Some(("withdrawal-changed-since", unstored::CHANGED_MEANWHILE)),
+        Cause::WrittenSinceInPart => {
+            Some(("withdrawal-changed-since", unstored::CHANGED_AFTER_A_PART))
+        }
+        Cause::ChangedSince => Some(("changed-while-stored", unstored::CHANGED_WHILE_STORED)),
+        Cause::BeingWritten => Some((DRAFT, unstored::DRAFT_OPEN)),
+        Cause::MarkedInactive => Some((INACTIVE, unstored::MARKED_INACTIVE)),
         Cause::NothingMapped
         | Cause::ConsumedInPart
         | Cause::TemplateHeld
@@ -480,33 +487,6 @@ const PARKED: &str = "the registration of this patient failed and is parked in t
 
 /// What a person has to do about a domain the identity source does not know.
 const DOMAIN_UNKNOWN: &str = "the identity source does not know the domain of this patient number: correct the domains of the source or add the domain there, then send the message again";
-
-/// What has to happen before a composition that stands in the record of another
-/// person changes.
-const AWAITS_DECISION: &str = "two patients were separated again, and what this message changes stands in the record of the other one or holds content of both: the bridge lists it within the hour and a person decides about it in its failures queue, then send the message again";
-
-/// What has to happen before anything is stored for a survivor without a
-/// record, where the bridge makes none.
-const MERGED_WITHOUT_RECORD: &str = "the patient was merged and has no record under the current number yet, so nothing of the message is stored: create the EHR in the CDR, then send the message again";
-
-/// What a sender has to do about a message that changes both records of a
-/// merged patient.
-const TWO_RECORDS: &str = "the patient was merged and has two records, and the message changes something in each, so nothing of it is stored: send each order in a message of its own, or correct the records by hand";
-/// What a person has to do about a change of a composition somebody is still
-/// writing.
-///
-/// The answer is an `AE`, although nothing is wrong with the message: a draft can stay
-/// open for days, and a sender that repeats would hold up its other messages.
-const DRAFT_OPEN: &str = "somebody has a draft of this composition open in the record, and the message would store it as finished: finish the draft, or store the last finished version again as complete, then send the message again. Deleting the draft takes the whole composition away";
-
-/// What a person has to know of a message whose withdrawal another writer was ahead of.
-const CHANGED_MEANWHILE: &str = "nothing of the message is stored and nothing is withdrawn: somebody else changed the composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
-
-/// What the sender and a person have to know of a change that each time came too late.
-const CHANGED_WHILE_STORED: &str = "nothing of the message is stored: somebody else changed what it changes in the record while it was being stored: look at what stands there, and let the sender send the message again";
-
-/// What a person has to know of the same after the message withdrew something else.
-const CHANGED_AFTER_A_PART: &str = "a part of what the message takes back may be withdrawn already, and the rest is not stored: somebody else changed another composition of it while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";
 
 /// What a person has to know of a report whose groups would be lost.
 const GROUPED: &str = "the report has one test in two groups, such as an antibiotic for two organisms, and the record cannot say yet which result belongs to which, so nothing of the message is stored: read this report at the sender";
@@ -622,22 +602,23 @@ fn one(
 
 /// Returns the answer to a refusal of the ingest.
 ///
-/// The status judged is the CDR's own when the CDR answered, since the status
-/// table may render a CDR's refusal of the content (`400`, `422`) as a
-/// gateway or server status of the facade. A status no content change can
-/// clear is `AR`: a `5xx` (the CDR failed or could not be reached), a `401`,
-/// `403` or `407` (the CDR refused the bridge's own credentials), a `408`
-/// and a `429`. Every other refusal is about the message and is `AE`, so a
-/// sender never resends a message the CDR refuses for its content (MSA-1,
-/// HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
+/// The status judged is the CDR's own when the CDR answered, since the status table may render a
+/// CDR's refusal of the content (`400`, `422`) as a gateway or server status of the facade. A status
+/// no content change can clear is `AR`: a `5xx` (the CDR failed or could not be reached), a `401`,
+/// `403` or `407` (the CDR refused the bridge's own credentials), a `408` and a `429`. Every other
+/// refusal is about the message and is `AE`, so a sender never resends a message the CDR refuses for
+/// its content (MSA-1, HL7 table 0008, original mode, HL7 v2.5.1 §2.9.2.2; the split is our own
 /// design over its two definitions).
 fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
     let unknown = match refused.cause() {
         Some(Cause::PatientUnknown) => Some(UNKNOWN),
         Some(Cause::DomainUnknown) => Some(DOMAIN_UNKNOWN),
         Some(Cause::AnotherPerson) => Some(ANOTHER_PERSON),
+        Some(Cause::DecidedInTheIndex) => Some(DECIDED_THERE),
         Some(Cause::AnotherRecord) => Some(known::allergy_words::ANOTHER_RECORD.1),
         Some(Cause::NumberInDoubt) => Some(IN_DOUBT),
+        Some(Cause::TwoPatients) => Some(TWO_PATIENTS),
+        Some(Cause::BeforeTheirs) => Some(BEFORE_THEIRS),
         _ => None,
     };
     if let Some(text) = unknown {
@@ -651,8 +632,8 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
     // NOTE: HL7 v2.5.1 §2.9.2.2: nothing is wrong with the message, so AR, and the sender keeps
     // it and sends it again.
     let waits = match refused.cause() {
-        Some(Cause::AwaitsDecision) => Some(AWAITS_DECISION),
-        Some(Cause::MergedWithoutRecord) => Some(MERGED_WITHOUT_RECORD),
+        Some(Cause::AwaitsDecision) => Some(unstored::AWAITS_DECISION),
+        Some(Cause::MergedWithoutRecord) => Some(unstored::MERGED_WITHOUT_RECORD),
         _ => None,
     };
     if let Some(text) = waits {
@@ -660,7 +641,8 @@ fn of_refusal(refused: &Refused) -> (Code, Vec<Error>) {
     }
     let named = match refused.cause() {
         Some(Cause::OrganismUnclear) => Some(correction::answer::ORGANISM_UNCLEAR),
-        Some(Cause::ChangedSince) => Some(CHANGED_WHILE_STORED),
+        Some(Cause::ChangedSince) => Some(unstored::CHANGED_WHILE_STORED),
+        Some(Cause::NumberPassedOn) => Some(NUMBER_PASSED_ON),
         _ => None,
     };
     if let Some(text) = named {

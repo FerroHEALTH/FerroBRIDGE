@@ -715,12 +715,24 @@ impl Running {
         (settings, directory): (ferrobridge_server::facade::Settings, &Path),
         wiring: Wiring,
     ) -> Result<Serving, Box<dyn Error>> {
+        let store = self.facade.store_handle();
+        self.replica_over(store, (settings, directory), wiring)
+            .await
+    }
+
+    /// Starts another replica as [`Self::replica_of`] does, over the state store `store`.
+    async fn replica_over(
+        &self,
+        store: Arc<dyn ferrobridge_server::identity::store::Store>,
+        (settings, directory): (ferrobridge_server::facade::Settings, &Path),
+        wiring: Wiring,
+    ) -> Result<Serving, Box<dyn Error>> {
         let set = programs::read_set(directory)?;
         let sets = std::slice::from_ref(&set);
         let templates = programs::fetch_templates(sets, &client(&self.cdr), None).await?;
         let facade = Facade::new(
             programs::compile_sets(sets, &templates)?,
-            self.facade.store_handle(),
+            store,
             self.facade.client().clone(),
             settings,
         );
@@ -829,7 +841,9 @@ mod answers;
 mod authors;
 mod backlog;
 mod certificate;
+mod cleared;
 mod clinician;
+mod confirmed;
 mod correction_record;
 mod dismissed;
 mod disposition;
@@ -842,6 +856,8 @@ mod feeder_audit;
 mod handed_on;
 mod held_codes;
 mod in_doubt;
+pub(crate) mod index_decides;
+mod index_waits;
 mod intake;
 mod known;
 mod laboratory;
@@ -855,7 +871,9 @@ mod merged_into;
 mod merged_numbers;
 mod number;
 mod own_parties;
+mod passing;
 mod patient_index;
+mod patient_order;
 mod plain;
 mod processing;
 mod proofs;
@@ -872,6 +890,7 @@ mod senders;
 mod tables;
 mod times;
 mod tls_files;
+mod told_apart;
 mod translated;
 mod trial;
 mod unitless;

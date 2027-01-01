@@ -6,7 +6,7 @@
 
 use fhir_types::codec::Value;
 use http::StatusCode;
-use ihe_iti::pixm::identifier::SourceIdentifier;
+
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
 use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
@@ -27,6 +27,7 @@ use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::status;
 use crate::identity::FhirResourceId;
+use crate::identity::came::CameUnder;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::ConsumedSource;
 use crate::identity::record::SourceVersion;
@@ -191,7 +192,7 @@ impl Ingest<'_> {
         inbound: &Inbound,
         program: &Loaded,
         provenance: &Provenance,
-        number: Option<&SourceIdentifier>,
+        number: Option<&CameUnder>,
     ) -> Result<Option<Written>, Refused> {
         let Some(source) = resource_source(inbound) else {
             return Ok(None);

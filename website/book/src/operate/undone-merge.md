@@ -43,12 +43,45 @@ The compositions stand in the failures queue of the operator console, in the lan
 | Reason code | What it is | What you can do |
 |---|---|---|
 | `another-persons-record` | The composition belongs to the other person | Move it, or leave it here |
+| `number-of-another-patient-now` | The patient number it came in under is another patient's now, and the bridge does not know that the two were one when it was stored ([a number that was given to the next patient](#a-number-that-was-given-to-the-next-patient)) | Look whose it is. It is never moved |
 | `mixed` | Its versions came in under the numbers of both | Correct both records by hand, and dismiss the entry after it: until then a message that waits for it is answered `AR` |
 | `number-not-kept` | Other compositions in the same record have no number: they are from before FerroBRIDGE kept it, or somebody else wrote them in the CDR. The entry counts them, and its history names the newest 20 | Look at them by hand |
 
-*Leave it here* dismisses the entry and changes nothing in the CDR. It comes back
+*Leave it here*, or *Close this entry*, dismisses the entry and changes nothing in the CDR. It comes back
 only when the patient index names yet another person. A move that stopped half way is
-ended with *Move*: the entry is not dismissed while the composition is on its way.
+ended with *Move to the right record*: the entry is not dismissed while the composition is on its way.
+
+### A number that was given to the next patient
+
+A patient number can go to another patient without any merge. What came in under it before is the first
+patient's, and stays in their record. For the patient index the two cases look the same: the number names
+somebody else now. So FerroBRIDGE keeps with each composition which patients were one in the index when it
+was stored. It offers a move only when the patient the number names now was one of them.
+
+It does not know it for what a release before 0.0.52 stored, nor when the patient index told of no merge at
+that time. Then the entry says `number-of-another-patient-now`. Compare the name and the birth date in the
+document or at its sender with the record:
+
+- It is the first patient's: choose *Close this entry*. Later changes to it are taken again under the number that
+  patient has now.
+- It is somebody else's, since a merge was undone: [correct both records by hand](#correct-both-records-by-hand), then
+  choose *Close this entry*.
+
+An HL7 v2 message that changes such a visit or report is answered `AE`, and has an entry of its own in the lane
+**HL7 v2**. Nothing of it is stored and FerroBRIDGE keeps no copy. Settle the composition first, have the sender send
+the message again, and close the entry of the message only after that. When the composition is not listed, start
+[the check](operator-api.md#post-operatorfailurespatient-recordscheck). It does not look at a record in which nothing else
+points to a second patient. The correction by hand is the only way then.
+
+### Correct both records by hand
+
+FerroBRIDGE has no *Move* for these, and FerroEHR refuses to move what FerroBRIDGE brought in. In the CDR:
+
+1. Enter the content in the record of the patient it belongs to, with a word on where it came from.
+2. Delete the composition in the wrong record, and give the reason. Its earlier versions stay readable in its history.
+3. Close the entry in the failures queue, and write there what you did.
+4. Make every later correction of it by hand too: FerroBRIDGE knows only the composition you deleted, and refuses a
+   message that corrects it.
 
 ## What a move does
 
@@ -68,7 +101,18 @@ one.
 
 **If it stops halfway,** because the CDR refuses or does not answer, the
 composition stands in both records and never in none. The history of the entry
-says where it stopped. Move it again, and it goes on from there.
+says where it stopped. Move it again: FerroBRIDGE asks the patient index once more, and goes on from
+there. When the index names the first patient again, it deletes the copy it made and leaves the composition where
+it was. A copy that somebody changed meanwhile is left as it is: compare the two, delete the one in the wrong
+record in the CDR, and move it again.
+
+When FerroBRIDGE does not know whose the composition is, it deletes nothing, and the history of the entry names the
+composition in both records. That is so for every move that a release before 0.0.52 left half way after an undone merge.
+
+1. Look whose the composition is.
+2. Delete the one in the wrong record in the CDR.
+3. Choose *Move to the right record* again. The move ends, and later corrections go to the one that stands. When that is
+   the first one, the entry then asks once more whose it is: close it.
 
 A link from another composition to the one that was moved still names the old one.
 
@@ -186,5 +230,5 @@ place:
 - **What a person or another system wrote in the CDR, you decide in FerroEHR.**
 
 Neither moves a composition twice. When an administrator moved one of FerroBRIDGE's
-in FerroEHR all the same, use *Move to the right record* here too: FerroBRIDGE finds
+in FerroEHR all the same, use *Move to the right record* here too, where the entry has that button: FerroBRIDGE finds
 where it went, makes no second copy, and from then on corrects it there.

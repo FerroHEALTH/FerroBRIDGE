@@ -19,7 +19,6 @@ use super::refusal::cdr_refusal;
 use super::refusal::upstream_refusal;
 use crate::cdr::drafts::DraftError;
 use crate::cdr::drafts::Given;
-use crate::cdr::drafts::is_draft;
 use crate::cdr::held::Held;
 use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
@@ -73,7 +72,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns a `409` for a draft, a `410` for a deleted composition, a `404`
+    /// Returns a `409` for a draft or an inactive one, a `410` for a deleted composition, a `404`
     /// for one the EHR does not hold, and the CDR's refusal of the read.
     pub async fn latest(
         &self,
@@ -92,15 +91,17 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns a `409` for a draft, and the refusals of [`Self::latest`].
+    /// Returns a `409` for a draft or an inactive one, and the refusals of [`Self::latest`].
     pub(super) async fn followed(
         &self,
         (ehr_id, container): (&EhrId, &HierObjectId),
         update: &Update,
     ) -> Result<(ObjectVersionId, Composition), Refused> {
         match &update.standing {
-            Some(stored) if is_draft(stored.state) => Err(draft::being_written()),
-            Some(stored) => Ok((stored.uid.clone(), stored.composition.clone())),
+            Some(stored) => {
+                draft::changeable(stored.state)?;
+                Ok((stored.uid.clone(), stored.composition.clone()))
+            }
             None => self.latest(ehr_id, container).await,
         }
     }
@@ -128,9 +129,28 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns a `409` for a draft, a `404` for a composition the EHR does not
+    /// Returns a `409` for a draft or an inactive one, a `404` for a composition the EHR does not
     /// hold, and the CDR's refusal of the read.
     pub async fn finished(
+        &self,
+        ehr_id: &EhrId,
+        container: &HierObjectId,
+    ) -> Result<Option<Stored>, Refused> {
+        let latest = self.withdrawable(ehr_id, container).await?;
+        if let Some(stored) = &latest {
+            draft::changeable(stored.state)?;
+        }
+        Ok(latest)
+    }
+
+    /// Returns the latest version of the composition `container`, which the deletion of the whole
+    /// composition follows, `None` for a deleted one.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` for a draft, a `404` for a composition the EHR does not hold, and the CDR's
+    /// refusal of the read.
+    pub async fn withdrawable(
         &self,
         ehr_id: &EhrId,
         container: &HierObjectId,
@@ -141,8 +161,10 @@ impl Ingest<'_> {
             .await
             .map_err(|error| cdr_refusal(&error))?
         {
-            Held::Extant(stored) if is_draft(stored.state) => Err(draft::being_written()),
-            Held::Extant(stored) => Ok(Some(*stored)),
+            Held::Extant(stored) => {
+                draft::withdrawable(stored.state)?;
+                Ok(Some(*stored))
+            }
             Held::Deleted => Ok(None),
             Held::Unknown(body) => Err(upstream_refusal(
                 status::NOT_FOUND,

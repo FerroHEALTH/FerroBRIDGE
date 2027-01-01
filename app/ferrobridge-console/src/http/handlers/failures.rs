@@ -16,8 +16,8 @@
 
 use ferrobridge_operator_api::etl::{RunSummary, Runs};
 use ferrobridge_operator_api::failures::{
-    Answer, Answered, Assign, Failure, Lane, Move, Moved, Note, OutcomeKind, Page, Says, Settle,
-    Settled, State,
+    Answer, Answered, Assign, Because, Failure, HasOnePatient, Lane, Merge, Move, Moved, Note,
+    OutcomeKind, Page, Retry, Says, Settle, Settled, State,
 };
 use ferrobridge_operator_api::inbound::{NoticeKind, PatientsToLookAt};
 use ferrobridge_operator_api::operator::Listed;
@@ -63,7 +63,63 @@ pub struct PatientsQuery {
     pub kind: Option<String>,
 }
 
-/// A retry or a dismissal of the failures an operator selected.
+/// The merge a retry applies, as the entry showed it to the operator who compared its two numbers.
+/// Its `Debug` names neither.
+#[laravel::input]
+#[validate(anyone)]
+pub struct Confirmed {
+    /// The number that ends.
+    #[validate(required, max_length(400))]
+    pub from: String,
+    /// The number that goes on.
+    #[validate(required, max_length(400))]
+    pub into: String,
+    /// Whether something about the number that goes on was applied after the merge was sent.
+    pub into_applied_since: bool,
+    /// Whether the merge needs the confirmation.
+    pub needs_confirmation: bool,
+    /// How often something came about the number that goes on.
+    pub changes: u64,
+}
+
+impl std::fmt::Debug for Confirmed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Confirmed(..)")
+    }
+}
+
+/// A retry of the failures an operator selected, or that each is about one patient.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(anyone)]
+pub struct Retrying {
+    /// The selected failures.
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<u64>,
+    /// Why, in one short line.
+    #[validate(required, max_length(200))]
+    pub reason: String,
+    /// The merge of the one selected failure whose two numbers the operator compared.
+    pub confirmed: Option<Confirmed>,
+}
+
+impl From<Retrying> for Retry {
+    fn from(retrying: Retrying) -> Self {
+        Self {
+            ids: retrying.ids,
+            reason: retrying.reason,
+            confirmed: retrying.confirmed.map(|merge| Merge {
+                from: merge.from,
+                into: merge.into,
+                into_applied_since: merge.into_applied_since,
+                needs_confirmation: merge.needs_confirmation,
+                changes: merge.changes,
+            }),
+        }
+    }
+}
+
+/// A dismissal of the failures an operator selected.
 #[laravel::input]
 #[derive(Debug)]
 #[validate(anyone)]
@@ -83,6 +139,22 @@ impl From<Settling> for Settle {
             reason: settling.reason,
         }
     }
+}
+
+/// Why the number of each selected failure has one patient now.
+#[laravel::input]
+#[derive(Debug)]
+#[validate(anyone)]
+pub struct Releasing {
+    /// The selected failures.
+    #[validate(required, min_items(1), max_items(200))]
+    pub ids: Vec<u64>,
+    /// Which of the two it is, as the operator API spells it.
+    #[validate(required, one_of(["other-has-own-number", "was-one-patient"]))]
+    pub because: String,
+    /// Why, in one short line.
+    #[validate(required, max_length(200))]
+    pub reason: String,
 }
 
 /// An assignment of the failures an operator selected.
@@ -168,7 +240,7 @@ async fn newest_run(bridge: &Bridge, token: &AccessToken) -> Option<RunSummary> 
     read.ok()??.runs.into_iter().next()
 }
 
-/// `GET /failures`: one page of a tab of the queue, newest seen first. A
+/// `GET /failures`: one page of a tab of the queue, in the order of the server. A
 /// bridge without a failures queue draws the page with no list.
 ///
 /// # Errors
@@ -277,6 +349,27 @@ pub async fn show(
     .into_response())
 }
 
+/// `GET /failures/{failure}/merge`: the merge the failure is about as JSON, `null` when it is about
+/// none, which the list asks before it retries one entry.
+///
+/// # Errors
+/// Fails with `404` for a path that is no failure number or a failure the
+/// bridge does not hold, and with the status of a refused read.
+pub async fn merge(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    request: Request,
+) -> laravel::Result<Response> {
+    let id = failure_id(&request)?;
+    let failure = bridge
+        .read::<Failure>(&token, &["operator", "failures", &id], &[])
+        .await
+        .map_err(|error| refused(&error))?;
+    Ok(Json(failure.merge)
+        .with_header("cache-control", "no-store")
+        .into_response())
+}
+
 /// The notice of a retry, a dismissal or an assignment: `done` when the
 /// bridge did it to every selected failure, `some` when it left some alone
 /// (closed already, unknown, or only their sender can send them again, or nothing names the record), each
@@ -299,18 +392,31 @@ fn settled_notice(settled: &Settled, done: &'static str, some: &'static str) -> 
         .into_response()
 }
 
-/// Has the bridge do `what` (a route under `/operator/failures`) to each failure of `settling`.
+/// Has the bridge do `what` (a route under `/operator/failures`) with `body`.
 ///
 /// # Errors
 /// Returns the refusal of the bridge.
-async fn done(
+async fn done<B: serde::Serialize + Sync>(
     bridge: &Bridge,
     token: &AccessToken,
-    (what, settling): (&str, Settling),
+    (what, body): (&str, &B),
 ) -> Result<Settled, BridgeError> {
     let at = ["operator", "failures", what];
-    let body = Settle::from(settling);
-    bridge.send(Method::POST, token, &at, &body).await
+    bridge.send(Method::POST, token, &at, body).await
+}
+
+/// Whether the bridge answered `kind` for one of the failures of `settled`.
+fn has(settled: &Settled, kind: OutcomeKind) -> bool {
+    settled.outcomes.iter().any(|one| one.outcome == kind)
+}
+
+/// Goes back with the notice that a merge was not applied, since its two numbers are not confirmed
+/// as they are now.
+fn not_confirmed() -> Response {
+    Redirect::back()
+        .status(303)
+        .with(NOTICE, "merge-not-confirmed")
+        .into_response()
 }
 
 /// `POST /failures/retry`: runs each selected failure again through its
@@ -321,14 +427,18 @@ async fn done(
 pub async fn retry(
     bridge: Inject<Bridge>,
     OperatorToken(token): OperatorToken,
-    Valid(settling): Valid<Settling>,
+    Valid(retrying): Valid<Retrying>,
 ) -> laravel::Result<Response> {
-    match done(&bridge, &token, ("retry", settling)).await {
-        Ok(settled) => Ok(settled_notice(
-            &settled,
-            "failures-retried",
-            "failures-retried-some",
-        )),
+    match done(&bridge, &token, ("retry", &Retry::from(retrying))).await {
+        Ok(settled) if has(&settled, OutcomeKind::NotConfirmed) => Ok(not_confirmed()),
+        Ok(settled) => {
+            let some = if has(&settled, OutcomeKind::MergeStays) {
+                "failures-retried-merge"
+            } else {
+                "failures-retried-some"
+            };
+            Ok(settled_notice(&settled, "failures-retried", some))
+        }
         Err(BridgeError::Refused { status, .. }) if status == StatusCode::CONFLICT => {
             Ok(Redirect::back()
                 .status(303)
@@ -349,13 +459,9 @@ pub async fn dismiss(
     OperatorToken(token): OperatorToken,
     Valid(settling): Valid<Settling>,
 ) -> laravel::Result<Response> {
-    let settled = done(&bridge, &token, ("dismiss", settling)).await;
+    let settled = done(&bridge, &token, ("dismiss", &Settle::from(settling))).await;
     let settled = settled.map_err(|error| refused(&error))?;
-    let is_merge_left = settled
-        .outcomes
-        .iter()
-        .any(|one| one.outcome == OutcomeKind::MergeStays);
-    let some = if is_merge_left {
+    let some = if has(&settled, OutcomeKind::MergeStays) {
         "failures-dismissed-merge"
     } else {
         "failures-dismissed-some"
@@ -371,24 +477,54 @@ pub async fn dismiss(
 pub async fn same_patient(
     bridge: Inject<Bridge>,
     OperatorToken(token): OperatorToken,
-    Valid(settling): Valid<Settling>,
+    Valid(retrying): Valid<Retrying>,
 ) -> laravel::Result<Response> {
-    let settled = done(&bridge, &token, ("same-patient", settling)).await;
+    let settled = done(&bridge, &token, ("same-patient", &Retry::from(retrying))).await;
     let settled = settled.map_err(|error| refused(&error))?;
-    let outcomes = &settled.outcomes;
-    if outcomes
-        .iter()
-        .any(|one| one.outcome == OutcomeKind::SenderResends)
-    {
+    if has(&settled, OutcomeKind::NotConfirmed) {
+        return Ok(not_confirmed());
+    }
+    if has(&settled, OutcomeKind::SenderResends) {
         return Ok(Redirect::back()
             .status(303)
             .with(NOTICE, "same-patient-resend")
+            .into_response());
+    }
+    if has(&settled, OutcomeKind::AnsweredInTheIndex) {
+        return Ok(Redirect::back()
+            .status(303)
+            .with(NOTICE, "same-patient-index")
             .into_response());
     }
     Ok(settled_notice(
         &settled,
         "failures-same-patient",
         "failures-same-patient-some",
+    ))
+}
+
+/// `POST /failures/one-patient-now`: says of each selected failure, dismissed while it asked whose a
+/// number is, why the number has one patient now.
+///
+/// # Errors
+/// Fails with a 422 for another word than the two, and with the status of a refusal.
+pub async fn one_patient_now(
+    bridge: Inject<Bridge>,
+    OperatorToken(token): OperatorToken,
+    Valid(releasing): Valid<Releasing>,
+) -> laravel::Result<Response> {
+    let because = filter_word::<Because>(Some(&releasing.because))?.or_abort(422)?;
+    let said = HasOnePatient {
+        ids: releasing.ids,
+        because,
+        reason: releasing.reason,
+    };
+    let settled = done(&bridge, &token, ("one-patient-now", &said)).await;
+    let settled = settled.map_err(|error| refused(&error))?;
+    Ok(settled_notice(
+        &settled,
+        "failures-one-patient-now",
+        "failures-one-patient-now-some",
     ))
 }
 

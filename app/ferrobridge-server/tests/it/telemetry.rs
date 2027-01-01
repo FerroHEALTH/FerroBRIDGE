@@ -118,3 +118,18 @@ fn a_line_feed_in_a_field_stays_escaped_in_the_json_line() {
         serde_json::from_str(text.trim_end()).expect("the line is a JSON object");
     assert_eq!(Some(FORGED), document["value"].as_str());
 }
+
+/// A line is in the log of a case also when another case reached it first, so that a missing audit
+/// line, or one with an identifier in it, is never missed.
+#[test]
+fn a_line_that_another_thread_reached_first_is_in_the_log() {
+    let line = || tracing::info!("shared by two threads");
+    let logs = Logs::default();
+    let capture = subscriber(Rendering::Json, "info", false, logs.clone());
+    tracing::subscriber::with_default(capture, || {
+        std::thread::spawn(line).join().expect("the thread ends");
+        line();
+    });
+    let text = logs.text();
+    assert!(text.contains("shared by two threads"), "{text}");
+}

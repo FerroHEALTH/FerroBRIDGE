@@ -32,6 +32,7 @@ use crate::identity::subject::identifiers_of;
 use crate::identity_source::domains::Domains;
 use crate::inbound::bodies::Body;
 use crate::inbound::event::{Change, DedupeKey, Event};
+use crate::inbound::told;
 use crate::sources::document::Tenant;
 
 /// The triggers whose `Patient` is stored as an upsert.
@@ -117,9 +118,10 @@ impl std::fmt::Debug for PatientEvent {
 }
 
 impl PatientEvent {
-    /// Returns the record as the body its event carries, with the patient a merge goes into.
+    /// Returns the record as the body its event carries, with the patient a merge goes into, and
+    /// whether that one is compared: `offers_search` says that the identity source can be asked.
     #[must_use]
-    pub fn body(&self) -> Body {
+    pub fn body(&self, offers_search: bool) -> Body {
         let other = self
             .patient
             .get("link")
@@ -133,6 +135,8 @@ impl PatientEvent {
         Body::new(written(&self.patient))
             .said_the_same(self.is_said_the_same)
             .into_merge(survivor.map(str::to_owned))
+            .compared(offers_search && told::named_survivor(&self.patient).tells())
+            .of_death(told::says_death(&self.patient))
     }
 
     /// Returns what `message` says of the detail its `fields` hold, and this record
@@ -158,22 +162,7 @@ impl PatientEvent {
     /// known. Without one, a death that a newer message took back leaves the record,
     /// and a statement that the patient is not dead stays.
     pub fn follow(&mut self, stands: Option<&Death>) {
-        let Value::Object(patient) = &mut self.patient else {
-            return;
-        };
-        patient.remove(DECEASED_AT);
-        if stands.is_some() || patient.get(DECEASED) == Some(&Value::Bool(true)) {
-            patient.remove(DECEASED);
-        }
-        match stands {
-            Some(Death { time: Some(time) }) => {
-                patient.insert(String::from(DECEASED_AT), Value::String(time.clone()));
-            }
-            Some(Death { time: None }) => {
-                patient.insert(String::from(DECEASED), Value::Bool(true));
-            }
-            None => {}
-        }
+        told::follow(&mut self.patient, stands);
     }
 }
 
@@ -236,22 +225,23 @@ pub fn events(
     let zones = Zones::of(message, None);
     let stamp = times::recorded(message, &zones).map(|at| at.event().to_string());
     let patients = patients(bundle);
-    let event = |index: usize, tenant: String, entity: String, patient: Value| PatientEvent {
-        event: Event {
-            change: Change::Upsert,
-            tenant: Some(tenant.clone()),
-            entity,
-            dedupe_key: DedupeKey::of(vec![
-                serde_json::Value::from("hl7v2"),
-                serde_json::Value::from(key.id()),
-                serde_json::Value::from(key.digest()),
-                serde_json::Value::from(index),
-            ]),
-            stamp: stamp.clone(),
-        },
-        tenant,
-        patient,
-        is_said_the_same: false,
+    let is_timed = times::states_when_recorded(message);
+    let event = |index: usize, tenant: String, entity: String, mut patient: Value| {
+        if is_timed {
+            told::note_timed(&mut patient);
+        }
+        PatientEvent {
+            event: Event {
+                change: Change::Upsert,
+                tenant: Some(tenant.clone()),
+                entity,
+                dedupe_key: known_by("hl7v2", key, index),
+                stamp: stamp.clone(),
+            },
+            tenant,
+            patient,
+            is_said_the_same: false,
+        }
     };
     match trigger {
         Trigger::Upsert | Trigger::Death => {
@@ -275,13 +265,23 @@ pub fn events(
                     let patient = patients.get(index).ok_or(PID_3)?;
                     let pair = pair((patient, pids.get(index).copied()), mrg, domains)?;
                     let mut merged = merge_statement(pair.system, pair.prior, pair.survivor);
-                    crate::inbound::told::name_survivor(&mut merged, patient);
+                    told::name_survivor(&mut merged, patient);
                     let (system, prior) = (pair.system.to_owned(), pair.prior.to_owned());
                     Ok(event(index, system, prior, merged))
                 })
                 .collect()
         }
     }
+}
+
+/// Returns what the event at `index` of the message `key` is known by when it comes again `as_what`.
+pub(super) fn known_by(as_what: &str, key: &MessageKey, index: usize) -> DedupeKey {
+    DedupeKey::of(vec![
+        serde_json::Value::from(as_what),
+        serde_json::Value::from(key.id()),
+        serde_json::Value::from(key.digest()),
+        serde_json::Value::from(index),
+    ])
 }
 
 /// The numbers one MRG merges, both of one authority.

@@ -26,6 +26,7 @@ mod earlier;
 mod ended;
 mod files;
 mod ids;
+mod inactive;
 mod inr;
 mod kept;
 mod local_codes;
@@ -52,6 +53,7 @@ mod unnamed;
 mod untold;
 mod untraced;
 mod withdrawn;
+mod withdrawn_beside;
 
 use std::error::Error;
 use std::sync::Arc;

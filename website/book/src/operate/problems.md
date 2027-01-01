@@ -88,6 +88,7 @@ the process is not ready.
 | [`unreadable-event`](#unreadable-event) | `400` | An inbound body is no event the source's map reads. |
 | [`unknown-source`](#unknown-source) | `404` | No enabled webhook source has the name. |
 | [`not-parked`](#not-parked) | `404` | No parked item of the source has the entity. |
+| [`merge-not-confirmed`](#merge-not-confirmed) | `409` | Nobody confirmed the two numbers of the merge as they are now. |
 | [`inbound-busy`](#inbound-busy) | `503` | The source has as much pending work as its `max_pending` allows. |
 | [`inbound-unavailable`](#inbound-unavailable) | `503` | The inbox could not be read or written. |
 | [`recovery-leased`](#recovery-leased) | `409` | Another replica runs the source's recovery. |
@@ -315,6 +316,13 @@ disabled or of another kind.
 
 `404`. The settlement names an entity that has no parked work item in the
 source.
+
+## merge-not-confirmed
+
+`409`. The bridge compares nobody before it applies this merge of two patients. The retry
+does not hold the merge as its failure shows it, or something came about the number that goes on
+since it was read. The entry stays as it was. Read the failure again, compare both numbers in the
+source system, and send its `merge` as `confirmed`.
 
 ## inbound-busy
 

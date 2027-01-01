@@ -13,7 +13,9 @@ use std::borrow::Cow;
 
 use ferrobridge_hl7v2::ack::{Code, Error, Header};
 use ferrobridge_hl7v2::parse::{ErrorCode, Location};
+use ferrobridge_operator_api::failures::State;
 
+use super::correction::fault::{INACTIVE, STILL_STANDS};
 use super::exchange::Answered;
 use super::known::open::Open;
 use super::{repeat, route_of};
@@ -120,7 +122,11 @@ pub(super) async fn queued(
         composition: standing.map(|(_, version)| version.as_str()),
         run: None,
         link: crate::failures::Link::None,
-        state: ferrobridge_operator_api::failures::State::NeedsMappingChange,
+        state: if STILL_STANDS.contains(&reason_code) || reason_code == INACTIVE {
+            State::NeedsDecision
+        } else {
+            State::NeedsMappingChange
+        },
     };
     let mut kept = queue.record(&failed).await;
     if let (Ok(()), Some(people)) = (&kept, people) {
@@ -151,7 +157,7 @@ fn brought<'a>(
         composition: one.composition.as_deref(),
         run: None,
         link: crate::failures::Link::None,
-        state: ferrobridge_operator_api::failures::State::NeedsDecision,
+        state: State::NeedsDecision,
     }
 }
 

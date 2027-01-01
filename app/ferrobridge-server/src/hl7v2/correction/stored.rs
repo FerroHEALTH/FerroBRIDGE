@@ -59,6 +59,7 @@ use crate::hl7v2::pending::Listing;
 use crate::identity::FhirResourceId;
 use crate::identity::block::Block;
 use crate::identity::claims::Claim;
+use crate::identity::message::MessageKey;
 use crate::identity::placed::{self, Digest, Key};
 use crate::identity::result::{Finality, Frame, Measured, Report, ResultRecord, Stored};
 use crate::identity::store::StoreError;
@@ -146,6 +147,8 @@ pub struct Settling<'f> {
     /// The place of each of these results among the OBX segments, with an entry or
     /// without one.
     pub(super) dropped_results: BTreeSet<usize>,
+    /// What names the message, when it has a number of its own.
+    pub(super) key: Option<MessageKey>,
     /// What tells the message from every other, when it takes results back.
     pub(super) message: Option<Digest>,
     /// The types of the specimens of the message as the maps wrote them.
@@ -191,6 +194,8 @@ pub struct Settling<'f> {
     pub(super) marked: BTreeSet<usize>,
     /// The results that stand where such a line is not stored, by that OBX.
     pub(super) stood: BTreeMap<usize, Vec<Stored>>,
+    /// The first entry of each result that is stored with what somebody else wrote of it.
+    pub(super) shared: BTreeSet<usize>,
     /// The results that are stored beside one the bridge does not find again.
     pub(super) beside: Vec<Beside>,
     /// The reports whose results are known by the sub-ID the message gives them.
@@ -549,6 +554,8 @@ impl<'f> Settling<'f> {
             self.set.push(Set {
                 row,
                 test: test.clone(),
+                is_beside: (one.entries.first())
+                    .is_some_and(|(place, _, _)| self.shared.contains(place)),
                 urls: one.urls(),
                 corrected,
                 unit: one.unit,
@@ -618,8 +625,9 @@ impl<'f> Settling<'f> {
             return Err(correction.unwrap_or(first).refused(Why::Unpaired));
         };
         // Without the refused one the rest would be results of another time or specimen.
-        let overwritten =
-            Self::overwritten(facade, asked.0, (&id, &binding, report), (sent, takes)).await?;
+        let of_message = (asked.0, self.key.as_ref());
+        let of_report = (&id, &binding, report);
+        let overwritten = Self::overwritten(facade, of_message, of_report, (sent, takes)).await?;
         let planned = planned(report, sent, &overwritten).map_err(|one| one.of_frame(takes))?;
         let placed = places(report, &planned);
         self.left_out.extend(left_out(&planned));
@@ -627,14 +635,17 @@ impl<'f> Settling<'f> {
         self.keep((place, report), said, &planned);
         let entries = sent.iter().flat_map(Sent::places).collect();
         self.unkept |= takes && adds;
+        let in_error = self.in_error_of(report, overwritten.standing.as_deref());
         let done = taken(
-            (report, self.leaving_of(report)),
+            (report, self.leaving_of(report), &in_error),
             said,
             takes,
             (&planned, placed.as_deref().unwrap_or_default()),
         )
         .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
-        self.tell_overwritten(&overwritten, (&planned, matches!(done, Taken::Whole)));
+        let is_whole = matches!(done, Taken::Whole);
+        self.tell_overwritten(&overwritten, (&planned, is_whole));
+        self.share(&overwritten, (&planned, is_whole));
         let mut superseded = false;
         let (mut part, recorded) = match done {
             Taken::Nothing(part) => {

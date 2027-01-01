@@ -42,6 +42,10 @@ base ([R4 http.html, transaction](https://hl7.org/fhir/R4/http.html#transaction)
 - **A [draft](fhir-facade.md#drafts):** the finished version below it. With none,
   nothing is sent until the author finishes it, and what an earlier release sent
   of the draft is a `DELETE` entry.
+- **A composition marked `inactive`**, so no longer valid for use: a `DELETE` entry for every
+  resource its last delivery carried, the same as for a deletion. The receiver is given no reason,
+  and cannot tell it from a deletion. Once a later version is `complete`, its resources are `PUT`
+  entries again, with the same ids ([what else leaves it out](fhir-facade.md#drafts)).
 - **A deleted composition:** a `DELETE` entry for
   every resource its last delivery carried.
 - **An erasure** of a composition or of a whole EHR: a `DELETE` entry for

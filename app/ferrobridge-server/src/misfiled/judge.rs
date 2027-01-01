@@ -9,7 +9,9 @@
 //! names the survivor, and the merged patient's record is still theirs. Two
 //! persons are proven only when the identity source answers the record's own
 //! subject at the same time: for some other number, or for the pseudonym the
-//! record is kept under. No specification governs the rule: our own design.
+//! record is kept under. A composition belongs to the other one only when the two
+//! were one patient when it was stored: a number that was given to the next
+//! patient names them for what came in for the first one as well. No specification governs the rule: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,6 +28,10 @@ pub enum Verdict {
     Right,
     /// It belongs to another person.
     Misfiled(PersonId),
+    /// Its number names another person now, and nothing says that the two were one patient when it
+    /// was stored: the number can have been given to the next patient. Names that person, `None`
+    /// when its numbers name several.
+    PassedOn(Option<PersonId>),
     /// Its versions came in under the numbers of two persons, so a part of it
     /// belongs here.
     Mixed,
@@ -54,11 +60,13 @@ pub(super) fn is_open(
 /// person the record was made for, and `persons` holds what the identity
 /// source answers for every number that was asked, `None` for one it knows
 /// nobody by. `asked` is what it answers for the pseudonym `subject` itself,
-/// `None` when it was not asked or knows nobody by it.
+/// `None` when it was not asked or knows nobody by it. `joined` holds the persons each composition
+/// was stored for as one patient, as far as the bridge kept it.
 pub(super) fn judge(
     compositions: &BTreeMap<String, Vec<NumberKey>>,
     (subject, asked): (Option<&PersonId>, Option<&Person>),
     persons: &BTreeMap<NumberKey, Option<PersonId>>,
+    joined: &BTreeMap<String, BTreeSet<PersonId>>,
 ) -> BTreeMap<String, Verdict> {
     // An index that marks no pseudonym as old answers the subject of a merged record as current,
     // beside that of the survivor: they are one person then.
@@ -72,18 +80,24 @@ pub(super) fn judge(
     });
     compositions
         .iter()
-        .map(|(container, numbers)| (container.clone(), of(numbers, subject, persons, stands)))
+        .map(|(container, numbers)| {
+            let joined = joined.get(container);
+            (
+                container.clone(),
+                of(numbers, (subject, stands), persons, joined),
+            )
+        })
         .collect()
 }
 
 /// Returns what the composition that came in under `numbers` is; `stands`
 /// says whether the record's `subject` is a person of the identity source
-/// now.
+/// now, and `joined` who was one patient when it was stored.
 fn of(
     numbers: &[NumberKey],
-    subject: Option<&PersonId>,
+    (subject, stands): (Option<&PersonId>, bool),
     persons: &BTreeMap<NumberKey, Option<PersonId>>,
-    stands: bool,
+    joined: Option<&BTreeSet<PersonId>>,
 ) -> Verdict {
     let named: Option<BTreeSet<&PersonId>> = numbers
         .iter()
@@ -93,18 +107,25 @@ fn of(
     let (Some(named), Some(subject)) = (named, subject) else {
         return Verdict::Undecided;
     };
-    let mut named = named.into_iter();
-    match (named.next(), named.next()) {
-        (Some(only), None) if only == subject => Verdict::Right,
-        (Some(only), None) if stands => Verdict::Misfiled(only.clone()),
-        (Some(_), Some(_)) if stands => Verdict::Mixed,
-        _ => Verdict::Undecided,
+    let mut others = named.iter().filter(|person| **person != subject);
+    let was_one = others
+        .clone()
+        .any(|other| joined.is_some_and(|joined| joined.contains(*other)));
+    let is_one_other = others.clone().count() == 1;
+    match (others.next(), named.len()) {
+        (None, 1) => Verdict::Right,
+        (Some(_), _) if !stands => Verdict::Undecided,
+        (Some(only), 1) if was_one => Verdict::Misfiled((*only).clone()),
+        (Some(_), 2..) if was_one => Verdict::Mixed,
+        (Some(only), _) if is_one_other => Verdict::PassedOn(Some((*only).clone())),
+        (Some(_), _) => Verdict::PassedOn(None),
+        (None, _) => Verdict::Undecided,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use super::{NumberKey, Verdict, is_open, judge};
     use crate::identity::PersonId;
@@ -121,8 +142,23 @@ mod tests {
     }
 
     /// What the composition `c` is in the record of `subject`, when it came in
-    /// under `came` and the identity source answers `answers`.
+    /// under `came` while `a` and `b` were one patient, and the identity source answers `answers`.
     fn verdict(came: &[&str], subject: Option<&str>, answers: &[(&str, Option<&str>)]) -> Verdict {
+        judged(&was_one(), came, subject, answers)
+    }
+
+    /// That `a` and `b` were one patient when the composition `c` was stored.
+    fn was_one() -> BTreeMap<String, BTreeSet<PersonId>> {
+        BTreeMap::from([(String::from("c"), BTreeSet::from(["a", "b"].map(person)))])
+    }
+
+    /// What [`verdict`] returns for who was one patient by `joined`.
+    fn judged(
+        joined: &BTreeMap<String, BTreeSet<PersonId>>,
+        came: &[&str],
+        subject: Option<&str>,
+        answers: &[(&str, Option<&str>)],
+    ) -> Verdict {
         let compositions = BTreeMap::from([(
             String::from("c"),
             came.iter().map(|value| number(value)).collect(),
@@ -132,7 +168,7 @@ mod tests {
             .map(|(value, answered)| (number(value), answered.map(person)))
             .collect();
         let subject = subject.map(person);
-        judge(&compositions, (subject.as_ref(), None), &persons)
+        judge(&compositions, (subject.as_ref(), None), &persons, joined)
             .remove("c")
             .expect("one verdict")
     }
@@ -144,9 +180,14 @@ mod tests {
         let compositions = BTreeMap::from([(String::from("c"), vec![number("A2")])]);
         let persons = BTreeMap::from([(number("A2"), Some(person("b")))]);
         assert!(is_open(&compositions, &person("a"), &persons));
-        judge(&compositions, (Some(&person("a")), asked), &persons)
-            .remove("c")
-            .expect("one verdict")
+        judge(
+            &compositions,
+            (Some(&person("a")), asked),
+            &persons,
+            &was_one(),
+        )
+        .remove("c")
+        .expect("one verdict")
     }
 
     #[test]
@@ -212,6 +253,18 @@ mod tests {
             Verdict::Undecided,
             verdict(&["B"], Some("a"), &[("A", Some("a")), ("B", None)])
         );
+    }
+
+    /// Of a number that was given to the next patient, also when the first one had a merge.
+    #[test]
+    fn what_was_stored_before_a_number_passed_on_is_nobodys_to_move() {
+        let now = [("N", Some("next")), ("A", Some("a"))];
+        for joined in [BTreeMap::new(), was_one()] {
+            let of = |came: &[&str]| judged(&joined, came, Some("a"), &now);
+            assert_eq!(Verdict::PassedOn(Some(person("next"))), of(&["N"]));
+            assert_eq!(Verdict::PassedOn(Some(person("next"))), of(&["N", "A"]));
+            assert_eq!(Verdict::Right, of(&["A"]));
+        }
     }
 
     #[test]

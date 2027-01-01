@@ -11,6 +11,7 @@
 
 use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use sqlx::Row as _;
 
 use super::rows::checked;
@@ -18,6 +19,7 @@ use super::{StateStore, numbers};
 use crate::cdr::ids::EhrId;
 use crate::failures::lane_name;
 use crate::failures::words::{IN_WORDS, IN_WORDS_BESIDE};
+use crate::identity::PersonId;
 use crate::identity::allergy::{Allergies, Allergy};
 use crate::identity::derive::{self, EntryKey};
 use crate::identity::placed::{Key, Record};
@@ -27,6 +29,16 @@ use crate::identity::vaccination::{Dose, Vaccinations};
 use crate::identity::visit::VisitRecord;
 use crate::store::listen::IDENTITY;
 use ferrobridge_operator_api::failures::Lane;
+
+/// Commits `transaction`, which moved bindings, and has every replica drop its copy of them.
+async fn told(mut transaction: sqlx::Transaction<'_, sqlx::Postgres>) -> Result<(), StoreError> {
+    IDENTITY
+        .notify(&mut transaction, "moved")
+        .await
+        .map_err(StoreError::from)?;
+    transaction.commit().await?;
+    Ok(())
+}
 
 /// The R4 type a vaccination is served as.
 const VACCINATION: &str = "Immunization";
@@ -82,6 +94,9 @@ pub struct Held {
     pub ehr_id: String,
     /// The number.
     pub number: SourceIdentifier,
+    /// The digest of each pseudonym that was one patient with the one who had the number, when
+    /// the composition was stored: none when no merge was told.
+    pub joined: Vec<Vec<u8>>,
 }
 
 /// A composition on its way to the record of the person it belongs to.
@@ -112,7 +127,7 @@ impl StateStore {
     pub async fn held_in(&self, ehrs: &[String]) -> Result<Vec<Held>, StoreError> {
         let rows = sqlx::query(
             "SELECT c.versioned_object_uid, c.ehr_id, n.system, n.number_hmac, n.key_id, \
-               n.number_sealed FROM composition_number c \
+               n.number_sealed, c.joined FROM composition_number c \
              JOIN patient_number n USING (system, number_hmac) \
              WHERE c.ehr_id = ANY($1) AND NOT EXISTS (SELECT 1 FROM composition_move m \
                WHERE m.versioned_object_uid = c.versioned_object_uid) \
@@ -128,6 +143,7 @@ impl StateStore {
                 Ok(Held {
                     number: numbers::opened(&self.numbers, &container, row)?,
                     ehr_id: row.try_get("ehr_id")?,
+                    joined: row.try_get::<Option<_>, _>("joined")?.unwrap_or_default(),
                     container,
                 })
             })
@@ -297,23 +313,48 @@ impl StateStore {
         .await
     }
 
-    /// Returns whether the composition `container` is listed as one of two persons, and
-    /// for no other reason, and is not on its way to another record.
+    /// Returns whether the composition `container` is listed as one of two persons, or
+    /// as one whose number is another patient's now, and for no other reason, and is not on its way to another record.
     ///
     /// # Errors
     ///
     /// Returns [`StoreError`] when the store cannot be read.
     pub(super) async fn mixed(&self, container: &str) -> Result<bool, StoreError> {
         Ok(sqlx::query_scalar(
-            "SELECT COALESCE((SELECT bool_and(reason_code = $2) FROM failure \
+            "SELECT COALESCE((SELECT bool_and(reason_code = ANY($2)) FROM failure \
                WHERE lane = 'patient-record' AND composition = $1 \
                AND state NOT IN ('resolved', 'dismissed')), false) \
              AND NOT EXISTS (SELECT 1 FROM composition_move WHERE versioned_object_uid = $1)",
         )
         .bind(container)
-        .bind(crate::misfiled::MIXED)
+        .bind([crate::misfiled::MIXED, crate::misfiled::PASSED_ON])
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    /// Returns how many open entries call a composition another person's that was stored without
+    /// a word on who was one patient then.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read.
+    pub(crate) async fn unproven_moves(&self) -> Result<i64, StoreError> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM failure f WHERE f.lane = 'patient-record' \
+               AND f.reason_code = $1 AND f.state NOT IN ('resolved', 'dismissed') \
+               AND NOT EXISTS (SELECT 1 FROM composition_number c \
+                 WHERE c.versioned_object_uid = f.composition AND c.joined IS NOT NULL) \
+               AND NOT EXISTS (SELECT 1 FROM composition_move m \
+                 WHERE m.versioned_object_uid = f.composition)",
+        )
+        .bind(crate::misfiled::MISFILED)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// Returns the digest `person` is kept under beside a number ([`Held::joined`]).
+    pub(crate) fn joined_as(&self, person: &PersonId) -> Vec<u8> {
+        self.person_key(person).1
     }
 
     /// Returns the move of the composition `container`, when one is under
@@ -396,6 +437,56 @@ impl StateStore {
         (to, version): (&HierObjectId, &str),
     ) -> Result<(), StoreError> {
         let mut transaction = self.pool.begin().await?;
+        self.bound_to(&mut transaction, underway, (to, version))
+            .await?;
+        sqlx::query(
+            "UPDATE composition_move SET moved_version = $2 WHERE versioned_object_uid = $1",
+        )
+        .bind(&underway.container)
+        .bind(version)
+        .execute(&mut *transaction)
+        .await?;
+        told(transaction).await
+    }
+
+    /// Ends the move of `underway`, whose copy is deleted: every row names the composition
+    /// again that was copied.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError`] when the store cannot be read or written; no row
+    /// is changed then.
+    pub async fn taken_back(
+        &self,
+        underway: &Underway,
+        (origin, copy): (&HierObjectId, &ObjectVersionId),
+    ) -> Result<(), StoreError> {
+        let back = Underway {
+            container: copy.versioned_object_id().value().to_owned(),
+            from: underway.to.clone(),
+            to: underway.from.clone(),
+            contribution: underway.contribution.clone(),
+            copied: copy.value().to_owned(),
+            moved: None,
+        };
+        let mut transaction = self.pool.begin().await?;
+        self.bound_to(&mut transaction, &back, (origin, &underway.copied))
+            .await?;
+        sqlx::query("DELETE FROM composition_move WHERE versioned_object_uid = $1")
+            .bind(&underway.container)
+            .execute(&mut *transaction)
+            .await?;
+        told(transaction).await
+    }
+
+    /// Makes every row that names the composition of `underway` name `version` in the
+    /// container `to`.
+    async fn bound_to(
+        &self,
+        transaction: &mut sqlx::PgConnection,
+        underway: &Underway,
+        (to, version): (&HierObjectId, &str),
+    ) -> Result<(), StoreError> {
         let bound: Vec<(String, String, sqlx::types::Json<CompositionBinding>)> = sqlx::query_as(
             "SELECT resource_type, internal_id, binding FROM composition_binding \
              WHERE binding ->> 'versioned_object_uid' = $1 FOR UPDATE",
@@ -430,12 +521,11 @@ impl StateStore {
             let one = (internal_id.as_str(), version);
             match resource_type.as_str() {
                 VACCINATION => {
-                    self.carry::<Vaccinations>(&mut transaction, underway, one)
+                    self.carry::<Vaccinations>(transaction, underway, one)
                         .await?;
                 }
                 ALLERGY => {
-                    self.carry::<Allergies>(&mut transaction, underway, one)
-                        .await?;
+                    self.carry::<Allergies>(transaction, underway, one).await?;
                 }
                 // A version somebody else wrote stays another one than the bridge's.
                 VISIT => {
@@ -482,18 +572,6 @@ impl StateStore {
                 .execute(&mut *transaction)
                 .await?;
         }
-        sqlx::query(
-            "UPDATE composition_move SET moved_version = $2 WHERE versioned_object_uid = $1",
-        )
-        .bind(&underway.container)
-        .bind(version)
-        .execute(&mut *transaction)
-        .await?;
-        IDENTITY
-            .notify(&mut transaction, "moved")
-            .await
-            .map_err(StoreError::from)?;
-        transaction.commit().await?;
         Ok(())
     }
 

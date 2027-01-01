@@ -28,7 +28,9 @@ use super::{
     named, post_condition, revised_condition,
 };
 use crate::pseudonym_cache::confirmed;
-use crate::support::{PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, mount_holder, pseudonym_answer};
+use crate::support::{
+    PATIENT_SYSTEM, PDQ_PATH, PIX_PATH, mount_holder, mount_holders, pseudonym_answer,
+};
 use ferrobridge_testkit::containers;
 
 /// The patient the write names.
@@ -116,6 +118,28 @@ async fn a_write_for_the_patient_who_has_the_number_is_not_refused_for_that()
             let (status, answer, _, asked) = posted((path, &body), holder).await?;
             assert_ne!(StatusCode::CONFLICT, status, "{named}: {answer}");
             assert_eq!(1, asked, "{named}");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_write_that_can_be_of_either_of_two_active_patients_is_refused()
+-> Result<(), Box<dyn Error>> {
+    for second in [(OTHER.0, NAMED.1), (NAMED.0, OTHER.1)] {
+        for (named, path, body) in writes() {
+            let harness = harness().await;
+            mount_ehr(&harness.cdr).await;
+            mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+            mount_holders(&harness.cdr, &[(NAMED, true), (second, true)], 1).await;
+            let request = Request::post(path)
+                .header(header::CONTENT_TYPE, "application/fhir+json")
+                .body(Body::from(body.to_string()))?;
+            let (status, answer) = call(harness.app(), request).await?;
+            assert_eq!(StatusCode::CONFLICT, status, "{named}: {answer}");
+            assert!(answer.to_string().contains("two patients"), "{answer}");
+            let stored = harness.received("POST", &format!("/ehr/{EHR_ID}/co")).await;
+            assert_eq!(0, stored, "{named}: {answer}");
         }
     }
     Ok(())
@@ -236,6 +260,28 @@ async fn a_write_of_the_next_holder_does_not_go_to_the_record_of_the_one_before(
     Ok(())
 }
 
+/// An index that states that it decides whose a number is has every write answered with the way
+/// there, and nothing is stored.
+#[tokio::test]
+async fn a_write_of_another_person_names_the_index_that_decides() -> Result<(), Box<dyn Error>> {
+    for (named, path, body) in writes() {
+        let harness = harness().await;
+        mount_ehr(&harness.cdr).await;
+        mount_echo(&harness.cdr, ECHOED, Echo::Sent).await;
+        mount_holder(&harness.cdr, OTHER, 1).await;
+        crate::hl7v2::index_decides::mount_statement(&harness.cdr).await;
+        let request = Request::post(path)
+            .header(header::CONTENT_TYPE, "application/fhir+json")
+            .body(Body::from(body.to_string()))?;
+        let (status, answer) = call(harness.app(), request).await?;
+        assert_eq!(StatusCode::CONFLICT, status, "{named}: {answer}");
+        assert!(answer.to_string().contains("Same patient?"), "{answer}");
+        let contributions = format!("/ehr/{EHR_ID}/contribution");
+        assert_eq!(0, harness.received("POST", &contributions).await, "{named}");
+    }
+    Ok(())
+}
+
 /// Posts `body` to `path` while the number is of `holder` and `asked` is open about it, and returns
 /// the answer and how much was committed.
 async fn posted_while_open(
@@ -263,6 +309,8 @@ async fn posted_while_open(
 async fn one_difference_holds_a_write_while_a_registration_is_open() -> Result<(), Box<dyn Error>> {
     for (asked, expected) in [
         (Asked::Here, StatusCode::CONFLICT),
+        (Asked::Nobody, StatusCode::CONFLICT),
+        (Asked::InTheIndex, StatusCode::CONFLICT),
         (Asked::Coming, StatusCode::SERVICE_UNAVAILABLE),
     ] {
         for holder in [(OTHER.0, NAMED.1), (NAMED.0, OTHER.1), ("", "")] {
@@ -319,6 +367,8 @@ async fn a_write_by_the_number_alone_is_held_while_a_registration_is_open()
 -> Result<(), Box<dyn Error>> {
     for (asked, expected) in [
         (Asked::Here, StatusCode::CONFLICT),
+        (Asked::Nobody, StatusCode::CONFLICT),
+        (Asked::InTheIndex, StatusCode::CONFLICT),
         (Asked::Coming, StatusCode::SERVICE_UNAVAILABLE),
     ] {
         for (named, path, body) in numbered() {

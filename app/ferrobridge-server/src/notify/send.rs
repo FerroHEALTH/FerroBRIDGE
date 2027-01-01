@@ -220,6 +220,7 @@ mod tests {
                 .connect_lazy("postgres://bridge@127.0.0.1:1/state?sslmode=disable")
                 .expect("a lazy pool"),
             checks: Arc::default(),
+            kept: None,
         }
     }
 

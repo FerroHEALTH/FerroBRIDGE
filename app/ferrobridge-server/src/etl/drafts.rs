@@ -12,13 +12,14 @@ use futures_util::TryStreamExt as _;
 use omop_cdm::writer::CdmWriter;
 use omop_cdm::writer::removal::Removal;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_term::codes::VersionLifecycleState;
 
 use crate::aql::CheckedQuery;
 use crate::aql::state::STATE_COLUMN;
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::DraftError;
 use crate::cdr::drafts::finished_below;
-use crate::cdr::drafts::is_draft_code;
+use crate::cdr::drafts::is_withheld;
 use crate::cdr::query::PageSize;
 use crate::config::DeletionPolicy;
 use crate::etl::RunError;
@@ -28,6 +29,9 @@ use crate::etl::report::RunReport;
 pub(crate) const REASON: &str =
     "a draft its author has not finished, with no finished version below it";
 
+/// The reason an inactive version is counted under among what a load left out.
+pub(crate) const INACTIVE: &str = "a document marked as no longer valid for use (openEHR inactive)";
+
 /// How many versions one query names.
 // NOTE: no specification governs this: our own design; a bound keeps one `MATCHES` list of a size
 // every CDR takes.
@@ -36,7 +40,11 @@ const NAMED: usize = 100;
 /// One row of a checked query.
 type Row = Vec<serde_json::Value>;
 
-/// Returns the version `row` of `query` comes from when it is a draft.
+/// A version that is not loaded as it stands, with its state.
+pub(super) type Withheld = (ObjectVersionId, VersionLifecycleState);
+
+/// Returns the version `row` of `query` comes from, with its state, when it is a draft or
+/// inactive.
 ///
 /// # Errors
 ///
@@ -45,16 +53,16 @@ type Row = Vec<serde_json::Value>;
 pub(super) fn draft_of(
     query: &CheckedQuery,
     row: &[serde_json::Value],
-) -> Result<Option<ObjectVersionId>, DraftError> {
-    let draft = query
+) -> Result<Option<Withheld>, DraftError> {
+    let state = query
         .column(STATE_COLUMN)
         .and_then(|column| row.get(column))
         .and_then(serde_json::Value::as_str)
-        .and_then(is_draft_code)
+        .and_then(VersionLifecycleState::from_code)
         .ok_or(DraftError::Row {
             column: "lifecycle state",
         })?;
-    if !draft {
+    if !is_withheld(state) {
         return Ok(None);
     }
     query
@@ -64,7 +72,7 @@ pub(super) fn draft_of(
         .and_then(|key| row.get(key.column))
         .and_then(serde_json::Value::as_str)
         .and_then(|uid| ObjectVersionId::new(uid).ok())
-        .map(Some)
+        .map(|version| Some((version, state)))
         .ok_or(DraftError::Row {
             column: "version uid",
         })
@@ -74,8 +82,8 @@ pub(super) fn draft_of(
 pub(super) struct Below {
     /// The rows `query` answers for the finished versions.
     pub(super) rows: Vec<Row>,
-    /// The drafts with no finished version below them.
-    pub(super) alone: Vec<ObjectVersionId>,
+    /// The inactive versions, and the drafts with no finished version below them.
+    pub(super) alone: Vec<Withheld>,
 }
 
 /// Returns the rows `query`, bound to `parameters`, answers for the finished
@@ -87,11 +95,11 @@ pub(super) struct Below {
 pub(super) async fn below(
     cdr: &CdrClient,
     query: &CheckedQuery,
-    drafts: Vec<ObjectVersionId>,
+    drafts: Vec<Withheld>,
     parameters: &BTreeMap<String, serde_json::Value>,
     page: PageSize,
 ) -> Result<Below, DraftError> {
-    let finished = finished_below(cdr, &drafts).await?;
+    let finished = finished_below(cdr, drafts.iter().map(|(draft, _)| draft)).await?;
     let mut rows = Vec::new();
     let named: Vec<&str> = finished.values().map(ObjectVersionId::value).collect();
     for uids in named.chunks(NAMED) {
@@ -113,21 +121,25 @@ pub(super) async fn below(
         rows,
         alone: drafts
             .into_iter()
-            .filter(|draft| !finished.contains_key(draft.value()))
+            .filter(|(draft, _)| !finished.contains_key(draft.value()))
             .collect(),
     })
 }
 
-/// Counts `drafts`, which have no finished version, as left out, and removes
+/// Counts `drafts`, which are inactive or have no finished version, as left out, and removes
 /// the rows an earlier release loaded from them, under `policy`.
 pub(super) async fn leave_out(
     policy: DeletionPolicy,
-    drafts: &[ObjectVersionId],
+    drafts: &[Withheld],
     writer: &mut CdmWriter,
     report: &mut RunReport,
 ) -> Result<(), RunError> {
-    for draft in drafts {
-        report.leave_out(REASON);
+    for (draft, state) in drafts {
+        report.leave_out(if *state == VersionLifecycleState::Inactive {
+            INACTIVE
+        } else {
+            REASON
+        });
         if policy == DeletionPolicy::Report {
             continue;
         }

@@ -3065,20 +3065,21 @@ the question wakes it in the same transaction (`inbound::question`). It is parke
 message in question is cleared, and as `merge-behind-discarded` when it is discarded after the merge came and the merge names nobody, whatever was applied about
 the number since (`question_dismissed_at`). An applied or settled item wakes the merges about its own number and about the number it was merged into. The sealed body
 holds the name and the birth date the message states of the survivor (PID-5, PID-7), and these are compared with who has that number
-(ITI-78): another person, or another name or birth date when it states that alone, parks it as `merge-into-another-person`. Before each event is fed the
+(ITI-78): another person, or another name or birth date when it states that alone, parks it as `merge-into-another-person`. A merge that does not state both is parked as `merge-number-changed-since` when an event that came after it was sent to the index and differed there in one of them (`holder_changed_event_id`). A merge waits while a worker applies a registration under the number it goes into, also one of another source that came later, since that one can give the number to somebody else before the merge arrives (#3896). While a worker applies a merge, a registration of another source that differs under the number the merge goes into waits: the merge writes that number (`merges_into`) before it looks, and the registration writes its change before it looks, so one of the two sees the other and no lock is held over a call. The item keeps that number until it is tried again, so the entry of a merge of a webhook source, whose event carries no record, shows both numbers, and two such merges that go into each other are parked at once as `merges-into-each-other` (#3834). What the recovery poll found has no event, so the item holds when it was found (`marked_at`). The retry of a merge that is compared with nobody states the merge as its entry showed it, with how often something came about the number it goes into (`changes`): the retry holds the rows of that number while it compares, and does nothing when they differ. Before each event is fed the
 worker holds its item for another lease, and stops when another replica took the item since. A process that stands still for a whole lease between the two can still send one old event late. An item that is
 due keeps its place in the queue when more is said of its patient; a merge goes to
 the end, behind the registrations it needs. The body is cleared once its event is
 applied and a later one waits, in the transaction that marks the item done, when an operator
 discards it, and once it has been parked past
-`[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)); an event
+`[inbound] parked_body_retention` (GDPR Art 5(1)(c) and (e)), which the history says of a merge and of a death, and a death that went stays counted on the entry (`says_death` without a body) and is told a day before. A question about whose the number is outlives its body, as `number-still-in-question` (`question_cleared_at`): nothing says any more whom it was about, so no event closes it, one beyond doubt of the patient who has the number is applied beside it, and the rest waits until an operator dismisses it (#3908). The person such a question was about can still be sent under the number after the dismissal, so the item keeps that it was dismissed (`told_apart_at`), and what is sent under the number is compared as while the question was open until an operator says that the number has one patient (`has-one-patient` in `failure_history`): the two were one, or the other one has a number of their own. Nothing is kept of that other person, so the bridge cannot tell this by itself. A question that was dismissed before `0038` has no such mark. An event
 carrying a body whose stamp is older than the one its patient applied or
-waits on is stored as superseded, with no body, and moves no item. A merge is
+waits on is stored as superseded, with no body, and moves no item. The latest stamp of all that was applied counts, whichever
+event came last (#3831), and a time more than 15 minutes after the arrival of its message is none (#3829). A merge is
 no older state of its patient, so it keeps its body and its item is parked as
 `merge-older-than-applied`: the number can be somebody else's since, so an operator
 has it applied or drops it (#3816). A refused update holds what waits behind it, but for a later
 update of the same person that states a given name and a birth date where the refused one did, also when its stamp is older than what waits behind that one: that one corrects it, so it is applied in its place and the rest
-follows in order. A discard drops the refused event alone; a merge behind it is parked on its own
+follows in order. While a person is asked whose the number is, one that can be of the patient who has it corrects nothing: it says neither all of the refused one's given names, birth date and sex, nor a name or a birth date of theirs that the patient in the index does not have, or it leaves out an identifier system the refused one has (#3903). A refused one that leaves out the given name or the birth date says too little to be known as another person, so one that states both and differs in nothing still corrects it. Updates in a row count as one only when the given names in their order, the birth date, the sex and the birth order are the same. A discard drops the refused event alone; a merge behind it is parked on its own
 as `merge-behind-discarded`, since the number can be somebody else's (#3813). When the discarded event asked whose the number is, an
 update the bridge had received by then that leaves out the given name or the birth date is refused under the same question, until an update
 of the number is applied (`is_in_doubt`).
@@ -3283,20 +3284,32 @@ alone can be a correction, so it is stored, told at PID-5 or PID-7 and counted
 (`ferrobridge.patient_number.differences`, by what differs alone). An index that does not answer the question
 stores nothing. One key opens that, `[identity_source] offers_patient_search = false`, with which the operator states that the index does
 not offer ITI-78: a `404`, `405` or `501` is then stored as unasked, counted, `degraded` in readiness and one entry in the queue, and
-any other failure still stores nothing. No status opens it alone. A number for which the index names two active patients, as around the day it is handed on, is
-another person's for a message about either; a merged patient, who is inactive, is still who they were. A message that is stored already is answered as the first time. An operator can say that both are one
+any other failure still stores nothing. No status opens it alone. For a number with two active patients in the index, as around the day it is handed on, nothing says whose the pseudonym is: a message is
+stored only when the two are one who stands there twice, with the same whole birth date and given name and no other sex, and it differs from them in nothing (`number-of-two-patients`, #3819). What was done before the first day that the index states of the holder's number (`Identifier.period.start`) is held
+unless the given name, the birth date and the sex are the holder's wherever both state them and one of the first two is (#3877), a time in UTC counting as before when it was that day anywhere; a merged patient, who is inactive, is still who they were. A message that is stored already is answered as the first time. An operator can say that both are one
 patient: the step `same-patient` in `failure_history` (`0029`) holds for the refused message until it is taken and for one other about the same two people (`failure.people`, a keyed digest; `people_used_at`), with
 the patient event that message hands on (`inbound_event.same_patient`), and for a patient event until the next event about the number. Nothing of the answer of the index is kept.
 That it confirmed the patient is noted in the pseudonym's entry of `[identity_source.cache]`, as a digest of the given names and the birth date
 under a key each process draws at its start. The note goes with the entry: with its age, with the feed's gate and with whatever forgets the number, to which
 a patient event the bridge feeds and a comparison that finds another person are added. A difference is never noted, nor a person into whom another was merged,
-nor an answer that names more than one patient. A registration is compared with the index each time.
+nor an answer that names more than one patient. A registration is compared with the index each time. An index without ITI-78 has the kept pseudonym asked for again (ITI-83) for each message, since nobody can be compared.
+An index that states in its `CapabilityStatement` that it never writes one person over another (FerroPIX v0.0.79) decides that
+itself: the bridge reads the statement each time it finds another person, sends the whole registration once and asks nobody. The
+index refuses it with a `422` and a code. While a data steward is asked there, the item stays parked and is sent again when the
+index announces an update of the patient, or after 15 minutes and ever later, for 30 days. An update behind the question that is beyond
+doubt of the one active patient who has the number is applied meanwhile, a death too (#3870): the given names in their order, the family names, the
+whole birth date and the sex are stated by both and are the same, the date is not 1 January, and the birth order does not differ. It keeps
+its record and its place (`inbound_event.passed_at`), and nothing passes a merge. When the refused registration is accepted, the newest
+that passed is applied again: as it is when it was recorded later, the name, the birth date and the numbers one after the other, since the index asks again when two of them differ at once; and under the name, birth date and sex of the refused one when one of the two times is not known. A death of a refused message is noted under the number once the index
+took it (#3871), and a death that stands there goes along with an update that does not speak of one. One difference is then enough to hold a
+message about that number, and what an operator said here counts for nothing. A merge is not part of the statement, so an operator
+here is still asked about one. Our own design, with FerroPIX (#3847).
 
 **Patients to look at.** No specification governs this: our own design. A registration that is applied can
 still say that a number is of another person. PIXm 3.1.0 §2:3.104.4.1.4 leaves the answer to FHIR R4, and FerroPIX
 answers a feed it took with issues of severity `warning`. The registration runs after the sender was answered, so
 the answer cannot carry them. They stand with the work item (`index_notice`, `0031`) by kind and without a value:
-`number` and `link` as long as the newest feed was warned of one, `patient` for a warning that names neither
+`number` and `link` as long as the newest feed was warned of one, `last-day` (`0033`) as long as the newest one states a last day that is over and the index names nobody by the number, `patient` for a warning that names neither
 or that is about the number the patient was fed by. The bridge's own comparison adds `given-name` and `birth-date` when one of the two differs from the index, before the
 feed replaces it; when both differ the item is held. Those three stay until the item goes, since the next event
 changes nothing and nobody may have looked yet. They are a list to look through and no entry of the failures queue:
@@ -3603,7 +3616,12 @@ draft upstream change.
   source who each number of a record is now, and calls a composition another
   person's only when the source answers the record's own subject at the same moment,
   for some number or for the pseudonym the record is kept under: then two persons
-  stand, and no merge is mistaken for an undone one. While the merge stands, what
+  stand, and no merge is mistaken for an undone one. A number that was given to the next
+  patient looks the same, so `composition_number.joined` (`0037_joined_when_stored.sql`, #3895)
+  keeps a digest of each pseudonym that was one patient in the index when the composition was
+  stored. Only a person among them can be the one a composition belongs to. Of any other it is
+  said that the number is another patient's now, no move is made, and a change is answered
+  `AE` (#3894). An erasure takes the pseudonyms of its record out of the column. While the merge stands, what
   changes a composition goes into the EHR it stands in, that of either pseudonym, and
   anything new into that of the current one (`Ingest::changed_in`). It looks on an ITI-93 update, every
   hour under a lease, and when an operator asks, and it writes what it finds into

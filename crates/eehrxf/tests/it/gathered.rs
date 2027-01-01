@@ -330,7 +330,10 @@ fn an_entry_about_another_person_is_named_and_not_listed() -> Result<(), Box<dyn
 fn an_entry_only_a_draft_holds_is_named_and_not_listed() -> Result<(), Box<dyn Error>> {
     let entry = parsed(&problem(HYPERTENSION))?;
     let mut gathered = gather(&[]);
-    gathered.leave_out(&[consultation(std::slice::from_ref(&entry))?, own(&entry)?]);
+    gathered.leave_out(
+        &[consultation(std::slice::from_ref(&entry))?, own(&entry)?],
+        Why::Draft,
+    );
     assert!(gathered.runs.is_empty(), "no draft is mapped");
     assert_eq!(
         vec![
@@ -343,6 +346,29 @@ fn an_entry_only_a_draft_holds_is_named_and_not_listed() -> Result<(), Box<dyn E
         vec!["2 entries are in a draft its author has not finished, and not in this summary."],
         lines(&gathered.unplaced)
     );
+    Ok(())
+}
+
+// NOTE: RM development Common, 6.3.1.2: inactive content is "informationally valid with respect to
+// the real world activities it represents".
+#[test]
+fn an_entry_of_an_inactive_document_is_counted_apart_from_a_draft() -> Result<(), Box<dyn Error>> {
+    let entry = parsed(&problem(HYPERTENSION))?;
+    let document = consultation(std::slice::from_ref(&entry))?;
+    let mut gathered = gather(&[]);
+    gathered.leave_out(std::slice::from_ref(&document), Why::Draft);
+    gathered.leave_out(&[document], Why::Inactive);
+    assert!(gathered.runs.is_empty(), "neither is mapped");
+    let said = lines(&gathered.unplaced);
+    let [draft, inactive] = said.as_slice() else {
+        return Err(format!("one line for each: {said:?}").into());
+    };
+    assert!(draft.starts_with("1 entry is in a draft"), "{draft}");
+    assert!(
+        inactive.starts_with("1 entry is in a document marked as no longer valid for use"),
+        "{inactive}"
+    );
+    assert!(inactive.contains("look in the record itself"), "{inactive}");
     Ok(())
 }
 

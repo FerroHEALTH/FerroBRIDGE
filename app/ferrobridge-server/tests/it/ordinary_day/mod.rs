@@ -18,6 +18,7 @@ mod ended;
 mod expected;
 mod hospital;
 mod looked_at;
+mod one_question;
 mod passed_on;
 mod record;
 mod refused;

@@ -15,12 +15,15 @@
 //! subscription ([`subscription`]).
 
 pub mod cache;
+pub mod day;
 pub mod demographics;
 pub mod domains;
 pub mod feed;
 pub mod holder;
+pub mod index;
 pub mod merged;
 pub mod subscription;
+mod surely;
 
 use std::sync::Arc;
 use std::time::Duration;

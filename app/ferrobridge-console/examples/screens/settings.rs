@@ -52,6 +52,7 @@ pub(super) async fn mount(bridge: &MockServer) {
                 parked: true,
                 run_refusals: false,
                 connection_down: true,
+                withdrawal_refused: true,
             },
             email: vec![String::from("bridge-ops@acme.example")],
             webhook: Some(String::from("https://hooks.acme.example/bridge")),

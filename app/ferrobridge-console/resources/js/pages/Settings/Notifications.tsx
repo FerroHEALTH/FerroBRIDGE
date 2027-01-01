@@ -54,6 +54,7 @@ function NotificationsForm({ register }: Readonly<{ register: RegisterVersion<No
         { key: 'parked', label: t.parked, description: t.parkedLine },
         { key: 'run_refusals', label: t.runRefusals, description: t.runRefusalsLine },
         { key: 'connection_down', label: t.connectionDown, description: t.connectionDownLine },
+        { key: 'withdrawal_refused', label: t.withdrawalRefused, description: t.withdrawalRefusedLine },
     ] as const;
     const saved = register.document.email.length > 0 || register.document.webhook !== null;
     const test = () =>

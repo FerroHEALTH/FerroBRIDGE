@@ -138,6 +138,9 @@ pub struct Stored {
     /// The version of the composition it was last set in, `None` in a row of an earlier release.
     #[serde(default)]
     pub set_in: Option<String>,
+    /// Whether what somebody else wrote stands beside its value.
+    #[serde(default)]
+    pub is_beside: bool,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -354,7 +357,8 @@ pub struct ResultRecord {
     /// The reports, in the order the bridge met them.
     pub reports: Vec<Report>,
     /// The results a laboratory took back, each with what was said of its report and
-    /// the time of the message that took it back.
+    /// the time of the message that took it back. One that stays in its composition as
+    /// entered in error keeps its nodes.
     #[serde(default)]
     pub withdrawn: Vec<Report>,
     /// The results that were stored and not found again in their composition, each in
@@ -372,6 +376,8 @@ pub struct TakenOut {
     pub at: Option<Timestamp>,
     /// That message, as [`Report::withdrawn_by`] holds it.
     pub by: Option<Digest>,
+    /// Whether it stays in its composition as entered in error.
+    pub in_error: bool,
 }
 
 impl ResultRecord {
@@ -434,7 +440,11 @@ impl ResultRecord {
                     .extract_if(.., |stored| stored.what == one.what)
                     .map(|stored| Stored {
                         at: one.at,
-                        nodes: Vec::new(),
+                        nodes: if one.in_error {
+                            stored.nodes
+                        } else {
+                            Vec::new()
+                        },
                         disputed: dispute::settled(stored.disputed, one.at),
                         ..stored
                     }),
@@ -448,6 +458,20 @@ impl ResultRecord {
         report.frame.corrected = Some(String::from("corrected"));
         self.reports
             .retain(|report| !(is_one(report) && report.results.is_empty()));
+    }
+
+    /// Returns the nodes of each result that was taken back from the report `id` of the type
+    /// `kind` and stays in its composition as entered in error.
+    pub fn in_error<'r>(
+        &'r self,
+        (kind, id): (&'r str, &'r str),
+    ) -> impl Iterator<Item = &'r Vec<String>> {
+        let of = move |report: &&Report| report.kind == kind && report.id == id;
+        let results = self.withdrawn.iter().filter(of);
+        let nodes = results
+            .flat_map(|report| &report.results)
+            .map(|one| &one.nodes);
+        nodes.filter(|nodes| !nodes.is_empty())
     }
 
     /// Has the blocks `groups` of the report `id` of the type `kind` be without their
@@ -761,6 +785,7 @@ mod tests {
             block: None,
             own_time: None,
             set_in: None,
+            is_beside: false,
             nodes: vec![(*test).to_owned()],
         };
         ResultRecord {
@@ -786,6 +811,7 @@ mod tests {
             what: Digest::of(test.as_bytes()),
             at: "2026-12-04T09:20:00Z".parse().ok(),
             by: Some(Digest::of(b"message")),
+            in_error: false,
         };
         held.take_out(("DiagnosticReport", "one"), &[out("K")]);
         let left = held.reports.first().expect("the sodium keeps its report");
@@ -816,6 +842,7 @@ mod tests {
             what: Digest::of(b"K"),
             at: None,
             by: Some(Digest::of(b"message")),
+            in_error: false,
         };
         held.take_out(("DiagnosticReport", "one"), &[out]);
         assert!(held.reports.is_empty(), "its last result is gone");

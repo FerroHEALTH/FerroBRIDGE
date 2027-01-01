@@ -301,6 +301,7 @@ bare one decides. For an engine that sends for two hospitals, leave it empty.
 |---|---|---|
 | A number the identity source knows | The result is stored in that patient's record | |
 | A number of [another person](#a-number-of-another-person) | `AE` at PID-3 | `number-of-another-person` |
+| A number of [two active patients](#a-number-of-another-person) | `AE` at PID-3 | `number-of-two-patients` |
 | A number it does not know | `AE` at PID-3 | `patient-unknown` |
 | A number it does not know yet, whose registration is on its way through the [inbound intake](#patient-triggers-and-the-inbound-intake) | The message waits for it, `registration_wait` at most (5 seconds unless set), and goes on; after that `AR` at PID-3 | `patient-being-registered` |
 | A number whose registration failed for good | `AE` at PID-3, with the reason | `registration-parked` |
@@ -327,7 +328,7 @@ the number (IHE ITI-78) and compares the given name (PID-5) and the birth date (
 | The given name and the birth date are both different | `AE` at PID-3. Nothing is stored, and the failures queue lists `number-of-another-person` |
 | Only the given name is different | `AA`, stored, with a warning at PID-5 |
 | Only the birth date is different | `AA`, stored, with a warning at PID-7 |
-| The message or the index has no given name or no birth date | `AA`, stored. Without both, nobody can say that it is another person |
+| The message or the index has no given name or no birth date | `AA`, stored, when the number has one patient. Without both, nobody can say that it is another person |
 | The index does not know the number | As in [the table above](#patient-numbers-without-an-authority) |
 | The index does not know the domain of the number | `AE` at PID-3, `patient-domain-unknown`. A repeat changes nothing |
 | The index does not answer, or refuses the question | `AR`. Nothing is stored, and the sender sends it again |
@@ -347,8 +348,8 @@ number end it at once.
 
 The index can give a number to another person itself, and its announcement can be late or lost. The bridge keeps beside each pseudonym whom the index
 named for the number. When the index names somebody else for a message, the bridge asks for the pseudonym again before it stores anything, so a message of the new
-patient goes to their own record. A message **without a given name or without a birth date**, as many devices send, cannot be compared. While the
-bridge keeps a pseudonym of its number, it asks the index for the pseudonym once more before it stores the message.
+patient goes to their own record. A message **without a given name or without a birth date**, as many devices send, cannot be compared. The
+bridge still asks the index who has the number, and asks for the pseudonym again when that is somebody else than the one it keeps it of.
 
 What is left, when the announcement is late or lost:
 
@@ -359,12 +360,23 @@ What is left, when the announcement is late or lost:
   `max_age`: 5 minutes by default. Send the patient with it. A shorter `max_age` makes the time shorter, and each replica then asks the index for the pseudonym of
   a number again (ITI-83) that much more often. Without the table `[identity_source.cache]` nothing is kept, and every write and every read by a number costs that question.
 - A read or a search by the number shows the record of the one before, for at most `max_age`.
-- [A patient index without ITI-78](#a-patient-index-without-iti-78) names nobody. A message with a given name and a birth date can then be stored in the record of the one
-  before, for at most `max_age`.
 
-**When the index names two active patients for one number, the bridge stores nothing for either,** unless both can be the
-patient of the message. That can be so around the day on which a number is handed on, and nothing then says whose record the number
-leads to. The message is answered `AE`. Have it sent again when the index names one of them. When it goes on, correct the last day of the first patient in the index.
+[A patient index without ITI-78](#a-patient-index-without-iti-78) names nobody, so the bridge asks it for the pseudonym with each message (ITI-83).
+
+**When the index names two active patients for one number, the bridge stores nothing for either.** That can be so around the day on which a number is
+handed on, and nothing then says whose record the number leads to. The message is answered `AE` at PID-3, and the failures queue lists it as `number-of-two-patients`. A result
+without a name or a birth date is held in the same way. Only when the two are one patient who stands in the index twice, with the same whole birth date and given name and no other sex, a message is stored that differs from them in nothing.
+Two patients who share a name or a birth date stay two, also for a message that states no more than what they share. A merged patient is not active and does not count. Have the message sent again when the index names one of them. When it goes on, correct the last day of
+the first patient in the index. When the registration of the next patient is parked (`pseudonym-refused`), retry it once the last day is over. Then have the results sent again.
+
+FerroPIX names both for up to 26 hours around the last day when the domain of the number has no time zone. Give the domain its time zone in FerroPIX, and the number passes at midnight there.
+
+**A result from before the number was theirs is held.** A result of the patient before can arrive late, when somebody else has the number already. When the
+index states the first day of the number (CX-7, `Identifier.period.start` in ITI-78) and something in the message was taken or given before that day, the message is stored only when nothing in the given
+name, the birth date and the sex differs from the patient who has the number now, and the name or the birth date is there to compare. A time that is written in UTC (`Z`) beside a day without a time counts as before when it was that day anywhere. Otherwise it is answered `AE` and listed as `number-of-another-person`. Find
+out whose it is. An index that states no first day is compared as in the table above.
+
+Both rules hold for a FHIR write that carries its `Patient`, which is answered `409`. One that names its patient by a number alone is not looked at: send the patient with it.
 
 ### While a registration is refused
 
@@ -376,10 +388,11 @@ taken yet, one difference is enough, whatever the reason and whichever source se
 |---|---|
 | The given name, the birth date or the sex is different | `AE` at PID-3. Nothing is stored, and the failures queue lists `number-of-another-person` |
 | Neither a given name nor a birth date can be compared, or the index does not offer ITI-78 | The same |
-| Everything that both state is the same | `AA`, stored |
+| The first given name is missing on one side, or it is an initial | The same. A temporary name (`temp`) counts as none |
+| Both state the same first given name, and nothing else that both state differs | `AA`, stored |
 
-Here all given names of the one have to be among those of the other. An initial still counts as the name it begins, and a birth
-year alone as the same year. When the registration is on its way, the message first waits for it, `registration_wait` at most, so
+Here all given names of the one also have to be among those of the other, in the same order. A later name can be an initial, and a birth
+year alone counts as the same year. When the registration is on its way, the message first waits for it, `registration_wait` at most, so
 a corrected name with a result right behind it is not held.
 
 This also holds a result of the right patient that has a typing error in it. **Look at the refused registration first:** it
@@ -460,6 +473,8 @@ When yours does not offer the question, say so with `offers_patient_search = fal
 [`[identity_source]`](configuration.md). The bridge then stores as 0.0.49 did, and **these patients are as unprotected as before**: a
 number that was given to somebody else leads to the record of the first patient. The patient a merge goes into is not
 compared either. A merge into a number whose registration was refused or dismissed then waits for a person, also when it names that patient in full.
+A merge that waits by itself is still applied when a patient who differs was registered under the number it goes into meanwhile, since nobody
+saw that they differ. Only a registration without a given name or a birth date has a person asked about it.
 
 The setting opens nothing but an answer that the question is not offered (`404`, `405` or `501`). A missing right (`401`, `403`), a timeout and a fault
 of the index (`5xx`) still store nothing. An index that does answer is still compared. While the setting stands, readiness reports `patient-index` as
@@ -862,17 +877,22 @@ faster than the bridge applies them, as when an interface engine sends what it k
   Settle the registration it waits for, and retry the merge.
 - A merge waits while an operator is asked whose one of its two numbers is (`number-of-another-person`), from whichever source that
   message came. It has no entry of its own then: the entry of the number counts it among what waits behind it. The correction, or
-  "One patient", starts it by itself. When you discard the message in question, a merge that came before that and does not name the patient
+  "One patient", starts it by itself. It waits too while a worker applies a registration under the number it goes into. When you discard the message in question, a merge that came before that and does not name the patient
   it goes into, by a given name and a birth date, is parked as `merge-behind-discarded`, also when a later message about the number was applied. When the bridge cleared that message meanwhile (`parked_body_retention`), the merge is parked as
   `merge-number-in-question`, and a later message about the number that is applied starts it still. When none comes, discard the entry of the
   number first, and retry the merge after that. A retry before that only has it wait again.
+- A merge that waits and does not name the patient it goes into, by a given name and a birth date, is not applied by itself when a patient with
+  another given name or birth date was sent to the patient index under that number after the merge came, nor when a message without one of
+  the two was. It is parked as `merge-number-changed-since`, since the number can be somebody else's by then. A merge that does name its
+  patient is applied then only when the patient index has the same given name and birth date, so a twin is asked about too. Look in the source system whether both numbers are of one patient, and retry the merge or discard it.
 - A merge into a number whose registration was refused for another reason is sent to the identity source when it names the patient it goes
   into, and waits when it does not. When the identity source refuses it, it is parked as `feed-refused`. The correction of the
   registration starts it by itself in both cases.
 - A merge states the patient it goes into (PID-5 and PID-7). When the patient index has another person under that number, by the rule of
-  [another person](#a-number-of-another-person), nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
+  [another person](#a-number-of-another-person), both the given name and the birth date differ, and nobody is merged: it is parked as `merge-into-another-person`, and a retry compares
   again. When the message names only one of the two, a given name or a birth date, that one has to agree. A merge that names neither is
-  not compared.
+  not compared. The number can be given to somebody else while a merge waits for you. The entry says when something about the number it
+  goes into was applied after the merge was sent: look whose that number is now, before you retry.
 - A merge recorded before the last message about its old number is not applied by itself, since the number can be
   somebody else's by now. The answer is `AA` with a warning at MRG-1, and the merge is parked with the reason
   `merge-older-than-applied`. Look in the source system whether both numbers are of one patient. Retry the entry to have the
@@ -880,23 +900,108 @@ faster than the bridge applies them, as when an interface engine sends what it k
 - A merge into a number that nobody sent a registration of is refused by the identity source. It is parked at once, as `feed-refused`.
   Send the registration, and retry the merge.
 - A message about a patient that is refused holds the later ones about the same patient number, a merge too, since the refusal can
-  mean that the number is somebody else's. The entry says how many messages wait behind it, and how many of them are merges.
+  mean that the number is somebody else's. The entry says how many messages wait behind it, how many of them are merges, and how many say
+  that the patient died.
+- While a person is asked whose a number is, an update that is beyond doubt of the patient who has it does not wait, a death too. Its given
+  names in their order, family names, whole birth date and sex are those of the one active patient whom the patient index has under the number, and the
+  index states all of them. It waits when one of these is left out, when the birth date is 1 January, when it or the index says that the patient
+  was born with others and the birth order is not the same, when it can be of the person of the refused message as well (nothing that both state of the given names, the birth date and the sex differs), when an update
+  recorded later passed already, and when it came after a merge that waits.
+  - A death that waits needs you at once. The entry says it, and a [notice](configuration.md#notifications) goes out for it when a
+    destination is set, also when one went out for the entry before.
+  - After "one patient", the patient index shows what the source recorded last (EVN-2, else MSH-7). When that is a message that did not
+    wait, its name and birth date are put back after the refused ones, one after the other, so a typing error that is put right since does
+    not stay. Your patient index shows the older name for a moment. When one of the two messages does not say when it was recorded, the name,
+    the birth date and the sex of the refused one stay: have the source send the right message once more. A death stays in each case. After
+    "another patient" nothing of it changes.
+  - A message that can be of the patient who has the number never closes the question about the other person. Two children born on one day,
+    who share a name or not, and a father and a son of one name are asked about until you answer. Only a refused message that leaves out
+    the given name or the birth date is put right by one that states both and differs from it in nothing.
+- When you discard a message, the next one goes on and is judged by itself. A merge behind the discarded message is never applied
+  without you: it is parked as `merge-behind-discarded` once it is next.
 - A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right, and with a given name and a birth date
   where the refused message had them. EVN-2 may be the time it had at first. The bridge applies it
   in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
-  another person, changes nothing. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
+  another person, changes nothing. While a person is asked whose the number is, neither does a message with the name and the birth date of the
+  patient who has it, such as a son of the same name. A message that leaves out the given name or the birth date changes nothing either, and waits: it does not
   say whose number it is.
+- When a merge that ends the number waits behind the refused message, the number can be somebody else's after it, such as a twin's. So a
+  later message with another given name or another birth date than the refused one is no correction then, and the entry stays open for
+  an operator. The same holds when the refused message left out one of the two. A later message is a correction when both it and the merge
+  state a time in EVN-2 and its own is earlier: give it the time the refused message had. MSH-7 does not count here. When the source cannot
+  do that and it is the same patient, answer `number-of-another-person` with **One patient**, or discard the refused message, and then
+  decide about the merge.
+- **FerroPIX v0.0.79 and later decides whose a number is, and one person answers there, once.** The bridge reads in the
+  `CapabilityStatement` of the patient index that it never writes one person over another, at the moment it finds another person
+  under a number. It then sends the whole registration once and asks nobody here. FerroPIX keeps it, and the entry reads
+  `waits-for-the-patient-index`, or `death-waits-for-the-patient-index` when the message says that the patient died. Answer it in
+  FerroPIX, under **Same patient?**. "One patient" is not offered for it here. The bridge sends the registration again when FerroPIX
+  announces a change of the patient (ITI-93), and by itself after 15 minutes, then ever later up to once a day, for 30 days. Its record
+  is kept as long, also past `parked_body_retention`. After that, a retry sends it.
+  - One patient: FerroPIX takes the registration, and the entry closes.
+  - Two persons: the entry becomes `needs-a-number-of-their-own`, and the bridge keeps their registration until you dismiss it or
+    `parked_body_retention` is over. The entry then stays open as `number-still-in-question`. It stores nothing of it by itself. Give the second person a number of their own at the source, have what
+    came for them sent again under it, their results too, since the bridge has no copy of a result it answered `AE`. Then dismiss the entry.
+    Dismiss it last, and then [say why the number has one patient](#after-a-question-is-dismissed).
+  - Until the entry is closed, a message that differs in the given name, the birth date **or** the sex from the patient who has the
+    number is not stored, and neither is one that does not state the same first given name, written out: a device that sends no name, a
+    temporary name, a later given name alone, an initial, or the same names in another order, as a twin can have. It is answered `AE` and listed as
+    `number-decided-in-the-patient-index`. A merge of that number waits, and so does a death that is not beyond doubt of the patient who
+    has it.
+  - A refused message that registers or updates another person whole (such as A01, A08, or an A31 that states a death) still has FerroPIX
+    asked. What else it says is stored when the source sends it again after the answer. A result, or a message that leaves out a detail
+    the patient index holds, asks nobody: have the source register the person whole first, as with an A31.
+  - Another patient under a number of an `authoritative` domain reads `refused-as-another-patient`: FerroPIX keeps nothing and asks
+    nobody. The entry says what the source has to send.
+  - A message that states a death is not stored either when only the given name or only the birth date differs.
+  - While a death waits for a data steward, a correction is not taken: an A31 waits behind the death, and an A01 or A08 with one
+    difference is answered `AE` and has to be sent again after the answer. When the death cannot wait, have the data steward answer at
+    once.
+  - After "one patient" for a refused message that states a death, the bridge knows the death as one of the patient who has the number. A
+    later A08 without PID-30 leaves it in the patient index, and PID-30 `N` or `""` takes it out. Have the refused message sent again all
+    the same: what else it says is stored then.
+  - A death that FerroPIX does not keep, under a number of an `authoritative` domain, reads `death-before-its-correction`: send the
+    correction first, then the death in a new message.
+  - The correction for these last two can be an A01, A08 or A31. An A01 or A08 is answered `AE`, since one thing still differs, and
+    FerroPIX is sent the registration in it. Send it again after that, and it is stored whole.
+  - A merge of a patient who is another person stays a question for an operator here, since FerroPIX does not ask about it.
 - A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
+- A message whose time there lies more than 15 minutes after its arrival is taken as one without a time: it is applied in the order it came
+  in, and holds back nothing that comes later. The answer has a warning at that field. Correct the clock of the sender, or the `time_zone` of
+  its source.
 - An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".
+  When the merge does not say in full whom it goes into, or your patient index offers no search, the console repeats both numbers and asks you to
+  confirm that you compared them. When something came about the number it goes into since you looked, nothing is applied and you look again.
   When you retry several entries at once, one with an HL7 v2 merge in it stays (`merge-stays`): decide about it by itself. A merge from a
   [webhook source](../integrate/inbound.md#resolve-and-apply) is retried with the others, and its entry shows no numbers.
 - A discard drops the refused message alone. When a merge waits behind it, the entry stays open with the reason
   `merge-behind-discarded`: retry it to have the merge applied, or discard it too. Updates without a merge among them go on by themselves,
-  with one exception. When you discard a message that asked whose the number is, a message that was already waiting and leaves out the given name
-  or the birth date is not applied: the entry opens again and asks the same about that message, until one that states both is applied. A retry
+  with one exception. When you discard a message that asked whose the number is, a message that leaves out the given name
+  or the birth date is not applied, whether it waited already or comes later: the entry opens again and asks the same about that message,
+  until one that states both is applied. A retry
   of a merge behind such a message asks this first.
 - After `[inbound] parked_body_retention` (7 days unless set) the bridge clears the records that wait there. When a merge was among them, the
-  history of the entry says so: do the merge in the patient index by hand, or let the sender send it again.
+  history of the entry says so: do the merge in the patient index by hand, or let the sender send it again. When a death was among them, the
+  history and the entry say so until the entry is closed: that death is in no record, so have the source send the message again. A
+  [notice](configuration.md#notifications) goes out a day before, or at half the time when you keep them for less than two days. An entry
+  that the bridge sends again by itself (`waits-for-the-patient-index`) keeps its records until that ends.
+- An entry that asks whose a number is stays open when its message is cleared, as `number-still-in-question`. No later message closes
+  it: the bridge cannot tell any more whom it was about. A message that is beyond doubt of the patient who has the number is applied,
+  every other one under the number waits, and a result that does not state the same first given name as that patient, or differs in the birth date or the sex, is not stored. Look whose number it is:
+  - Two persons: give the second one a number of their own at the source, have their registration sent again under it, and their held
+    results too. Then dismiss the entry.
+  - One patient: dismiss the entry, then have the registration sent again.
+  - Dismissing drops the registrations that wait there, so have those sent again as well. A merge that waits there keeps its entry. When
+    one of them says that the patient died, the history says that this death is in no record.
+- <a id="after-a-question-is-dismissed"></a>After you dismiss an entry that asked whose a number is, results under that number are compared
+  as strictly as before: the other person can still be sent under it. Results without a name stay held, also those of the patient who has the
+  number, and so is a FHIR write that names its patient by the number alone. The dismissed entry says so, and ends it when you choose one of two:
+  - **Other has own number**, once the other person is registered under a number of their own and their results come in under it.
+  - **They were one patient**, when you found that the two were one all the time.
+
+  If the answer is wrong, results of the other person go into this patient's record, and you cannot take it back there.
+
+  A question that you dismissed before v0.0.52 holds nothing.
 
 The sender has read `AA` in each case: the message is stored, and a merge that is parked is not lost. Until
 it is applied, the identity source knows two patients.
@@ -1415,7 +1520,10 @@ although the rest of it is stored:
   again, with its MSH-10 as it was. The bridge stores what is missing and nothing twice, and answers
   `AA`. While the cause stands, it is `AE` again. An allergy that is wrong itself has to come
   corrected, in a new message.
-- **The entry closes** by itself once that allergy is stored, from this message or a later one. A
+- **The entry closes** by itself once that allergy is stored, from this message or a later one. It closes
+  only for the record of the same patient, also when that was merged since: the same allergy of somebody else who has the number now closes
+  nothing. An entry that a release before 0.0.52 listed names no record, so no message closes it: dismiss it by hand once the allergy is
+  in the record ([after the upgrade](upgrades.md#allergies-that-are-missing-in-a-record-0052)). A
   later list without the allergy does not close it, since nothing says that it was a mistake: ask
   the sender, and close the entry by hand.
 
@@ -1846,7 +1954,7 @@ ERR-8.
 | A result that takes an earlier one back (OBX-11 `D` or `W`) and cannot be carried out ([Corrected and withdrawn results](#corrected-and-withdrawn-results)) | `AE` | `207` at that OBX-11, or `101` when the order has no number, and nothing is committed |
 | An allergy the CDR refuses for its content (`400`, `422`) or has no template for, or one that is not changed or waits for an earlier message ([what to do](#an-allergy-the-cdr-does-not-take)) | `AE` | `207` at that AL1-3 or IAM-3, first of all. **The rest of the message is stored** |
 | The same message again, with an allergy that was not stored the first time and is now | `AA` | none, and nothing else is stored again |
-| The same message again, with an allergy that is missing, after its patient number went to another record | `AE` | `204` at PID-3, and nothing is committed. The queue lists the message as `number-names-another-record` |
+| The same message again, with an allergy that is missing, after its patient number went to another record | `AE` | `204` at PID-3, and nothing is committed. The queue lists the message as `number-names-another-record`, and the entry of the missing allergy stays open, also when the other record holds the same allergy |
 | The same message again, of which another part was not stored the first time and could be now | `AE` | `205` at MSH^1^10, and nothing more is committed. What is missing has to come in a new message |
 | A correction that cannot be made, or a final result sent again with another value and without `C` | `AE` | `207` at OBX-11, or `101` at OBR-3 when the order has no number, and nothing is committed |
 | A document or a vaccination that [came before](#a-document-or-a-vaccination-that-comes-again) in another message, unchanged | `AA` | none, and it is not stored again |
@@ -1877,6 +1985,8 @@ ERR-8.
 | The identity source knows no patient by the number | `AE` | `204` at PID-3 |
 | The identity source has [another person](#a-number-of-another-person) under the number | `AE` | at PID-3, and nothing is committed |
 | The patient was merged, has no record under the current number yet, and `ehr_policy` is `existing` | `AR` | `207`, and nothing is committed |
+| The message changes a visit or a report whose patient number is another patient's now | `AE` | `207`, listed as `number-of-another-patient-now`, and nothing is committed |
+| The message changes a visit or a report that stands in the record of another patient [since a merge was undone](undone-merge.md) | `AR` | `207`, listed as `awaits-a-decision`, and nothing is committed |
 | The registration of the patient is on its way and did not arrive within `registration_wait` | `AR` | `204` at PID-3 |
 | The registration of the patient failed and is parked in the inbound intake | `AE` | `204` at PID-3 |
 | A vaccination sent before is changed or deleted (RXA-21 `U` or `D`) | `AE` | `207` at the RXA-21 that says so |
@@ -1893,7 +2003,7 @@ ERR-8.
 | The routes cannot be read | `AR` | `207` |
 | A patient trigger's event cannot be stored in the inbound intake, or the state store does not say what was stored before | `AR` | `207` |
 | Another delivery of the same message is still being stored | `AR` | `207`, naming the entries |
-| Somebody has a draft of the composition open that the message would change | `AE` | `207`. Nothing is wrong with the message, but a draft can stay open for days, and a sender that repeats would hold up its other messages |
+| Somebody has a draft of the composition open that the message would change, or marked it `inactive` | `AE` | `207`. Nothing is wrong with the message, but that can last for days, and a sender that repeats would hold up its other messages |
 | A patient trigger names no identifier its event can be keyed by, or MRG-1 names another assigning authority than PID-3 | `AE` | `101` at PID-3 or MRG-1 |
 | The name of the assigning authority is registered for a system in `patient_domains`, and its OID or UUID is registered nowhere ([a name without its OID](#a-registered-name-without-its-oid)) | `AR` | `207` at the number |
 | The OID of the assigning authority is in `patient_domains` and has no type `ISO`, and its name is registered for another system ([an OID without its type](#an-oid-without-its-type)) | `AE` | `207` at the number |
@@ -1913,6 +2023,23 @@ ERR-8.
 An `AR` asks the sender to resend later; an `AE` says the message itself cannot
 be taken as it is. The ERR-8 text is printable ASCII,
 so it encodes in every character set a message can declare.
+
+### Who acts on which answer
+
+HL7 v2.5.1 §2.9.2.2 has `AE` for an error in the message, and `AR` for "reasons unrelated to its content or
+format (system down, internal error, etc.)", most of which are over later. It leaves to the implementers
+whether a message is sent again by itself. FerroBRIDGE uses them so (our own design):
+
+| What happened | Answer | What the sender does | Who acts |
+|---|---|---|---|
+| It passes: the receiver is paused or off, another message about the same patient, order or document is being stored, a registration is on its way, the CDR, the patient index or the terminology server gives no answer | `AR` | Keeps the message and sends it again | Nobody, unless it lasts |
+| An earlier message about the same document or vaccinations was not acknowledged | `AR` | Sends that one first, then this one | The sender |
+| A setting is missing: no `patient_domains`, no time zone, an authority without its universal id | `AR` | Keeps the message and sends it again | Who runs FerroBRIDGE |
+| The receiver never takes it: the structure, the version, the processing id, the document event, a line feed after each segment, or a sender, certificate or address it does not know | `AR` | Has to be stopped by hand: it gets the same `AR` as above and may send for ever, and sending it again changes nothing | Who set up the connection |
+| Two patients were separated again, and the message changes what stands with the other one, or a merged patient has no record | `AR` | Keeps the message, since FerroBRIDGE keeps no copy of it | A person decides or makes the record, soon: the sender can hold up what comes behind it |
+| A message changes a visit or a report whose number names another patient now | `AE` | Puts it on its error list and goes on | A person looks whose it is. FerroBRIDGE keeps no copy, so the sender sends it again when it is to be stored |
+| The same for a letter, and for a message with nothing but such vaccinations | `AR` | Keeps the message | A person decides, soon: a sender that keeps its order holds every later message behind it |
+| Anything else in the message that cannot be stored | `AE` | Puts it on its error list and goes on | Who the failures queue names |
 
 ### A commit acknowledgment
 
@@ -2109,8 +2236,9 @@ The bridge remembers what it stored, for each patient:
 | What comes again | What happens |
 |---|---|
 | The same number and the same content | `AA`. Nothing is stored again. Of a list, only what is new is stored |
+| The same vaccination, and somebody marked the one that stands as no longer valid for use (`inactive`) | `AA` with a warning at its RXA: it is not stored again, and nothing gives it out. Look in the record whether it holds, and store that composition as `complete` when it does |
 | The same document number, and a completion status (TXA-17) that is a step towards the signature, or another one before it from a newer message | `AA`. The composition gets a new version with the text of the new message ([below](#a-letter-that-is-signed-later)) |
-| Such a next version of a letter that somebody else changed in the record since | `AA`. What the letter says takes the place of what the other one wrote, and the version before still holds that. What somebody added beside the letter, such as a link to another record, stays in the new version, also when that one is signed. The sender gets a warning at TXA-12, and the failures queue lists it as `changed-document-replaced` with the version that held the change. Where nobody can tell who wrote what stood, the entry is `changed-document-unclear` |
+| Such a next version of a letter that somebody else changed in the record since | `AA`. What the letter says takes the place of what the other one wrote, and the version before still holds that. What somebody added beside the letter, such as a link to another record, stays in the new version, also when that one is signed. The sender gets a warning at TXA-12, and the failures queue lists it as `changed-document-replaced` with the version that held the change. Where nobody can tell who wrote what stood, the entry is `changed-document-unclear`. When the answer to the message was lost and it comes again, the `AA` to the second one says so |
 | The same document number and another availability (TXA-19): cancelled (`CA`), obsolete (`OB`), unavailable (`UN`) or available again (`AV`) | `AA`. A cancelled letter leaves the record, and one of the others gets a new version ([below](#a-letter-that-is-cancelled-or-withheld)) |
 | The same document number and other content otherwise | `AE` at TXA-12. Nothing of the message is stored and the record stays as it is. The failures queue lists it as `document-number-reused` |
 | The same order number of a vaccination and other content | The vaccination stays as it stands, and the other ones of the message are stored ([below](#a-vaccination-that-was-corrected)) |
@@ -2236,7 +2364,7 @@ An older message, or a copy of what an earlier version said, changes nothing and
 | `CA` or `OB` that is older (MSH-7) than the letter that stands. Ask the sender which holds | `document-changed-after-cancel` |
 | `CA` for a number under which the record of this patient holds no letter. Nothing is stored. When the letter waits in the failures queue, store it first and send the cancel again | `cancelled-document-unknown` |
 | The same, when the record of another patient holds a letter under the number. Ask the sender which patient is right | `cancelled-document-of-another-patient` |
-| `CA`, or a new version, when the record of this patient holds more than one letter under the number, as it can after a merge, also when one of them is cancelled already. None of them is changed or deleted, and the entry names each composition. Look which one the sender means, and correct or delete it by hand. The number stays refused, also when only one of the two is left: the bridge cannot know that a cancel sent again is not about the other one. To take the other one out too, delete it by hand, and have the sender use a new number for what follows | `document-number-stands-twice` |
+| `CA`, or a new version, when the record of this patient holds more than one letter under the number, as it can after a merge, also when one of them is cancelled already. None of them is changed or deleted, and the entry names each composition. Look which one the sender means, and correct or delete it by hand. Once only one of them is left and its sender cancelled none, a new version is stored as the next version of that one: the `AA` warns at TXA-12, and the failures queue lists `document-number-stands-once` with both compositions. A cancel stays refused then, since it can be about the deleted one, and its entry names the letter that still stands: delete that one by hand when the sender means it. When one of them was cancelled by its sender, have the sender use a new number for what follows | `document-number-stands-twice` |
 
 **A letter that comes after its cancel is stored and visible** until the cancel is sent again. The entry of the cancel
 stays open in the failures queue, so send the cancel again before you close it.
@@ -2902,10 +3030,11 @@ record, so act on each of these:
 | `correction-unclear` | The bridge cannot tell which result is meant, or somebody changed the composition in the CDR. Correct the record by hand |
 | `correction-ambiguous` | The order number names several results of this test. When two devices (OBX-18) measured it, let the laboratory send the message with the device it is about. Otherwise correct the record by hand |
 | `correction-other-patient` | The result is in the record of another patient than the message names, and the patient index does not say that the two are one person. Ask the laboratory whose it is. Nothing is changed in either record |
+| `number-of-two-patients` | The patient index has two active patients under the number, as around the day on which it is handed on. Have the message sent again once the index names one of them. When both stay, correct the last day of the first one in the index, or merge the two when they are one patient. When the registration of the next one is parked (`pseudonym-refused`), retry it after the last day first |
 | `number-names-another-record` | The message came again for an allergy that was missing. Its first part is in the record the patient number named then, and the number names another one now. Find out whom the message is about. When the patient index is wrong, correct it and send the same message again. When the first part is in the record of somebody else, [move it](undone-merge.md) to the right record first and send the same message again. When it is in the right record and the number was given to somebody else since, do not send the message again: take it off the error list of the sender, enter the allergy by hand in the record of the patient the message is about, and close the entry. A record the first one was merged into is no other one |
 | `patient-with-two-records` | The patient was merged and the message changes something in both records. Ask the laboratory to send each order in a message of its own |
 | `correction-original-gone` | The bridge no longer knows where the result is. Look for it in the record, and correct it by hand |
-| `correction-other-collection` | The message corrects a part of the report and names another specimen, collection time or conclusion than the report. Ask the laboratory for the whole report, or correct the record by hand |
+| `correction-other-collection` | The message names another specimen, collection time or conclusion than the report and cannot take the place of that whole report. When it corrects a part of the report, ask the laboratory for the whole report. When the report keeps a withdrawn result beside which somebody else wrote, move what they wrote to another place, take the withdrawn result out of the report by hand, and have the message sent again |
 | `correction-other-measurement` | The message names another specimen than the result, and not its time. Ask the laboratory which result it corrects |
 | `result-still-final` | The message calls a result not final of which the record holds a final one, and brings another result that needs the whole report. Let the laboratory send the first as `F`, or as `C` with the value that holds |
 | `correction-original-unfound` | A mapping of your own puts the result where the bridge does not find it again. The first `AA` to its message had a warning that names every such result at its OBX. A final result with another value, or an `X`, for the same time and specimen is refused as a correction is. One that does not speak against the first is stored beside it, and the `AA` says that the test stands twice. When a correction that was stored is sent again, the warning names the first of them alone. Correct the record by hand. A result of another patient or another time is not held up, and once a corrected mapping stores the result again, that one can be corrected |
@@ -2946,7 +3075,7 @@ result, and nothing that the other one wrote goes without a word:
 | `F` or `C` with the number and unit that stand now, when that is what the other one changed | It is stored as the result of the laboratory, with its observer, and the answer is `AA`. When the other one also wrote something beside the value, such as a note, that stays as in the row of a new comment below, with its warning |
 | `C` or `A`, whatever it says | It takes the place of the changed one, in a new version. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-replaced` with the version that held the change |
 | `F` as it was first reported, also by another observer (OBX-16) or with another time of analysis (OBX-19) | It says nothing new, so the changed result stays, also when only a comment, a flag, a range or a status was changed. The `AA` says so at the OBX with a warning, and the failures queue lists `changed-result-stands` once. When the result of the laboratory holds, it has to send it with `C` |
-| `F` with the first value and a new comment, flag, range or method, or the unit it had left out | It is stored. When the other one changed the value, that of the laboratory takes its place with all that stood beside it. Otherwise the comment of the other one stays, and so do their flag and range where the message leaves these empty; what the message fills takes their place. The `AA` says so, and the queue lists `changed-result-replaced` |
+| `F` with the first value and a new comment, flag, range or method, or the unit it had left out | It is stored. When the other one changed the value, that of the laboratory takes its place with all that stood beside it. Otherwise the comment of the other one stays, and so do their flag and range where the message leaves these empty; what the message fills takes their place. The same holds for each later `F` with something new, until a correction takes the place of all of it. The `AA` says so, and the queue lists `changed-result-replaced` |
 | `F` with a third value | `AE`, as for any final result |
 
 An `AA` ends the matter for the sending system: nobody there sees a warning unless the interface engine
@@ -2959,6 +3088,8 @@ back, or when the laboratory withdraws the result: close it by hand then.
 
 Somebody can change the record while a message is being stored. A message changes only the version it was judged
 on. When there is a newer one, the bridge judges it again, up to two times more, and the table above holds for what it then finds.
+When the CDR stored a message and its answer was lost, the sender sends the message again, and the bridge then tells of the change
+that stood before the first delivery.
 When the record changed each time, the answer is `AE`, nothing of the message is stored, and the failures queue lists
 `changed-while-stored`: look at what stands there, and let the sender send the message again. The same holds for
 a message about a visit, which is not judged again. An allergy that somebody changed meanwhile stays as it is, with the rest of
@@ -3002,7 +3133,28 @@ The versions before stay readable in the CDR. FHIR reads and searches no longer 
 result, and the next OMOP run takes its rows out, unless `[etl] deletions` is `report`: a
 run then keeps the rows of a deleted composition. The `AA` says at the OBX that the result
 is taken back, and the failures queue lists it once as `result-taken-back` with the place of
-each OBX, so that a person can tell whoever acted on it. A comment under the withdrawn result
+each OBX, so that a person can tell whoever acted on it.
+
+A withdrawn result that somebody else changed in the record stays there as entered in error, without
+its value and its flag and with the comments beside it: openEHR laboratory analyte result, result
+status `at0022`. So does the last result of
+a report in which somebody else wrote: such a report is never deleted. The version before still
+holds all of it. The `AA` and the entry `result-taken-back` say so, since what the other one wrote
+can rest on a result that does not hold. It stays there with its comments when the laboratory corrects
+another result, sends the report again or sends a new result of the same test, which then stands beside
+it. A query that lists the results of a report has to read the result status too: without it, such a
+result looks like one without a value.
+
+A withdrawal that is refused leaves the result as it stood, and its entry comes before all others in
+Failures. To hear of it, turn on the event `withdrawal_refused` in the
+[`notifications`](operator-api.md#settings-registers) register: one notice goes out for each such entry
+while it is open. The entries are `draft-open`, `withdrawal-changed-since`, `withdrawal-unclear`,
+`withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`
+and `withdrawal-in-part`. The entry `marked-inactive` has no notice and no first place: nothing of that
+composition is given out while it is marked. A withdrawal of everything in it goes through, and the
+composition is deleted, unless somebody else changed the report before. A letter that its sender cancelled and that still stands has no notice.
+
+A comment under the withdrawn result
 (NTE), such as why it is wrong, is not stored, and the `AA` names its place.
 
 The bridge takes back the result of the patient, the order, the test, the time and the
@@ -3023,9 +3175,11 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 | `withdrawal-without-original` | The bridge knows no such result, for example because it was stored before the bridge kept its place. Look whether the record holds it, and correct it by hand. When the result still comes, it is stored, so let the laboratory take it back again |
 | `withdrawal-unclear` | The time, the specimen, the device or the value is another than what stands, or several results fit. Let the laboratory send the withdrawal as it sent the result |
 | `withdrawal-original-unfound` | The withdrawal can mean a result that a mapping of your own puts where the bridge does not find it again, so no other result is taken out for it, and it is not answered as done when another result was taken back before. The first `AA` to its message had a warning that names every such result at its OBX. Correct the record by hand, or let the laboratory send the withdrawal with the value and the time of the result it means |
-| `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR. Look at what stands there, and correct the record by hand. A message that takes back several things and stores none deletes them one after another, so the reason can say that a part may be withdrawn already. Sent again, it finishes the rest |
+| `withdrawal-changed-since` | Somebody else, or an earlier release of the bridge, changed the composition in the CDR, and the bridge cannot tell what of it is theirs, or its template has no place to say that a result is withdrawn. Take the result out by hand, or mark it as entered in error, and close the entry: the message need not be sent again. Leave the other results of the report. Delete the composition only when it holds no other result. A message that takes back several things and stores none deletes them one after another, so the reason can say that a part may be withdrawn already. Sent again, it finishes the rest |
 | `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
-| `draft-open` | Somebody is still writing in the composition. Send the message again when they are done |
+| `number-of-another-patient-now` | What the message changes came in under a patient number that is another patient's now. Nothing is stored. Look whose the visit or the report in the record is, and whom the message is about. The patient who has the number now: the sender uses a visit number or an order number of its own. The one who had it before: close the entry of the composition in the lane **Patient record** first, have the message sent again under the number they have now, and only then close this entry. When no such entry is there, correct the record by hand ([a number that was given to the next patient](undone-merge.md#a-number-that-was-given-to-the-next-patient)) |
+| `draft-open` | Somebody is still writing in the composition. Send the message again when they are done. The message can withdraw a result that stands until then, so the entry comes before all others, as one that needs a decision |
+| `marked-inactive` | Somebody marked the composition as no longer valid for use, and the message would store a new `complete` version, which makes it current again. Nothing is stored. When the composition holds after all, store its content as `complete` and send the message again. Else put right what the message corrects or takes back **before you close the entry**: take the result out in the record, or delete the composition in the CDR. Otherwise the wrong value is given out again when somebody makes the composition `complete` |
 | `withdrawal-older` | The message is dated before the one that set the result. Ask the laboratory whether it holds |
 | `withdrawal-other-patient` | The result is in the record of another patient. Ask the laboratory whose it is |
 | `withdrawal-unnumbered` | The order has no filler number. Correct the record by hand |

@@ -46,7 +46,8 @@ export type EntryKind =
     | 'not-seen'
     | 'names-an-allergen'
     | 'says-there-is-none'
-    | 'same-patient';
+    | 'same-patient'
+    | 'has-one-patient';
 
 /** One step of a failure's history (`ferrobridge_operator_api::failures::Entry`). */
 export type Entry = { at: string; kind: EntryKind; by?: string | null; detail?: string | null };
@@ -58,10 +59,18 @@ export type Asked = { composition: string; ehr: string; says?: Says | null };
 export type Says = 'names-an-allergen' | 'says-there-is-none';
 
 /** The messages that wait behind an open failure (`ferrobridge_operator_api::failures::Behind`). */
-export type Behind = { messages: number; merges: number };
+export type Behind = { messages: number; deaths: number; deaths_gone: number; merges: number };
 
 /** The two numbers of the merge a failure is about (`ferrobridge_operator_api::failures::Merge`). */
-export type Merge = { from: string; into: string };
+export type Merge = {
+    from: string;
+    into: string;
+    into_applied_since: boolean;
+    /** Whether the bridge compares nobody, so that a retry states the merge as it was read. */
+    needs_confirmation: boolean;
+    /** How often something came about the number that goes on. */
+    changes: number;
+};
 
 /** One failure whole (`ferrobridge_operator_api::failures::Failure`). */
 export type Failure = FailureSummary & {
@@ -74,6 +83,10 @@ export type Failure = FailureSummary & {
     waiting: number;
     merge?: Merge | null;
     behind?: Behind | null;
+    /** When the bridge sends it again by itself, while the patient index keeps it. */
+    sent_again_at?: string | null;
+    /** Whether results under its number are held since it was dismissed, until somebody says that it has one patient. */
+    holds_results?: boolean;
 };
 
 /** An operator a failure may be assigned to (`views::failures::Assignee`). */
@@ -99,7 +112,7 @@ export type FailuresPage = {
 };
 
 /** Why a registered patient is one to look at (`ferrobridge_operator_api::inbound::NoticeKind`). */
-export type NoticeKind = 'given-name' | 'birth-date' | 'patient' | 'number' | 'link';
+export type NoticeKind = 'given-name' | 'birth-date' | 'patient' | 'number' | 'link' | 'last-day';
 
 /** One patient to look at (`ferrobridge_operator_api::inbound::NoticedPatient`). */
 export type NoticedPatient = {

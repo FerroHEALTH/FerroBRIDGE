@@ -34,19 +34,19 @@ use super::any;
 use super::attribute_path;
 use super::column;
 use super::rows_query;
-use crate::cdr::drafts::DRAFT;
 use crate::cdr::drafts::STATE_PATH;
+use crate::cdr::drafts::WITHHELD;
 
 /// The position of the lifecycle state in a row of [`latest_request`], after
 /// the composition, since such a query binds no node.
 pub const STATE: usize = column::FIRST_NODE;
 
 impl Conditions {
-    /// Returns these conditions over every latest version that is no draft
+    /// Returns these conditions over every latest version that is no draft and not inactive
     /// ([`crate::cdr::drafts`]).
     #[must_use]
     pub fn finished(mut self) -> Self {
-        for state in DRAFT {
+        for state in WITHHELD {
             self.push(state_is(CompOp::Ne, state.code()));
         }
         self
@@ -110,12 +110,11 @@ pub fn latest_request(
     ));
     let mut clauses = scope.clauses.clone();
     if let Some(criteria) = all(every.clauses.iter().skip(scope.clauses.len()).cloned()) {
-        let finished =
-            all(std::iter::once(criteria)
-                .chain(DRAFT.map(|state| state_is(CompOp::Ne, state.code()))));
+        let finished = all(std::iter::once(criteria)
+            .chain(WITHHELD.map(|state| state_is(CompOp::Ne, state.code()))));
         clauses.extend(any(finished
             .into_iter()
-            .chain(DRAFT.map(|state| state_is(CompOp::Eq, state.code())))));
+            .chain(WITHHELD.map(|state| state_is(CompOp::Eq, state.code())))));
     }
     query.where_ = all(clauses);
     page_of(&query, every, offset, fetch)
@@ -127,7 +126,7 @@ pub fn latest_request(
 pub fn drafts_request(scope: &Conditions, fetch: i64) -> AdhocQueryExecute {
     let uid = attribute_path("v", &["uid", "value"]);
     let mut clauses = scope.clauses.clone();
-    clauses.extend(any(DRAFT.map(|state| state_is(CompOp::Eq, state.code()))));
+    clauses.extend(any(WITHHELD.map(|state| state_is(CompOp::Eq, state.code()))));
     let query = SelectQuery {
         select: SelectClause {
             distinct: false,
@@ -212,7 +211,7 @@ mod tests {
         let rows = rows_text(&scope.clone().finished(), &default_order());
         parses(&rows).expect("the row query parses");
         assert!(rows.contains("VERSION v[LATEST_VERSION]"), "{rows}");
-        for code in ["553", "801"] {
+        for code in ["553", "801", "800"] {
             assert!(
                 rows.contains(&format!(
                     "v/lifecycle_state/defining_code/code_string != '{code}'"
@@ -277,8 +276,8 @@ mod tests {
         assert_eq!(
             format!(
                 "c/archetype_details/template_id/value = $template AND e/ehr_id/value = $p0 \
-                 AND (c/context/start_time/value >= $p1 AND {state} != '553' AND {state} != '801' \
-                 OR {state} = '553' OR {state} = '801')"
+                 AND (c/context/start_time/value >= $p1 AND {state} != '553' AND {state} != '801' AND {state} != '800' \
+                 OR {state} = '553' OR {state} = '801' OR {state} = '800')"
             ),
             condition(&request.q)
         );

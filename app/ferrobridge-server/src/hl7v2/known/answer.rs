@@ -18,6 +18,12 @@ pub(super) const OTHER_PATIENT: (&str, &str) = (
     "this document is stored, and this receiver holds a document of another patient with the same number (TXA-12): ask the sender whether both patients are right",
 );
 
+/// Why a document is listed that goes to the only one left under its number.
+pub(super) const ONE_LEFT: (&str, &str) = (
+    "document-number-stands-once",
+    "the record of this patient held more than one document with this number (TXA-12), and only one of them was not deleted there: what this message says is stored as the next version of that one, and the version before still shows what stood. Look whether the message is about that one, and not about a deleted one",
+);
+
 /// Why a document that takes the place of what somebody else wrote is listed.
 pub(super) const DOCUMENT_CHANGED: (&str, &str) = (
     "changed-document-replaced",
@@ -94,7 +100,7 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         ),
         Why::DocumentTwice => (
             "document-number-stands-twice",
-            "nothing was stored or cancelled: the record of this patient holds more than one document with this number (TXA-12), as it can after a merge, and nothing says which one is meant, also when one of them is cancelled already. Look at each of them, and correct or delete by hand the one the sender means. The bridge refuses the number after that too, also when only one of them is left, so that a message is never taken for the other one: have the sender send what follows under a new number",
+            "nothing was stored or cancelled: the record of this patient holds more than one document with this number (TXA-12), as it can after a merge, and nothing says which one is meant, also when one of them is cancelled already. Look at each of them, and correct or delete by hand the one the sender means. Once only one of them is left and none was cancelled by its sender, a new version of the document is stored as the next version of that one, with a warning. A cancel is refused then too, since it can be about the deleted one: delete the one that is left by hand when the sender means that. When one of them was cancelled by its sender, have the sender send what follows under a new number",
         ),
         Why::VaccinationNumber => (
             "vaccination-number-reused",
@@ -106,11 +112,11 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         ),
         Why::AwaitsMove => (
             "vaccination-awaits-move",
-            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), and other content stands in the record of another person since a merge that was undone. Move that one to this patient first (failures queue, lane Patient record), then send this one again",
+            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), and other content stands in the record of another person, under a patient number that is this patient's now: a merge was undone, or the number was given to this patient. Look first whose that one is (failures queue, lane Patient record), and move it only when it is this patient's. Then send this one again, under an order number of its own when that one is somebody else's",
         ),
         Why::OfAnother => (
             "vaccination-awaits-decision",
-            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), stands in the record of this patient and belongs to another person since a merge that was undone. Decide first in whose record that one belongs (failures queue, lane Patient record), then send this one again",
+            "this vaccination was not stored: one with the same order number (ORC-3), or the same vaccine (RXA-5), lot (RXA-15) and time (RXA-3), stands in the record of this patient, and the patient number it came in under is another person's now: a merge was undone, or the number was given to that person. Look first whose that one is (failures queue, lane Patient record), then send this one again",
         ),
         Why::DocumentTime => (
             "document-time-left-out",
@@ -118,7 +124,7 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         ),
         Why::DocumentWaits => (
             "awaits-a-decision",
-            "this document was not stored: two patients were separated again, and one of the two has a document with the same number (TXA-12) that stands in the record of the other or in a record of both. Decide first in whose record that one belongs (the bridge lists it in the failures queue within the hour), then send this one again. When this document is another one, send it under a number of its own",
+            "this document was not stored: two patients were separated again, or the patient number was given to somebody else, and a document with the same number (TXA-12) stands in the record of the other of the two or in a record of both. Look first whose that one is (the bridge lists it in the failures queue within the hour), then send this one again. When this document is another one, send it under a number of its own",
         ),
         Why::Allergy => Word::Touched.told(),
         Why::InPart => (
@@ -208,6 +214,7 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::OtherPatient => OTHER_PATIENT.1,
         Note::DocumentChanged => DOCUMENT_CHANGED.1,
         Note::DocumentUnclear => DOCUMENT_UNCLEAR.1,
+        Note::OneLeft => ONE_LEFT.1,
         Note::CancelledChanged => CANCELLED_CHANGED.1,
         Note::CancelledUnclear => CANCELLED_UNCLEAR.1,
         Note::Beside => {
@@ -237,14 +244,17 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::Twice => {
             "this message says the same vaccination twice, and this one has no order number of its own (ORC-3): it is stored once, so send a number for each if they are two"
         }
+        Note::Inactive => {
+            "this vaccination was not stored again: it stands in the record in a composition that somebody marked as no longer valid for use (inactive), so it is given out nowhere: look in the record whether it holds, and store that composition as complete when it does"
+        }
         Note::Awaited => {
-            "this vaccination was not stored again: it stands in the record of another person since a merge that was undone, until somebody moves it to this patient (failures queue, lane Patient record)"
+            "this vaccination was not stored again: it stands in the record of another person, under a patient number that is this patient's now, until somebody looked whose it is (failures queue, lane Patient record)"
         }
         Note::UnsureAway => {
-            "this vaccination is stored, and one that may be the same stands in the record of another person since a merge that was undone: once that one was moved to this patient (failures queue, lane Patient record), look whether they are one"
+            "this vaccination is stored, and one that may be the same stands in the record of another person, under a patient number that is this patient's now: look whose that one is (failures queue, lane Patient record), and once it was moved to this patient, whether they are one"
         }
         Note::UnsureOfAnother => {
-            "this vaccination is stored, and one that may be the same stands in the record of this patient and belongs to another person since a merge that was undone: once somebody decided about that one (failures queue, lane Patient record), look whether they are one"
+            "this vaccination is stored, and one that may be the same stands in the record of this patient, under a patient number that is another person's now: once somebody looked whose that one is (failures queue, lane Patient record), look whether they are one"
         }
         Note::AnotherWriter => {
             "this document names more than one person who wrote it (TXA-9): the first is stored as its author, and this name is not stored"

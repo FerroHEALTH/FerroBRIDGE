@@ -64,7 +64,12 @@ impl Settling<'_> {
         // Somebody wrote what stands meanwhile, or a message cannot replace what it holds.
         let is_of_change = matches!(
             refused.cause(),
-            None | Some(Cause::WrittenSince | Cause::ChangedSince | Cause::BeingWritten)
+            None | Some(
+                Cause::WrittenSince
+                    | Cause::ChangedSince
+                    | Cause::BeingWritten
+                    | Cause::MarkedInactive
+            )
         ) && !is_no_answer(refused.upstream().unwrap_or(refused.status()));
         is_of_change && self.turn_away_changes(Word::NotChanged, |_, _| true)
     }
@@ -109,14 +114,18 @@ impl Settling<'_> {
         }
     }
 
-    /// Passes over each of the `entries` of the message but the allergies that are to be
-    /// stored, since earlier deliveries stored the rest in `ehrs`.
-    pub(in crate::hl7v2) fn pass_all_but_allergies(&mut self, entries: usize, ehrs: Vec<EhrId>) {
+    /// Passes over each entry of the message but the allergies that are to be stored, where
+    /// earlier deliveries stored a part of it, and has them stored where that part is.
+    pub(in crate::hl7v2) fn only_what_is_missing(&mut self) {
+        let before = &self.allergies.before;
+        if before.ehrs.is_empty() || !self.stores_an_allergy() {
+            return;
+        }
         let pending = self.allergies.pending.iter().map(|step| step.position);
         let pending: BTreeSet<usize> = pending.collect();
-        let others = (0..entries).filter(|position| !pending.contains(position));
+        let others = (0..before.count).filter(|position| !pending.contains(position));
         self.passed.extend(others);
-        self.allergies.refusals.rest_in = ehrs;
+        self.allergies.refusals.rest_in.clone_from(&before.ehrs);
     }
 
     /// Returns `whole`, the origin the compositions of the message name, as the one of what

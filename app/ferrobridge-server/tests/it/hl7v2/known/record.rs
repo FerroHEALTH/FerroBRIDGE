@@ -272,14 +272,24 @@ impl Record {
         Ok(body)
     }
 
-    /// Corrects the vaccination that holds `from` by hand, so that it says `to`.
+    /// Corrects the composition that holds `from` by hand, so that it says `to`.
     pub(super) async fn correct(&self, from: &str, to: &str) -> Result<(), Box<dyn Error>> {
+        self.stored_as((from, to), "532").await
+    }
+
+    /// Stores the composition that holds `from` again by hand, so that it says `to`, in the
+    /// lifecycle `state`.
+    pub(super) async fn stored_as(
+        &self,
+        (from, to): (&str, &str),
+        state: &str,
+    ) -> Result<(), Box<dyn Error>> {
         let query = "SELECT e/ehr_id/value, c/uid/value, c FROM EHR e CONTAINS COMPOSITION c";
         let rows = self.rows(query).await?;
         let row = rows
             .iter()
             .find(|row| row[2].to_string().contains(from))
-            .ok_or("the vaccination stands")?;
+            .ok_or("the composition stands")?;
         let ehr = row[0].as_str().ok_or("an EHR")?;
         let version = row[1].as_str().ok_or("a version")?;
         let container = version.split("::").next().ok_or("a container")?;
@@ -294,6 +304,10 @@ impl Record {
                 self.cdr.base_url()
             ))
             .header("If-Match", format!("\"{version}\""))
+            .header(
+                "openehr-version",
+                format!("lifecycle_state.code_string=\"{state}\""),
+            )
             .json(&composition)
             .send()
             .await?
@@ -621,6 +635,33 @@ async fn a_corrected_vaccination_is_listed_until_a_person_settles_it() -> Result
     tx.commit().await?;
     assert_eq!(quiet, record.answered(&list("M-7", "LOT-7")).await?);
     assert_eq!(vec![2], record.held().await?);
+    record.serving.stop().await
+}
+
+/// Its sender would take it for given out (#3867).
+#[tokio::test]
+async fn a_vaccination_that_comes_again_over_an_inactive_one_is_told() -> Result<(), Box<dyn Error>>
+{
+    let Some(record) = Record::open(VACCINATIONS).await? else {
+        return Ok(());
+    };
+    let sent = |control: &str| vxu(control, &[("V-1", &[INFLUENZA])]);
+    let quiet = (String::from("AA"), Vec::new());
+    assert_eq!(quiet, record.answered(&sent("M-1")).await?);
+    assert_eq!(quiet, record.answered(&sent("M-2")).await?);
+    record.stored_as(("LOT-1", "LOT-1"), "800").await?;
+    let (code, told) = record.answered(&sent("M-3")).await?;
+    assert_eq!("AA", code, "{told:?}");
+    let [told] = told.as_slice() else {
+        return Err(format!("one warning: {told:?}").into());
+    };
+    assert!(
+        told.contains("RXA^1") && told.contains("marked as no longer valid for use"),
+        "{told}"
+    );
+    assert_eq!(vec![1], record.held().await?);
+    record.stored_as(("LOT-1", "LOT-1"), "532").await?;
+    assert_eq!(quiet, record.answered(&sent("M-4")).await?);
     record.serving.stop().await
 }
 

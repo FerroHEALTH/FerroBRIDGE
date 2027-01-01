@@ -433,6 +433,10 @@ something else writes no row, and the run report counts it under `left_out` by r
   below it. It is counted once, as a whole. When a finished version stands below
   the draft, that version is loaded. Rows an earlier release loaded from a draft go
   under `[etl] deletions`.
+- A composition marked `inactive`, so [no longer valid for use](fhir-facade.md#drafts). It is
+  counted once, as a whole and apart from the drafts, and no older version is loaded in its place. Rows
+  that were loaded from it go under `[etl] deletions`. What happened to the person did happen, so a
+  cohort can miss it: `left_out` says how many there are.
 - A value that summarises an interval: a mean, a median, a total or a change. A
   minimum, maximum or mode did occur, so it is written with its day when the interval
   lies in one day, and left out otherwise.
@@ -600,7 +604,7 @@ one row.
 
 The bridge adds one column of its own to both queries,
 `v/lifecycle_state/defining_code/code_string`, and reads from it which rows come
-from a draft. You do not select it yourself.
+from a draft or from an inactive version. You do not select it yourself.
 
 ## The incremental load
 
@@ -616,6 +620,7 @@ the load reads its latest version over ITS-REST 1.1.0 `GET
 - a finished version: the composition is committed as a batch run commits it;
 - a [draft](fhir-facade.md#drafts): the finished version below it is committed,
   and with none the composition waits until its author finishes it;
+- a version marked `inactive`: nothing is committed, and its rows go under `[etl] deletions`;
 - a version without data: the latest version is a deletion, and the composition's rows go
   under `[etl] deletions`, as the batch run's [deletion
   sweep](#deleted-compositions) removes them;

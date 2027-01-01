@@ -21,11 +21,12 @@ use fhir_types::codec::Value;
 
 use super::beside::Beside;
 use super::cancelled::Cancelled;
-use super::document_since::{Since, since};
+use super::document_since::{Since, since, since_before};
 use super::one_letter::{Letters, several};
 use super::{About, New, Note, Refusal, Settling, Unsettled, Why, answer, first, row};
 use crate::facade::Facade;
-use crate::facade::ingest::Ingest;
+use crate::facade::ingest::finish::Earlier;
+use crate::facade::ingest::{Ingest, Update};
 use crate::hl7v2::author::is_same;
 use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::Run;
@@ -354,6 +355,26 @@ impl<'f> Settling<'f> {
         });
     }
 
+    /// Notes for the sender and for a person that the message goes to the letter `update` is
+    /// about, since those in `gone`, which had its number too, were deleted in the record.
+    fn tell_of_one_left(&mut self, gone: &[String], update: &Update, at: &Location) {
+        if gone.is_empty() {
+            return;
+        }
+        self.notes.push((at.clone(), Note::OneLeft));
+        let (code, reason) = answer::ONE_LEFT;
+        let left = &update.binding.versioned_object_uid;
+        self.open.push(Open {
+            key: format!("{code}/{left}"),
+            code,
+            reason: Cow::Owned(format!(
+                "{reason}. The one that is left is {left}, and deleted is {}",
+                gone.join(" and ")
+            )),
+            composition: Some(left.clone()),
+        });
+    }
+
     /// Notes for the sender and for a person that another patient has a letter under the number
     /// `key` of the letter `said`, shown by the field `at`.
     fn tell_of_another(&mut self, (key, said): (&Key, &Document), at: &Location) {
@@ -367,9 +388,35 @@ impl<'f> Settling<'f> {
         });
     }
 
-    /// Leaves out what is told of a document that somebody else changed, for a message that is
-    /// stored already: what stands now is what it stored, and the change before it was told then.
-    pub(super) fn forget_changed(&mut self) {
+    /// Holds the document of the message, which the commit `earlier` of it stored already, against
+    /// the version before the one that made: nobody heard of a change in that, since the answer
+    /// to that delivery was lost.
+    ///
+    /// # Errors
+    ///
+    /// Returns the refusal of a CDR that does not answer.
+    pub(in crate::hl7v2) async fn look_before(
+        &mut self,
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        earlier: &Earlier,
+    ) -> Result<(), Unsettled> {
+        // A cancel was held against the version before the deletion already.
+        let (Some((_, update)), Some((held, at))) = (&self.next, self.followed.take()) else {
+            return Ok(());
+        };
+        let made = earlier.version_of(&update.binding.versioned_object_uid);
+        self.forget_changed();
+        if let Some(made) = made {
+            let since = since_before(facade, ingest, &held, made).await?;
+            self.tell_since((since, Plan::Change), &at);
+        }
+        Ok(())
+    }
+
+    /// Leaves out what is told of a document that somebody else changed: for a message that is
+    /// stored already, what stands now is what it stored.
+    fn forget_changed(&mut self) {
         let of_a_change = [
             Note::DocumentChanged,
             Note::DocumentUnclear,
@@ -438,8 +485,8 @@ impl<'f> Settling<'f> {
         let (_, held) = row::<Documents>(facade, &key).await?;
         let asked = (ingest, bundle, run);
         let mut letters = Letters::of(facade, asked, (held.documents, &record)).await?;
-        let about = letters.one(&record);
-        let about = about.map_err(|standing| several(&standing, &key, at.clone()))?;
+        let about = letters.one(ingest, &record).await?;
+        let about = about.map_err(|letters| several(&letters, &key, at.clone()))?;
         if let Some((document, mut update)) = about {
             match decide(&document, &record) {
                 Plan::Pass => {
@@ -448,11 +495,14 @@ impl<'f> Settling<'f> {
                 }
                 Plan::Refuse(why) => return Err(refused(why, at)),
                 plan @ (Plan::Change | Plan::Withdraw) => {
-                    let since = since(facade, ingest, &document, &mut update).await?;
+                    self.tell_of_one_left(&letters.gone, &update, &at);
+                    let asked = (&mut *update, plan == Plan::Withdraw);
+                    let since = since(facade, ingest, &document, asked).await?;
                     self.tell_since((since, plan), &at);
                     update.withheld = document
                         .availability
                         .is_some_and(|stood| stood != Availability::Available);
+                    self.followed = Some((document.clone(), at.clone()));
                     record = after(document, record);
                     if plan == Plan::Withdraw {
                         self.cancelled = Some(Cancelled::new(&update, key, record)?);

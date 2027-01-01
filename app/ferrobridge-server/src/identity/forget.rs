@@ -264,7 +264,9 @@ mod tests {
                 derivation: None,
                 created: None,
             };
-            map.record_number(&binding, &number).await.expect("kept");
+            map.record_number(&binding, &number.clone().into())
+                .await
+                .expect("kept");
         }
         Arc::new(map)
     }

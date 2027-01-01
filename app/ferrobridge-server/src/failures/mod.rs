@@ -172,6 +172,7 @@ pub const fn kind_name(kind: EntryKind) -> &'static str {
         EntryKind::NamesAnAllergen => "names-an-allergen",
         EntryKind::SaysThereIsNone => "says-there-is-none",
         EntryKind::SamePatient => "same-patient",
+        EntryKind::HasOnePatient => "has-one-patient",
     }
 }
 
@@ -189,6 +190,7 @@ pub fn kind_of(name: &str) -> Option<EntryKind> {
         EntryKind::NamesAnAllergen,
         EntryKind::SaysThereIsNone,
         EntryKind::SamePatient,
+        EntryKind::HasOnePatient,
     ]
     .into_iter()
     .find(|kind| kind_name(*kind) == name)
@@ -632,6 +634,8 @@ mod tests {
             EntryKind::NotSeen,
             EntryKind::NamesAnAllergen,
             EntryKind::SaysThereIsNone,
+            EntryKind::SamePatient,
+            EntryKind::HasOnePatient,
         ] {
             assert_eq!(kind_of(kind_name(kind)), Some(kind));
             assert_eq!(

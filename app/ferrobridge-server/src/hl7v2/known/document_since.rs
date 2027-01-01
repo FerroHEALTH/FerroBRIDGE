@@ -10,13 +10,17 @@
 
 use std::sync::Arc;
 
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+use openehr_its::rest::generated::ehr::client::VersionedCompositionRevisionHistoryOutcome;
 
 use super::Unsettled;
+use crate::cdr::held::Stored;
+use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::refusal::cdr_refusal;
 use crate::facade::ingest::{Ingest, Update};
-use crate::hl7v2::correction::overwritten::content;
+use crate::hl7v2::correction::overwritten::{content, numbered, version_before};
 use crate::identity::document::Document;
 use crate::misfiled::carry::moved_from;
 
@@ -31,7 +35,8 @@ pub(super) enum Since {
     Unclear(String),
 }
 
-/// Returns what became of `held`, the document `update` is about, and has `update` follow the
+/// Returns what became of `held`, the document `update` is about and the message cancels when
+/// `is_cancel`, and has `update` follow the
 /// version that was read, so that a later one is met when the message is stored.
 ///
 /// # Errors
@@ -41,26 +46,89 @@ pub(super) async fn since(
     facade: &Facade,
     ingest: &Ingest<'_>,
     held: &Document,
-    update: &mut Update,
+    (update, is_cancel): (&mut Update, bool),
 ) -> Result<Since, Unsettled> {
     let ehr = update.binding.ehr(&update.id)?;
     let container = update.binding.container(&update.id)?;
-    let read = async |version: Option<&ObjectVersionId>| {
-        let read = ingest.held_at(&ehr, (&container, version)).await;
-        read.map_err(Unsettled::Upstream)
+    let read = ingest.held_at(&ehr, (&container, None)).await;
+    let Some(stands) = read.map_err(Unsettled::Upstream)? else {
+        // What is deleted is refused where the message is stored. A cancel finds it done, by a
+        // delivery of it whose answer was lost or by a person.
+        return if is_cancel {
+            before_it_went(facade, ingest, held, (&ehr, &container)).await
+        } else {
+            Ok(Since::Same)
+        };
     };
-    let Some(stands) = read(None).await? else {
-        // What is deleted is refused where the message is stored.
-        return Ok(Since::Same);
-    };
-    let version = stands.uid.value().to_owned();
     let stands = Arc::new(stands);
     update.standing = Some(Arc::clone(&stands));
+    until((facade, ingest), held, (&ehr, &stands)).await
+}
+
+/// Returns what had become of `held` before the version `made`, which an earlier delivery of the
+/// message in hand made of it.
+///
+/// # Errors
+///
+/// Returns the refusal of a CDR that does not answer.
+pub(super) async fn since_before(
+    facade: &Facade,
+    ingest: &Ingest<'_>,
+    held: &Document,
+    (ehr, made): (&EhrId, &ObjectVersionId),
+) -> Result<Since, Unsettled> {
+    let Some(before) = version_before(made) else {
+        return Ok(Since::Same);
+    };
+    let container = before.versioned_object_id();
+    let read = ingest.held_at(ehr, (&container, Some(&before))).await;
+    match read.map_err(Unsettled::Upstream)? {
+        Some(stood) => until((facade, ingest), held, (ehr, &stood)).await,
+        None => Ok(Since::Same),
+    }
+}
+
+/// Returns what had become of `held` before its composition `container` was deleted.
+///
+/// # Errors
+///
+/// Returns the refusal of a CDR that does not answer.
+async fn before_it_went(
+    facade: &Facade,
+    ingest: &Ingest<'_>,
+    held: &Document,
+    (ehr, container): (&EhrId, &HierObjectId),
+) -> Result<Since, Unsettled> {
+    let answered = facade.client().revision_history(ehr, container).await;
+    let answered = answered.map_err(|error| Unsettled::Upstream(cdr_refusal(&error)))?;
+    // NOTE: a composition without a history legitimately says nothing of a change.
+    let VersionedCompositionRevisionHistoryOutcome::Ok { body, .. } = answered.outcome else {
+        return Ok(Since::Same);
+    };
+    let number = |version: &ObjectVersionId| version.version_tree_id().value().parse::<u64>().ok();
+    let versions = body.items.iter().map(|item| &item.version_id);
+    match versions.max_by_key(|version| number(version)) {
+        Some(last) => since_before(facade, ingest, held, (ehr, last)).await,
+        None => Ok(Since::Same),
+    }
+}
+
+/// Returns what had become of `held` when `stands` was its version.
+///
+/// # Errors
+///
+/// Returns the refusal of a CDR that does not answer.
+async fn until(
+    (facade, ingest): (&Facade, &Ingest<'_>),
+    held: &Document,
+    (ehr, stands): (&EhrId, &Stored),
+) -> Result<Since, Unsettled> {
+    let version = stands.uid.value().to_owned();
     let Some(set) = held.version.as_ref() else {
-        return Ok(if is_the_last_of(held, &stands.uid) {
-            Since::Same
-        } else {
-            Since::Unclear(version)
+        let original = original_of(facade, ehr, &stands.uid).await?;
+        return Ok(match original {
+            Some(original) if is_the_last_of(held, &original) => Since::Same,
+            _ => Since::Unclear(version),
         });
     };
     if *set == version {
@@ -73,7 +141,7 @@ pub(super) async fn since(
         set.versioned_object_id().value() == stands.uid.versioned_object_id().value()
     };
     if !set.as_ref().is_some_and(of_this) {
-        let copied = moved_from(facade.client(), &ehr, &stands.uid).await;
+        let copied = moved_from(facade.client(), ehr, &stands.uid).await;
         let copied = copied.map_err(|error| Unsettled::Upstream(cdr_refusal(&error)))?;
         let is_copy = copied.is_some_and(|copied| held.version.as_deref() == Some(copied.value()));
         return Ok(if is_copy {
@@ -82,14 +150,41 @@ pub(super) async fn since(
             Since::Unclear(version)
         });
     }
-    let said = |stored: &crate::cdr::held::Stored| {
-        content(&openehr_its::json::to_canonical_value(&stored.composition))
-    };
-    Ok(match read(set.as_ref()).await? {
-        Some(before) if said(&before) == said(&stands) => Since::Same,
+    let said =
+        |stored: &Stored| content(&openehr_its::json::to_canonical_value(&stored.composition));
+    let container = stands.uid.versioned_object_id();
+    let before = ingest.held_at(ehr, (&container, set.as_ref())).await;
+    Ok(match before.map_err(Unsettled::Upstream)? {
+        Some(before) if said(&before) == said(stands) => Since::Same,
         Some(_) => Since::Changed(version),
         None => Since::Unclear(version),
     })
+}
+
+/// Returns the version whose number says how often the document `stands` was written: that
+/// version itself, or the one it is the copy of when it was moved. It is `None` for a later
+/// version of a copy, whose number counts from the move.
+///
+/// # Errors
+///
+/// Returns the refusal of a CDR that does not answer.
+async fn original_of(
+    facade: &Facade,
+    ehr: &EhrId,
+    stands: &ObjectVersionId,
+) -> Result<Option<ObjectVersionId>, Unsettled> {
+    // NOTE: no specification governs this: our own design; who wrote a version with an id that
+    // names no first one is for a person, so it legitimately has no original.
+    let Some(first) = numbered(stands, 1) else {
+        return Ok(None);
+    };
+    let copied = moved_from(facade.client(), ehr, &first).await;
+    Ok(
+        match copied.map_err(|error| Unsettled::Upstream(cdr_refusal(&error)))? {
+            None => Some(stands.clone()),
+            copied => copied.filter(|_| first.value() == stands.value()),
+        },
+    )
 }
 
 /// Whether `version` is the one the last message about `held` set, for a row of an earlier

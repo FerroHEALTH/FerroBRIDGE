@@ -19,6 +19,7 @@
 pub mod apply;
 pub(crate) mod asks;
 pub mod bodies;
+mod cleared;
 mod clients;
 pub mod due;
 mod ended;
@@ -27,7 +28,8 @@ pub mod intake;
 pub mod keeper;
 mod notices;
 pub mod order;
-mod question;
+mod passing;
+pub(crate) mod question;
 pub mod recover;
 pub mod resolve;
 pub mod settle;

@@ -112,7 +112,7 @@ pub(crate) fn asks_for_drafts(request: &wiremock::Request) -> bool {
         .ok()
         .and_then(|body| {
             body["q"].as_str().map(|text| {
-                text.contains(" AS draft_uid") || text.contains("MATCHES {'553', '801'}")
+                text.contains(" AS draft_uid") || text.contains("MATCHES {'553', '801', '800'}")
             })
         })
         .unwrap_or(false)
@@ -120,14 +120,21 @@ pub(crate) fn asks_for_drafts(request: &wiremock::Request) -> bool {
 
 /// Mounts the query of the drafts answering `drafts`, version uids of
 /// `incomplete` versions, ahead of every other query.
+pub(crate) async fn mount_drafts(cdr: &MockServer, drafts: &[&str], priority: u8) {
+    let drafts: Vec<(&str, &str)> = drafts.iter().map(|draft| (*draft, INCOMPLETE)).collect();
+    mount_latest(cdr, &drafts, priority).await;
+}
+
+/// Mounts the query of the versions that are not given out as they stand answering `latest`, each
+/// with its lifecycle state, ahead of every other query.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-pub(crate) async fn mount_drafts(cdr: &MockServer, drafts: &[&str], priority: u8) {
-    let rows: Vec<serde_json::Value> = drafts
+pub(crate) async fn mount_latest(cdr: &MockServer, latest: &[(&str, &str)], priority: u8) {
+    let rows: Vec<serde_json::Value> = latest
         .iter()
-        .map(|draft| serde_json::json!([draft, INCOMPLETE]))
+        .map(|(version, state)| serde_json::json!([version, state]))
         .collect();
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
@@ -368,7 +375,7 @@ pub(super) const ASSIGNED_ENTRY_UID: &str = "6f1c0a52-0000-4000-8000-00000000000
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-pub(super) struct Committed {
+pub(crate) struct Committed {
     /// Every committed composition, in commit order.
     versions: Vec<(String, serde_json::Value)>,
     /// How many version containers the commits created.
@@ -601,9 +608,19 @@ pub(super) async fn mount_echo_tracked(
     echo: Echo,
     delay: Duration,
 ) -> Arc<std::sync::Mutex<Committed>> {
+    mount_echo_of(cdr, EHR_ID, (containers, echo), delay).await
+}
+
+/// Mounts the echo CDR of [`mount_echo_tracked`] for the record `ehr`, beside that of any other.
+pub(crate) async fn mount_echo_of(
+    cdr: &MockServer,
+    ehr: &str,
+    (containers, echo): (&'static [&'static str], Echo),
+    delay: Duration,
+) -> Arc<std::sync::Mutex<Committed>> {
     let committed = Arc::new(std::sync::Mutex::new(Committed::default()));
     Mock::given(matchers::method("POST"))
-        .and(matchers::path(format!("/ehr/{EHR_ID}/contribution")))
+        .and(matchers::path(format!("/ehr/{ehr}/contribution")))
         .respond_with(TakeContribution {
             committed: Arc::clone(&committed),
             containers,
@@ -614,7 +631,7 @@ pub(super) async fn mount_echo_tracked(
         .await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path_regex(format!(
-            "^/ehr/{EHR_ID}/contribution/[^/]+$"
+            "^/ehr/{ehr}/contribution/[^/]+$"
         )))
         .respond_with(ReadContribution {
             committed: Arc::clone(&committed),
@@ -622,9 +639,7 @@ pub(super) async fn mount_echo_tracked(
         .mount(cdr)
         .await;
     Mock::given(matchers::method("GET"))
-        .and(matchers::path_regex(format!(
-            "^/ehr/{EHR_ID}/composition/.+$"
-        )))
+        .and(matchers::path_regex(format!("^/ehr/{ehr}/composition/.+$")))
         .respond_with(ReadCommitted {
             committed: Arc::clone(&committed),
         })
@@ -632,7 +647,7 @@ pub(super) async fn mount_echo_tracked(
         .await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path_regex(format!(
-            "^/ehr/{EHR_ID}/versioned_composition/[^/]+/version(/.+)?$"
+            "^/ehr/{ehr}/versioned_composition/[^/]+/version(/.+)?$"
         )))
         .respond_with(ReadVersion {
             committed: Arc::clone(&committed),
@@ -641,7 +656,7 @@ pub(super) async fn mount_echo_tracked(
         .await;
     Mock::given(matchers::method("GET"))
         .and(matchers::path_regex(format!(
-            "^/ehr/{EHR_ID}/versioned_composition/[^/]+/revision_history$"
+            "^/ehr/{ehr}/versioned_composition/[^/]+/revision_history$"
         )))
         .respond_with(ReadHistory {
             committed: Arc::clone(&committed),

@@ -12,6 +12,7 @@ use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use ferrobridge_operator_api::failures::Merge;
 use ferrobridge_operator_api::sources::{Kind, Write};
 use ferrobridge_server::hl7v2::intake::{Trigger, events};
 use ferrobridge_server::identity_source::domains::Domains;
@@ -20,6 +21,7 @@ use ferrobridge_server::inbound::store::{Accepted, Claimed, InboxStore, Returned
 use ferrobridge_server::inbound::worker::{Pool, Settings};
 use ferrobridge_server::retry::{Backoff, Decided, Decision, Policy};
 use ferrobridge_server::sources::Sources;
+use ferrobridge_server::store::Store;
 use fhir_types::codec::Value;
 use uuid::Uuid;
 use wiremock::{Request, Respond, ResponseTemplate};
@@ -106,12 +108,13 @@ impl Respond for Index {
     }
 }
 
-/// What the maps make of a message about `number`, given to `person`, whose empty parts it leaves out.
+/// What the maps make of a message about `number`, given to `person`, whose empty parts it leaves out, and
+/// who `died`.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-fn registered(number: &str, (given, born): (&str, &str)) -> Value {
+fn registered(number: &str, (given, born): (&str, &str), died: bool) -> Value {
     let mut patient = serde_json::json!({
         "resourceType": "Patient",
         "identifier": [{"system": LOCAL, "value": number}],
@@ -124,14 +127,19 @@ fn registered(number: &str, (given, born): (&str, &str)) -> Value {
         let (month, day) = day.split_at(2);
         patient["birthDate"] = serde_json::json!(format!("{year}-{month}-{day}"));
     }
+    if died {
+        patient["deceasedBoolean"] = serde_json::json!(true);
+    }
     let bundle = serde_json::json!({"resourceType": "Bundle", "entry": [{"resource": patient}]});
     serde_json::from_value(bundle).expect("a legal Bundle")
 }
 
 /// The intake of one sender, its workers driven by the case.
 pub(super) struct Backlog {
-    /// The state store and its secrets, held so they stay.
+    /// The database and the secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
+    /// The state store.
+    pub(super) store: Store,
     /// The identity source and the CDR, held so they answer.
     pub(super) upstreams: Upstreams,
     /// Every source of the bridge.
@@ -148,14 +156,49 @@ pub(super) struct Backlog {
     sent: u8,
     /// The given name and the birth date of whom the next message is about.
     pub(super) person: (&'static str, &'static str),
+    /// Whether the identity source offers a patient search.
+    offers: bool,
     /// The minute after 08:00 at which the sender records the next message.
     pub(super) minute: u8,
+    /// Whether the next message says when it was recorded (EVN-2). Each was made at 09:00 (MSH-7).
+    pub(super) is_timed: bool,
+    /// Whether the next message says that its patient died.
+    pub(super) died: bool,
     /// What the intake says of the next message.
-    became: Accepted,
+    pub(super) became: Accepted,
+}
+
+/// The workers of one replica over `inbox`, of the senders in `sources`, whose identity source offers
+/// a patient search when `offers` says so.
+fn replica(
+    inbox: &InboxStore,
+    sources: &Arc<Sources>,
+    upstreams: &Upstreams,
+    offers: bool,
+) -> Pool {
+    let handler = upstreams
+        .handler_over(Arc::new(Holding), offers)
+        .with_inbox(Some(inbox.clone()));
+    let at_once = Settings {
+        policy: Policy {
+            backoff: Backoff {
+                initial: Duration::ZERO,
+                max: Duration::ZERO,
+            },
+            max_attempts: TRIES,
+        },
+        ..settings(1)
+    };
+    Pool::new(
+        inbox.clone(),
+        Arc::clone(sources),
+        Arc::new(handler),
+        at_once,
+    )
 }
 
 /// A registration a worker of another replica holds.
-struct Held(Claimed, Uuid);
+pub(super) struct Held(Claimed, Uuid);
 
 impl Backlog {
     /// Starts it, `None` without the harness.
@@ -188,35 +231,21 @@ impl Backlog {
         let inbox = InboxStore::new(store.pool().clone()).with_seal(store.seal().cloned());
         let index = Index::default();
         let upstreams = Upstreams::indexed(index.clone()).await;
-        let handler = upstreams
-            .handler_over(Arc::new(Holding), offers)
-            .with_inbox(Some(inbox.clone()));
-        let at_once = Settings {
-            policy: Policy {
-                backoff: Backoff {
-                    initial: Duration::ZERO,
-                    max: Duration::ZERO,
-                },
-                max_attempts: TRIES,
-            },
-            ..settings(1)
-        };
         Ok(Some(Self {
-            workers: Pool::new(
-                inbox.clone(),
-                Arc::<Sources>::clone(&held),
-                Arc::new(handler),
-                at_once,
-            ),
-            _state: Box::new((postgres, store, secrets)),
+            workers: replica(&inbox, &held, &upstreams, offers),
+            _state: Box::new((postgres, secrets)),
+            store,
             upstreams,
             sources: held,
             source,
             inbox,
             index,
             sent: 0,
+            offers,
             person: FIRST,
             minute: 59,
+            is_timed: true,
+            died: false,
             became: Accepted::Stored,
         }))
     }
@@ -233,9 +262,18 @@ impl Backlog {
             "MSH|^~\\&|ADMIT|NORTHHOSP|EHR|SOUTH|20260925090000+0200||ADT^{trigger}|MSG|P|2.5.1"
         );
         let (given, born) = self.person;
-        let pid = format!("PID|1||{number}^^^NORTHHOSP^MR||Doe^{given}^^^^^L||{born}|F");
+        let died = if self.died {
+            format!("{}Y", "|".repeat(22))
+        } else {
+            String::new()
+        };
+        let pid = format!("PID|1||{number}^^^NORTHHOSP^MR||Doe^{given}^^^^^L||{born}|F{died}");
         let mrg = prior.map(|prior| format!("MRG|{prior}^^^NORTHHOSP^MR"));
-        let evn = format!("EVN||2026092508{:02}00+0200", self.minute);
+        let evn = if self.is_timed {
+            format!("EVN||2026092508{:02}00+0200", self.minute)
+        } else {
+            String::from("EVN|")
+        };
         let mut segments = vec![header.as_str(), evn.as_str(), pid.as_str()];
         segments.extend(mrg.as_deref());
         let asked = if prior.is_some() {
@@ -244,7 +282,7 @@ impl Backlog {
             Trigger::Upsert
         };
         let domains = Domains::new(vec![String::from(LOCAL)], "the source's patient_domains");
-        let bundle = registered(number, self.person);
+        let bundle = registered(number, self.person, self.died);
         let told = events(
             &message(&segments),
             &bundle,
@@ -258,7 +296,7 @@ impl Backlog {
                     self.source,
                     &patient.tenant,
                     &patient.event,
-                    &patient.body(),
+                    &patient.body(self.offers),
                 )
                 .await?;
             assert_eq!(self.became, accepted, "{trigger} of {number}");
@@ -283,18 +321,35 @@ impl Backlog {
     }
 
     /// Stores the merge of `old` into `new` that the sender recorded before all it sent so far.
-    async fn send_late_merge(&mut self, new: &str, old: &str) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn send_late_merge(
+        &mut self,
+        new: &str,
+        old: &str,
+    ) -> Result<(), Box<dyn Error>> {
         (self.minute, self.became) = (30, Accepted::Held);
         let sent = self.send("A40", new, Some(old)).await;
         (self.minute, self.became) = (59, Accepted::Stored);
         sent
     }
 
-    /// Lets an operator settle what waits of `number`; returns what that did.
+    /// Lets an operator settle what waits of `number`, who compared the numbers of its merge now;
+    /// returns what that did.
     pub(super) async fn settle(
         &self,
         number: &str,
         decision: Decision,
+    ) -> Result<Settled, Box<dyn Error>> {
+        let shown = super::confirmed::shown(self, number).await?;
+        self.settle_as(number, decision, shown.as_ref()).await
+    }
+
+    /// Lets an operator settle what waits of `number`, who confirms the merge `confirmed`; returns
+    /// what that did.
+    pub(super) async fn settle_as(
+        &self,
+        number: &str,
+        decision: Decision,
+        confirmed: Option<&Merge>,
     ) -> Result<Settled, Box<dyn Error>> {
         let item = WorkKey {
             source_id: self.source,
@@ -306,7 +361,7 @@ impl Backlog {
             by: String::from("operator-test"),
             reason: String::from("synthetic"),
         };
-        Ok(self.inbox.settle(&item, &decided).await?)
+        Ok(self.inbox.settle(&item, &decided, confirmed).await?)
     }
 
     /// Registers `number`, whose registration a worker of another replica takes and holds.
@@ -314,7 +369,7 @@ impl Backlog {
         clippy::disallowed_methods,
         reason = "a fixture id is non-key randomness, a random version 4 UUID"
     )]
-    async fn held(&mut self, number: &str) -> Result<Held, Box<dyn Error>> {
+    pub(super) async fn held(&mut self, number: &str) -> Result<Held, Box<dyn Error>> {
         self.send("A28", number, None).await?;
         let holder = Uuid::new_v4();
         let mut claimed = self.inbox.claim(holder, LEASE, 1).await?.items;
@@ -324,9 +379,18 @@ impl Backlog {
     }
 
     /// Lets go of a held registration as `returned` says.
-    async fn let_go(&self, held: &Held, returned: Returned) -> Result<(), Box<dyn Error>> {
+    pub(super) async fn let_go(
+        &self,
+        held: &Held,
+        returned: Returned,
+    ) -> Result<(), Box<dyn Error>> {
         self.inbox.give_back(&held.0, held.1, returned).await?;
         Ok(())
+    }
+
+    /// Starts the workers of another replica over the same store, or of this one after a restart.
+    pub(super) fn replica(&self) -> Pool {
+        replica(&self.inbox, &self.sources, &self.upstreams, true)
     }
 
     /// Works until nothing is due.
@@ -605,7 +669,8 @@ async fn corrections_in_a_row_are_applied_one_by_one() -> Result<(), Box<dyn Err
 }
 
 /// A registration that the identity source refuses, one or two merges behind it, and its
-/// correction: the correction is applied first, then what waited, and nobody has to look.
+/// correction with the time it had at first: the correction is applied first, then what waited,
+/// and nobody has to look.
 #[tokio::test]
 async fn a_correction_takes_the_place_of_what_was_refused() -> Result<(), Box<dyn Error>> {
     for (trigger, merges) in [
@@ -616,16 +681,19 @@ async fn a_correction_takes_the_place_of_what_was_refused() -> Result<(), Box<dy
         let Some(mut backlog) = Backlog::open().await? else {
             return Ok(());
         };
+        backlog.minute = 10;
         for number in ["new", "third"] {
             backlog.send("A28", number, None).await?;
         }
         backlog.send_refused("old").await?;
+        backlog.minute = 11;
         for new in &merges {
             backlog.send("A40", new, Some("old")).await?;
         }
         backlog.work().await?;
         let refused = (String::from("old"), String::from("feed-refused"));
         assert_eq!(vec![refused], backlog.parked().await?, "{trigger}");
+        backlog.minute = 10;
         backlog.send(trigger, "old", None).await?;
         backlog.work().await?;
         let mut expected = vec![String::from("!old"), String::from("old")];
@@ -637,11 +705,11 @@ async fn a_correction_takes_the_place_of_what_was_refused() -> Result<(), Box<dy
     Ok(())
 }
 
-/// What is sent after a refused registration and is refused too, or names somebody else, corrects
-/// nothing: the merge waits as it did.
+/// What is sent after a refused registration and is refused too, names somebody else, or has another
+/// birth date and no time before the merge, corrects nothing: the merge waits as it did.
 #[tokio::test]
 async fn what_is_no_correction_leaves_the_merge_waiting() -> Result<(), Box<dyn Error>> {
-    for person in [REFUSED, ("Bram", "19850615")] {
+    for person in [REFUSED, ("Bram", "19850615"), FIRST] {
         let Some(mut backlog) = Backlog::open().await? else {
             return Ok(());
         };

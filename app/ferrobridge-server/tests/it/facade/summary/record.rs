@@ -30,6 +30,7 @@ use crate::facade::call;
 use crate::facade::stub::COMPLETE;
 use crate::facade::stub::INCOMPLETE;
 use crate::facade::stub::mount_drafts;
+use crate::facade::stub::mount_latest;
 use crate::facade::stub::mount_version_read;
 use crate::facade::stub::mount_versions;
 
@@ -200,6 +201,43 @@ async fn a_draft_is_named_and_the_finished_version_below_one_is_listed()
             "{held}"
         );
     }
+    Ok(())
+}
+
+/// Neither an inactive document nor the complete version below it is listed (#3867).
+#[tokio::test]
+async fn an_inactive_document_is_named_and_not_listed() -> Result<(), Box<dyn Error>> {
+    let below = "5a1c3e20-0000-4000-8000-000000003867::ferrobridge.example::1";
+    let inactive = "5a1c3e20-0000-4000-8000-000000003867::ferrobridge.example::2";
+    let term = MockServer::start().await;
+    let Some(harness) = harness(&term).await? else {
+        return Ok(());
+    };
+    mount_terminology(&term).await;
+    mount_record(&harness.cdr, &[]).await;
+    mount_latest(&harness.cdr, &[(inactive, "800")], 1).await;
+    mount_versions(&harness.cdr, &[(below, COMPLETE), (inactive, "800")]).await;
+    for uid in [below, inactive] {
+        let mut allergy = consultation(&[entry(ALLERGY)?])?;
+        allergy["uid"]["value"] = uid.into();
+        mount_version_read(&harness.cdr, uid, &allergy).await;
+    }
+    let (status, body) = call(
+        summary_app(&harness.facade),
+        get(&format!("/fhir/Patient/{UID}/$summary"))?,
+    )
+    .await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert!(of_kind(&body, "AllergyIntolerance").is_empty(), "{body}");
+    let allergies = narrative(&body, "48765-2")?;
+    for said in [
+        "1 entry is in a document marked as no longer valid for use",
+        "look in the record itself",
+    ] {
+        assert!(allergies.contains(said), "{said}: {allergies}");
+    }
+    assert!(!allergies.contains("draft"), "{allergies}");
+    assert!(!body.to_string().contains("nilknown"), "{body}");
     Ok(())
 }
 

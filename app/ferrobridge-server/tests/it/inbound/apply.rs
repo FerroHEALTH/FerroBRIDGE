@@ -137,6 +137,7 @@ pub(crate) fn item(entity: &str, change: Change) -> Claimed {
         change,
         attempts: 0,
         event: None,
+        kept_for: None,
         holder: uuid::Uuid::from_u128(7),
         lease: super::store::LEASE,
     }
@@ -188,7 +189,7 @@ impl Upstreams {
         Mock::given(matchers::method("PUT"))
             .and(matchers::path(FEED_PATH))
             .respond_with(index)
-            .with_priority(1)
+            .with_priority(2)
             .mount(&started.cdr)
             .await;
         started

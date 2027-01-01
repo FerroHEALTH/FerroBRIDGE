@@ -14,7 +14,7 @@ use ferrohealth_telemetry::section::Rendering;
 use std::error::Error;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 use tracing_subscriber::fmt::MakeWriter;
 use wiremock::MockServer;
@@ -346,6 +346,29 @@ pub(crate) async fn mount_holders(
     mount_matches(server, &patients, priority).await;
 }
 
+/// Mounts on `server` at `priority` the identity source's answer to who has `number` of the domain
+/// `system` (ITI-78): a patient named `given`, born on `birth`, who has it from the day `first` on.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+pub(crate) async fn mount_holder_from(
+    server: &MockServer,
+    (given, birth): (&str, &str),
+    ((system, number), first): ((&str, &str), &str),
+    priority: u8,
+) {
+    let patient = serde_json::json!({
+        "resourceType": "Patient",
+        "id": "holder-0",
+        "active": true,
+        "identifier": [{"system": system, "value": number, "period": {"start": first}}],
+        "name": [{"family": "Synthetic", "given": [given]}],
+        "birthDate": birth
+    });
+    mount_matches(server, &[patient], priority).await;
+}
+
 /// Mounts on `server` at `priority` that the identity source names one patient for every number,
 /// the resource `id`, and states nothing else of them (ITI-78).
 #[expect(
@@ -368,7 +391,11 @@ pub(crate) async fn mount_unnamed(server: &MockServer, id: &str, priority: u8) {
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-async fn mount_matches(server: &MockServer, patients: &[serde_json::Value], priority: u8) {
+pub(crate) async fn mount_matches(
+    server: &MockServer,
+    patients: &[serde_json::Value],
+    priority: u8,
+) {
     let entries: Vec<serde_json::Value> = patients
         .iter()
         .map(|patient| {
@@ -604,6 +631,29 @@ pub(crate) async fn merged(server: &MockServer, (now, old): (&str, &str)) -> Mer
     merge
 }
 
+/// Has the identity source [`per_identifier`] serves answer the patient with the number `first` by
+/// `number` as well, and tell of no merge, until what this returns is dropped: the number is the
+/// next patient's then.
+pub(crate) async fn first_had(server: &MockServer, (number, first): (&str, &str)) -> Merge {
+    let stands = Arc::new(AtomicBool::new(true));
+    let still = Arc::clone(&stands);
+    let asked = format!("|{number}");
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path(PIX_PATH))
+        .and(move |request: &wiremock::Request| {
+            let body = String::from_utf8_lossy(&request.body);
+            still.load(Ordering::SeqCst) && body.contains(&asked)
+        })
+        .respond_with(pseudonym_answer(
+            PSEUDONYM_DOMAIN,
+            &pseudonym_of(SOURCE_DOMAIN, first),
+        ))
+        .with_priority(1)
+        .mount(server)
+        .await;
+    Merge(stands)
+}
+
 /// A `tracing` writer that keeps every line in memory.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Logs(Arc<Mutex<Vec<u8>>>);
@@ -653,6 +703,12 @@ pub(crate) fn settings() -> ServerSection {
     }
 }
 
+/// A second subscriber beside the one of a case. While there is one alone, `tracing` asks the
+/// thread that reaches a line first whether anybody reads it, and a thread of another case, which
+/// has no subscriber, switches that line off for all.
+static SECOND: LazyLock<tracing::Dispatch> =
+    LazyLock::new(|| tracing::Dispatch::new(tracing_subscriber::registry()));
+
 /// Returns a subscriber that writes the console of `rendering`, filtered by
 /// `filter`, to `writer`, as the family's console renders it.
 pub(crate) fn subscriber<W>(
@@ -665,6 +721,7 @@ where
     W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
 {
     use tracing_subscriber::layer::SubscriberExt as _;
+    LazyLock::force(&SECOND);
     tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::new(filter))
         .with(ferrohealth_telemetry::console::layer(

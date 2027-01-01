@@ -211,7 +211,7 @@ async fn a_discarded_park_clears_its_bodies() -> Result<(), Box<dyn Error>> {
     };
     assert_eq!(
         Settled::Done,
-        inbox.settle(&key(source, "PAT-3"), &decided).await?
+        inbox.settle(&key(source, "PAT-3"), &decided, None).await?
     );
     let kept = inbox.waiting(&claimed.key, claimed.generation).await?;
     assert_eq!(0, kept.len());
@@ -287,6 +287,8 @@ async fn an_entry_says_what_waits_behind_it_and_what_is_gone() -> Result<(), Box
     let entry = queue.one(id.cast_unsigned()).await?.ok_or("it is listed")?;
     let behind = Behind {
         messages: 2,
+        deaths: 0,
+        deaths_gone: 0,
         merges: 1,
     };
     assert_eq!(Some(behind), entry.behind);

@@ -22,9 +22,11 @@ use uuid::Uuid;
 use super::asks::NUMBER_IN_QUESTION;
 use super::bodies::Body;
 use super::bodies::{body_context, clear_bodies};
+use super::cleared;
 use super::event::{Change, Event};
+use super::order::note_applied;
 use super::question::{LOOKS_AGAIN, answered};
-use crate::failures::same_patient::{NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS};
+use crate::failures::same_patient::{STILL_IN_QUESTION, asks_of};
 use crate::failures::{Failed, Link, REMOVED, REMOVED_ASKS, STILL_HELD_ASKS};
 use crate::store::claim::{Claim, millis};
 use crate::store::listen::INBOUND;
@@ -88,6 +90,9 @@ pub struct Claimed {
     pub attempts: u32,
     /// The event that moved the entity to this generation.
     pub event: Option<Uuid>,
+    /// How long the patient index keeps what is next of it for a data steward, `None` when it does
+    /// not.
+    pub kept_for: Option<Duration>,
     /// The worker that holds it.
     pub holder: Uuid,
     /// How long it is held at a time.
@@ -124,6 +129,9 @@ pub enum Returned {
     /// It waits for what an operator is asked about, which wakes it: not attempted, and nobody is
     /// asked about it.
     Await,
+    /// The patient index keeps it for a data steward: listed for the reason, or as it was without
+    /// one, and tried again after the delay, `None` for never.
+    AwaitIndex(Option<std::borrow::Cow<'static, str>>, Option<Duration>),
 }
 
 /// One parked item, as the operator API lists it.
@@ -189,6 +197,42 @@ const fn change_text(change: Change) -> &'static str {
         Change::Remove => "remove",
     }
 }
+
+/// What becomes of an item its worker gives back. `waits` says that the patient index keeps it, so
+/// that it stays in question in between.
+const GIVEN_BACK: &str = "UPDATE inbound_work w SET \
+       state = CASE \
+         WHEN kept.waits THEN 'parked' \
+         WHEN $5 IN ('defer', 'await') OR generation <> $4 THEN 'pending' \
+         WHEN $5 = 'done' THEN 'done' \
+         WHEN $5 = 'park' THEN 'parked' \
+         ELSE 'pending' END, \
+       attempts = CASE \
+         WHEN kept.waits THEN 0 \
+         WHEN $5 = 'defer' THEN attempts \
+         WHEN $5 = 'done' OR generation <> $4 THEN 0 \
+         ELSE attempts + 1 END, \
+       next_at = CASE \
+         WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
+         ELSE now() + $6 * interval '1 millisecond' END, \
+       looks_again_at = CASE WHEN kept.waits AND $10 \
+         THEN now() + $6 * interval '1 millisecond' END, \
+       index_asked_at = CASE WHEN kept.waits THEN COALESCE(index_asked_at, now()) \
+         WHEN $5 = 'retry' THEN index_asked_at END, \
+       park_reason = CASE WHEN kept.waits THEN COALESCE($7, park_reason) \
+         WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
+       is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
+       holder = NULL, leased_until = NULL, updated_at = now(), \
+       merges_in = CASE WHEN $5 <> 'done' THEN merges_in END, \
+       merges_into = CASE WHEN $5 <> 'done' THEN merges_into END \
+     FROM (SELECT o.source_id, o.tenant, o.entity_key, o.generation = $4 \
+         AND (CASE WHEN $7::text IS NULL THEN $5 IN ('defer', 'await') \
+           AND o.index_asked_at IS NOT NULL ELSE $5 = 'await' END) AS waits \
+       FROM inbound_work o WHERE o.source_id = $1 AND o.tenant = $2 \
+         AND o.entity_key = $3 FOR UPDATE) AS kept \
+     WHERE w.source_id = kept.source_id AND w.tenant = kept.tenant \
+       AND w.entity_key = kept.entity_key AND holder = $8 AND state = 'running' \
+     RETURNING w.generation = $4, event_id";
 
 impl InboxStore {
     /// Returns the intake's rows in the store behind `pool`.
@@ -289,6 +333,8 @@ impl InboxStore {
                 key_id: key_id.as_str(),
                 bytes: sealed.as_slice(),
                 survivor: body.survivor.as_deref(),
+                is_compared: body.is_compared,
+                says_death: body.says_death,
             }),
         )
         .await?;
@@ -328,12 +374,21 @@ impl InboxStore {
         holder: Uuid,
         returned: Returned,
     ) -> Result<Outcome, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        // Whatever else fails under a number in question, the question stays what is asked.
+        let returned = match returned {
+            Returned::Park(_) if cleared::is_open(&mut *tx, &item.key).await? => {
+                Returned::Park(STILL_IN_QUESTION.into())
+            }
+            returned => returned,
+        };
         let removal = match &returned {
             Returned::Removed => Some(REMOVED_ASKS),
             Returned::StillHeld => Some(STILL_HELD_ASKS),
             _ => None,
         };
         let is_applied = returned == Returned::Done;
+        let looks_again = !matches!(returned, Returned::AwaitIndex(_, None));
         let (how, delay, reason) = match returned {
             Returned::Done | Returned::Removed | Returned::StillHeld => {
                 ("done", Duration::ZERO, None)
@@ -342,46 +397,30 @@ impl InboxStore {
             Returned::Park(reason) => ("park", Duration::ZERO, Some(reason)),
             Returned::Defer(delay) => ("defer", delay, None),
             Returned::Await => ("defer", LOOKS_AGAIN, Some(NUMBER_IN_QUESTION.into())),
+            Returned::AwaitIndex(reason, again) => ("await", again.unwrap_or(LOOKS_AGAIN), reason),
         };
-        let mut tx = self.pool.begin().await?;
-        let kept: Option<(bool, Option<Uuid>)> = sqlx::query_as(
-            "UPDATE inbound_work SET \
-               state = CASE \
-                 WHEN $5 = 'defer' OR generation <> $4 THEN 'pending' \
-                 WHEN $5 = 'done' THEN 'done' \
-                 WHEN $5 = 'park' THEN 'parked' \
-                 ELSE 'pending' END, \
-               attempts = CASE \
-                 WHEN $5 = 'defer' THEN attempts \
-                 WHEN $5 = 'done' OR generation <> $4 THEN 0 \
-                 ELSE attempts + 1 END, \
-               next_at = CASE \
-                 WHEN $5 <> 'defer' AND generation <> $4 THEN now() \
-                 ELSE now() + $6 * interval '1 millisecond' END, \
-               park_reason = CASE WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
-               is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
-               holder = NULL, leased_until = NULL, updated_at = now() \
-             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
-               AND holder = $8 AND state = 'running' \
-             RETURNING generation = $4, event_id",
-        )
-        .bind(item.key.source_id)
-        .bind(&item.key.tenant)
-        .bind(&item.key.entity)
-        .bind(item.generation)
-        .bind(how)
-        .bind(millis(delay))
-        .bind(reason.as_deref())
-        .bind(holder)
-        .bind(is_applied)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let kept: Option<(bool, Option<Uuid>)> = sqlx::query_as(GIVEN_BACK)
+            .bind(item.key.source_id)
+            .bind(&item.key.tenant)
+            .bind(&item.key.entity)
+            .bind(item.generation)
+            .bind(how)
+            .bind(millis(delay))
+            .bind(reason.as_deref())
+            .bind(holder)
+            .bind(is_applied)
+            .bind(looks_again)
+            .fetch_optional(&mut *tx)
+            .await?;
         let same = kept.map(|(same, _)| same);
         if is_applied && same.is_some() {
             answered(&mut tx, &item.key, true).await?;
+            if let Some(event) = item.event {
+                note_applied(&mut tx, &item.key, event).await?;
+            }
         }
         if same == Some(true) && how == "done" {
-            applied(&mut tx, &item.key).await?;
+            cleared(&mut tx, &item.key).await?;
         }
         // NOTE: our own design; what was applied goes before a newer event of the patient, not again.
         if let Some((false, newest)) = kept
@@ -403,14 +442,16 @@ impl InboxStore {
         let asks = if let Some(asks) = removal {
             Some((REMOVED, asks, State::NeedsDecision))
         } else {
-            reason.as_deref().map(|reason| match reason {
-                NUMBER_OF_ANOTHER_PERSON => {
-                    (NUMBER_OF_ANOTHER_PERSON, REGISTRATION_ASKS, State::Parked)
-                }
-                _ => match super::asks::of(reason) {
-                    Some((code, asks)) => (code, asks, State::Parked),
-                    None => (crate::failures::PARKED, reason, State::Parked),
-                },
+            reason.as_deref().map(|reason| {
+                let (code, asks) = asks_of(reason)
+                    .or_else(|| super::asks::of(reason))
+                    .unwrap_or((crate::failures::PARKED, reason));
+                let state = if code == STILL_IN_QUESTION {
+                    State::NeedsDecision
+                } else {
+                    State::Parked
+                };
+                (code, asks, state)
             })
         };
         if same == Some(true)
@@ -513,43 +554,6 @@ impl InboxStore {
                 since,
             })
             .collect())
-    }
-
-    /// Whether an operator said that the item `key` is about the patient who has its number,
-    /// and no event about it came since: a later one can be about a third person. What was said of
-    /// a message holds for the event it handed on, while no other one waits.
-    ///
-    /// # Errors
-    /// Returns [`sqlx::Error`] when the query fails.
-    pub(crate) async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, sqlx::Error> {
-        let is_of_its_message: Option<bool> = sqlx::query_scalar(
-            "SELECT bool_and(same_patient) FROM inbound_event \
-             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL",
-        )
-        .bind(key.source_id)
-        .bind(&key.tenant)
-        .bind(&key.entity)
-        .fetch_one(&self.pool)
-        .await?;
-        if is_of_its_message == Some(true) {
-            return Ok(true);
-        }
-        let failure = (Lane::Inbound, crate::failures::inbound_key(key));
-        let said = crate::failures::same_patient::said_at(&self.pool, (failure.0, &failure.1));
-        let Some(said) = said.await? else {
-            return Ok(false);
-        };
-        sqlx::query_scalar(
-            "SELECT NOT EXISTS (SELECT 1 FROM inbound_event \
-               WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND NOT superseded \
-                 AND received_at > $4::timestamptz)",
-        )
-        .bind(key.source_id)
-        .bind(&key.tenant)
-        .bind(&key.entity)
-        .bind(said)
-        .fetch_one(&self.pool)
-        .await
     }
 }
 
@@ -670,6 +674,10 @@ pub(super) struct Sealed<'a> {
     bytes: &'a [u8],
     /// The number of the patient the event merges its own into.
     survivor: Option<&'a str>,
+    /// Whether that patient is compared with the identity source.
+    is_compared: bool,
+    /// Whether it says that its patient died.
+    says_death: bool,
 }
 
 /// Stores `event` of `source_id` for `tenant` in `tx`, with its sealed
@@ -703,8 +711,8 @@ pub(super) async fn store_event(
     let body = body.filter(|body| !superseded || body.survivor.is_some());
     let inserted: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO inbound_event (source_id, dedupe_key, tenant, entity_key, change, stamp, \
-           body, body_key_id, superseded, survivor) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
+           body, body_key_id, superseded, survivor, is_compared, says_death) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
          ON CONFLICT (source_id, dedupe_key) DO NOTHING RETURNING id",
     )
     .bind(source_id)
@@ -717,6 +725,8 @@ pub(super) async fn store_event(
     .bind(body.map(|body| body.key_id))
     .bind(superseded)
     .bind(body.and_then(|body| body.survivor))
+    .bind(body.is_some_and(|body| body.is_compared))
+    .bind(body.is_some_and(|body| body.says_death))
     .fetch_optional(&mut **tx)
     .await?;
     let Some(id) = inserted else {
@@ -826,18 +836,15 @@ pub(super) async fn listed(
     Ok(())
 }
 
-/// Records that the item `key` applied the event of its generation: its
-/// stamp becomes the applied one, and the bodies of that event and every
-/// older one of the entity are cleared (GDPR Art 5(1)(e)).
-async fn applied(
+/// Clears the bodies of the event of its generation, which the item `key` is done with, and of every
+/// older one of the entity (GDPR Art 5(1)(e)).
+async fn cleared(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
 ) -> Result<(), sqlx::Error> {
     let event: Option<Option<Uuid>> = sqlx::query_scalar(
-        "UPDATE inbound_work w SET applied_stamp = COALESCE( \
-           (SELECT e.stamp FROM inbound_event e WHERE e.id = w.event_id), w.applied_stamp) \
-         WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
-         RETURNING w.event_id",
+        "SELECT event_id FROM inbound_work \
+         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
     )
     .bind(key.source_id)
     .bind(&key.tenant)
@@ -854,7 +861,8 @@ async fn applied(
 /// generation due with `change`, inserting the missing ones, and notifies
 /// [`INBOUND`] when `tx` commits; a running item keeps running and reruns
 /// when its worker gives it back. An item moved by `event` applies that
-/// event's body; a mark or a replay keeps the event it had.
+/// event's body; a mark or a replay keeps the event it had. A mark notes when the bridge found the
+/// change, until it is done: what is found again meanwhile was found before.
 ///
 /// An item that is due keeps its place, so that a patient of whom more is said is not put behind
 /// everybody else. A merge takes a place at the end, behind the registrations it needs.
@@ -867,12 +875,17 @@ async fn bump(
     event: Option<Uuid>,
 ) -> Result<u64, sqlx::Error> {
     let bumped = sqlx::query(
-            "INSERT INTO inbound_work (source_id, tenant, entity_key, generation, change, state, event_id) \
-             SELECT $1, $2, entity, 1, $4, 'pending', $5 FROM unnest($3::text[]) AS entity \
+            "INSERT INTO inbound_work (source_id, tenant, entity_key, generation, change, state, event_id, \
+               marked_at) \
+             SELECT $1, $2, entity, 1, $4, 'pending', $5, CASE WHEN $5::uuid IS NULL THEN now() END FROM unnest($3::text[]) AS entity \
              ON CONFLICT (source_id, tenant, entity_key) DO UPDATE SET \
                generation = inbound_work.generation + 1, \
                change = EXCLUDED.change, \
+               index_asked_at = NULL, looks_again_at = NULL, \
                event_id = COALESCE(EXCLUDED.event_id, inbound_work.event_id), \
+               marked_at = CASE WHEN EXCLUDED.event_id IS NOT NULL THEN NULL \
+                 WHEN inbound_work.state IN ('pending', 'running', 'parked') THEN inbound_work.marked_at \
+                 ELSE now() END, \
                state = CASE WHEN inbound_work.state = 'running' THEN 'running' ELSE 'pending' END, \
                attempts = CASE WHEN inbound_work.state = 'running' THEN inbound_work.attempts ELSE 0 END, \
                next_at = CASE WHEN inbound_work.state = 'running' THEN inbound_work.next_at \

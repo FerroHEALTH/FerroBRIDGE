@@ -181,7 +181,9 @@ pub(super) async fn read(
     .await?;
     let assembled = handlers::read::assembled(facade, access, client, id).await?;
     if assembled.draft {
-        return Err(crate::facade::draft::unfinished(&format!("{DOCUMENT_REFERENCE}/{id}")).into());
+        let state = openehr_term::codes::VersionLifecycleState::Incomplete;
+        let named = format!("{DOCUMENT_REFERENCE}/{id}");
+        return Err(crate::facade::draft::unfinished(&named, state).into());
     }
     match describe(facade, id, &assembled.bundle, &assembled.composition) {
         Ok((described, _)) => Ok(described),

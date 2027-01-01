@@ -23,13 +23,18 @@ use super::answer::{DIFFERS_BEFORE, LEFT_OUT_BEFORE, NOT_WITHDRAWN};
 use super::beside::Beside;
 use super::open::Open;
 use super::underway::Held;
-use super::{Note, Settling, Unsettled, ehrs_of};
-use crate::cdr::ids::ContributionUid;
+use super::{Note, Settling, Unsettled, ehrs_of, is_unknown};
+use crate::cdr::ids::{ContributionUid, EhrId};
+use crate::facade::Facade;
 use crate::facade::ingest::finish::{Earlier, is_refused_for_good};
 use crate::facade::ingest::{Cause, Ingest, Ingested, Provenance, Refused, SkipReason};
 use crate::hl7v2::Face;
 use crate::hl7v2::answer::Settled;
+use crate::hl7v2::correction::bundle::of_kind;
 use crate::hl7v2::exchange::{Ready, Run};
+use crate::identity::PersonId;
+use crate::identity::allergy::Allergies;
+use crate::identity::placed::{Digest, Key};
 use crate::identity::store::StoreError;
 
 /// The R4 type a visit is.
@@ -51,45 +56,119 @@ fn unread(error: &StoreError) -> Settled {
     Settled::Unstored
 }
 
-impl Face {
-    /// Has `known` pass over all but the allergies that are missing, for the message that is
-    /// `ready` where a part of it was stored before, and store them where that part is.
+/// What earlier deliveries of a message stored of it.
+#[derive(Debug, Default)]
+pub(super) struct Before {
+    /// How many entries the message has.
+    pub(super) count: usize,
+    /// The places of the entries that were stored.
+    pub(super) stored: BTreeSet<usize>,
+    /// The EHRs they were stored in.
+    pub(super) ehrs: Vec<EhrId>,
+}
+
+impl Before {
+    /// Reads what of the message whose maps wrote `bundle`, and which `provenance` names, was
+    /// stored before. That is nothing where a commit of it is not bound yet: it is finished
+    /// first, as one message.
     ///
     /// # Errors
     ///
-    /// Returns how the message settles when the identity map cannot be read.
-    pub(in crate::hl7v2) async fn only_what_is_missing(
-        &self,
-        ready: &Ready,
-        known: &mut Settling<'_>,
-    ) -> Result<(), Settled> {
-        let Provenance::Message { key, .. } = &ready.provenance else {
-            return Ok(());
+    /// Returns [`StoreError`] when the identity map cannot be read.
+    pub(super) async fn of(
+        facade: &Facade,
+        bundle: &Value,
+        provenance: &Provenance,
+    ) -> Result<Self, StoreError> {
+        let mut before = Self::default();
+        let Provenance::Message { key, .. } = provenance else {
+            return Ok(before);
         };
-        if !known.stores_an_allergy() {
-            return Ok(());
+        let entries = bundle.get("entry").and_then(Value::as_array);
+        before.count = entries.map_or(0, <[Value]>::len);
+        let keys: Vec<_> = (0..before.count).map(|place| key.entry(place)).collect();
+        let delivered = facade.store().delivered(&keys).await?;
+        if !delivered.is_bound || delivered.is_unfinished {
+            return Ok(before);
         }
-        let delivered = self.delivered(&ready.bundle, key).await?;
-        // What was committed and is not bound yet is finished first, as one message.
-        if delivered.is_bound && !delivered.is_unfinished {
-            let entries = ready.bundle.get("entry").and_then(Value::as_array);
-            let count = entries.map_or(0, <[Value]>::len);
-            let mut ehrs = Vec::new();
-            for position in 0..count {
-                let consumed = self.facade.store().consumed(&key.entry(position)).await;
-                let Some(consumed) = consumed.map_err(|error| unread(&error))? else {
-                    continue;
-                };
-                let ehr = consumed.ehr().map_err(|error| unread(&error))?;
-                if !ehrs.contains(&ehr) {
-                    ehrs.push(ehr);
+        for (place, key) in keys.iter().enumerate() {
+            if let Some(consumed) = facade.store().consumed(key).await? {
+                let ehr = consumed.ehr()?;
+                before.stored.insert(place);
+                if !before.ehrs.contains(&ehr) {
+                    before.ehrs.push(ehr);
                 }
             }
-            known.pass_all_but_allergies(count, ehrs);
         }
-        Ok(())
+        Ok(before)
     }
 
+    /// Whether the patient whose EHRs are `ehrs` has not each EHR a part was stored in.
+    pub(super) fn is_elsewhere(&self, ehrs: &[EhrId]) -> bool {
+        !self.ehrs.iter().all(|one| ehrs.contains(one))
+    }
+}
+
+/// Returns each pseudonym of the patient `bundle` names, the current one first, and their EHRs as
+/// [`ehrs_of`] does: neither for a patient the identity source does not know.
+async fn whose_ehrs(
+    ingest: &Ingest<'_>,
+    bundle: &Value,
+) -> Result<(Vec<PersonId>, Vec<EhrId>), Unsettled> {
+    let patients = of_kind(bundle, "Patient");
+    let Some((_, _, patient)) = patients.first() else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    match ingest.pseudonyms_and_ehrs(patient).await {
+        Ok(whose) => Ok(whose),
+        Err(refused) if is_unknown(&refused) => Ok((Vec::new(), Vec::new())),
+        Err(refused) => Err(Unsettled::Upstream(refused)),
+    }
+}
+
+impl Settling<'_> {
+    /// Returns the EHRs of the patient of `bundle` that its allergies are held against. The ones
+    /// the number names now, or, where an earlier delivery of the message that `provenance` names
+    /// was stored in the record of somebody else, those of that delivery.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unsettled`] for a map or an identity source that did not answer.
+    pub(super) async fn ehrs_of_allergies(
+        &mut self,
+        facade: &Facade,
+        ingest: &Ingest<'_>,
+        (bundle, provenance): (&Value, &Provenance),
+        run: Run,
+    ) -> Result<Vec<EhrId>, Unsettled> {
+        if run == Run::Trial {
+            return ehrs_of(ingest, bundle, run).await;
+        }
+        let (persons, now) = whose_ehrs(ingest, bundle).await?;
+        let before = Before::of(facade, bundle, provenance).await?;
+        // NOTE: no specification governs this: our own design; what another person has says
+        // nothing of the patient the message was about, so it is held against their record.
+        self.allergies.is_elsewhere = before.is_elsewhere(&now);
+        // Who has no record yet is known by the pseudonym alone.
+        let (persons, ehrs) = if self.allergies.is_elsewhere {
+            (Vec::new(), before.ehrs.clone())
+        } else {
+            (persons, now)
+        };
+        let store = facade.store();
+        let records = ehrs.iter().map(|ehr| Key::of_ehr::<Allergies>(store, ehr));
+        let persons = persons.iter().map(|one| {
+            let name = format!("{}|{}", one.namespace(), one.id());
+            Key::of_name::<Allergies>(store, &name)
+        });
+        let keys = records.chain(persons);
+        self.allergies.records = keys.map(|key| Digest::of(key.digest())).collect();
+        self.allergies.before = before;
+        Ok(ehrs)
+    }
+}
+
+impl Face {
     /// Returns the `fullUrl` of each entry of the message that is `ready` which is bound to
     /// what a delivery of it committed.
     ///
@@ -195,7 +274,6 @@ impl Settling<'_> {
     ///
     /// Nothing is told of what an earlier commit of the message holds, the entries `held`.
     pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested, held: &BTreeSet<String>) {
-        self.forget_changed();
         let leftover = ingested.leftover();
         let removed: BTreeSet<String> = (self.allergies.removals.iter())
             .map(|(_, one)| one.container().value().to_owned())

@@ -177,6 +177,21 @@ async fn a_parked_item_is_listed_and_settled() -> Result<(), Box<dyn Error>> {
         )
         .await?;
     assert_eq!(StatusCode::BAD_REQUEST, unreasoned.status());
+    sqlx::query(
+        "UPDATE inbound_event SET survivor = '9', body = '\\x00', body_key_id = 'k1' \
+         WHERE entity_key = '7'",
+    )
+    .execute(store.pool())
+    .await?;
+    let unconfirmed =
+        json!({"tenant": "t1", "entity": "7", "settlement": "retry", "reason": "checked"});
+    let refused = case
+        .send(Method::POST, &settle, OPERATOR, None, Some(&unconfirmed))
+        .await?;
+    assert_eq!(StatusCode::CONFLICT, refused.status(), "a merge of nobody");
+    sqlx::query("UPDATE inbound_event SET survivor = NULL, body = NULL, body_key_id = NULL")
+        .execute(store.pool())
+        .await?;
     let retried = case
         .send(
             Method::POST,

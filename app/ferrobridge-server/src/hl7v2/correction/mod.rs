@@ -18,6 +18,7 @@ mod devices;
 pub(super) mod disputed;
 pub mod fault;
 pub mod held;
+pub(super) mod inactive;
 pub mod kin;
 pub(super) mod listed;
 pub(super) mod marker;

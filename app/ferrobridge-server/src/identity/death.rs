@@ -16,8 +16,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::identity::placed::{Digest, Record};
+use crate::identity::placed::{Digest, Issuer, Key, Record};
 use crate::identity::recorded::Recorded;
+use crate::identity::store::Store;
 
 /// Who says that a patient died.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +117,17 @@ pub struct DeathRecord {
 }
 
 impl DeathRecord {
+    /// Returns what the row of the patient `number` of the identifier system `system` is found by,
+    /// digested by `store`.
+    #[must_use]
+    pub fn key(store: &dyn Store, (system, number): (&str, &str)) -> Key {
+        let issuer = Issuer::Universal {
+            id: system,
+            kind: "system",
+        };
+        Key::of::<Self>(store, issuer, number)
+    }
+
     /// Whether anybody says that the patient died.
     #[must_use]
     pub fn dead(&self) -> bool {

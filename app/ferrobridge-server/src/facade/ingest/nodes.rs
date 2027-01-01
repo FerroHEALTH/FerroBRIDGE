@@ -27,6 +27,7 @@ use serde_json::Value;
 
 use super::binding::strict_read;
 use super::blocks::{self, Added, Place, Shell};
+use super::in_error;
 use super::judged;
 use super::observers;
 use super::plan::Mapped;
@@ -104,6 +105,8 @@ pub enum Keeps {
     Texts,
     /// The texts, and the flag and the reference range it has none of itself.
     All,
+    /// All but the value: the result stays itself, as one entered in error (`in_error`).
+    InError,
 }
 
 /// Gives the node of each result in each of `mapped` a `uid` ([`mark`]).
@@ -328,6 +331,13 @@ impl<'p> Goes<'p> {
         let mut stood = BTreeMap::new();
         take(&mut standing.clone(), &wanted, &mut stood);
         for change in &part.changes {
+            if change.keeps == Keeps::InError {
+                for uid in &change.standing {
+                    let marked = in_error::marked(stood.get(uid)?)?;
+                    goes.edits.replaced.insert(uid.clone(), vec![marked]);
+                }
+                continue;
+            }
             let taken: Option<Vec<(String, Value)>> = change
                 .sent
                 .iter()
@@ -340,7 +350,7 @@ impl<'p> Goes<'p> {
             if let Some((_, node)) = taken.first_mut() {
                 for old in change.standing.iter().filter_map(|uid| stood.get(uid)) {
                     match change.keeps {
-                        Keeps::Nothing => {}
+                        Keeps::Nothing | Keeps::InError => {}
                         Keeps::Texts => keep_texts(node, old),
                         Keeps::All => {
                             let left = judged::keep(node, old);

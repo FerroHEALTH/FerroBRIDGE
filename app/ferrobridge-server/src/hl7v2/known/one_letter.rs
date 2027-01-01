@@ -18,7 +18,7 @@ use super::open::Open;
 use super::{Refusal, Stands, Unsettled, Why, answer, ehrs_of, stands};
 use crate::facade::Facade;
 use crate::facade::ingest::whose::Touch;
-use crate::facade::ingest::{Cause, Ingest, Update};
+use crate::facade::ingest::{Ingest, Update};
 use crate::hl7v2::correction::patient::{awaits, is_its_own};
 use crate::hl7v2::exchange::Run;
 use crate::identity::document::{Availability, Document};
@@ -36,6 +36,18 @@ pub(super) struct Letters {
     pub(super) elsewhere: bool,
     /// Whether a person has to decide first in whose record one belongs.
     pub(super) waits: bool,
+    /// The composition of each one under the number that was deleted in the CDR, and not by its
+    /// sender, where another one is left.
+    pub(super) gone: Vec<String>,
+}
+
+/// The letters that one message can be about.
+#[derive(Debug, Default)]
+pub(super) struct Several {
+    /// The composition of each of them.
+    all: Vec<String>,
+    /// The one that still stands, when the others were deleted.
+    left: Option<String>,
 }
 
 impl Letters {
@@ -73,25 +85,56 @@ impl Letters {
 
     /// Takes the letter in the record of the patient that `said` is about, `None` when there is
     /// none: the one it is a late copy of, or else the only one, and a cancelled one where every
-    /// one is cancelled.
+    /// one is cancelled. Of several that no sender cancelled, one that somebody deleted in the CDR
+    /// is settled, so a new version is about the one that is left. A cancel can still be about the
+    /// deleted one.
+    ///
+    /// The inner error holds the composition of each letter, the cancelled ones too, when one
+    /// stands and the record holds another: `said` can be about either.
     ///
     /// # Errors
     ///
-    /// Returns the composition of each letter, the cancelled ones too, when one stands and the
-    /// record holds another: `said` can be about either.
-    pub(super) fn one(&mut self, said: &Document) -> Result<Option<Held>, Vec<String>> {
+    /// Returns the refusal of a CDR that does not answer.
+    pub(super) async fn one(
+        &mut self,
+        ingest: &Ingest<'_>,
+        said: &Document,
+    ) -> Result<Result<Option<Held>, Several>, Unsettled> {
         let mut here = std::mem::take(&mut self.here);
         if let Some(place) = here.iter().position(|(held, _)| is_copy(held, said)) {
-            return Ok(Some(here.swap_remove(place)));
+            return Ok(Ok(Some(here.swap_remove(place))));
         }
         let stands = |(held, _): &Held| held.availability != Some(Availability::Canceled);
-        if here.len() > 1 && here.iter().any(stands) {
-            let compositions = here.into_iter();
-            return Err(compositions
-                .map(|(_, update)| update.binding.versioned_object_uid)
-                .collect());
+        if here.len() < 2 || !here.iter().any(stands) {
+            return Ok(Ok(here.into_iter().next()));
         }
-        Ok(here.into_iter().next())
+        let is_uncancelled = here.iter().all(stands);
+        let of = |(_, update): &Held| update.binding.versioned_object_uid.clone();
+        let all: Vec<String> = here.iter().map(of).collect();
+        let mut left = Vec::new();
+        for held in here {
+            let update = &held.1;
+            let (ehr, container) = (
+                update.binding.ehr(&update.id)?,
+                update.binding.container(&update.id)?,
+            );
+            let read = ingest.held_at(&ehr, (&container, None)).await;
+            if read.map_err(Unsettled::Upstream)?.is_some() {
+                left.push(held);
+            }
+        }
+        let one = left.pop().filter(|_| left.is_empty());
+        let left = one.as_ref().map(of);
+        if is_uncancelled
+            && !is_cancel(said)
+            && let Some(one) = one
+        {
+            self.gone = (all.into_iter())
+                .filter(|other| Some(other) != left.as_ref())
+                .collect();
+            return Ok(Ok(Some(one)));
+        }
+        Ok(Err(Several { all, left }))
     }
 }
 
@@ -103,15 +146,23 @@ fn is_copy(held: &Document, said: &Document) -> bool {
 }
 
 /// Returns the refusal of a letter under the number `key`, shown by the field `at`, that can be
-/// about each of `compositions`: the failures queue names them all.
-pub(super) fn several(compositions: &[String], key: &Key, at: Location) -> Unsettled {
+/// about each of `letters`: the failures queue names them all, and the one that still stands.
+pub(super) fn several(letters: &Several, key: &Key, at: Location) -> Unsettled {
     let (code, reason) = answer::of_known(Why::DocumentTwice);
-    let named = compositions.join(" and ");
+    let named = letters.all.join(" and ");
+    let left = letters.left.as_ref().map(|left| {
+        format!(
+            ", of which only {left} still stands: look whether it is the one this message is about"
+        )
+    });
     let open = Open {
         key: format!("{code}/{}", key.claim()),
         code,
-        reason: Cow::Owned(format!("{reason}. They are the compositions {named}")),
-        composition: compositions.first().cloned(),
+        reason: Cow::Owned(format!(
+            "{reason}. They are the compositions {named}{}",
+            left.unwrap_or_default()
+        )),
+        composition: letters.left.as_ref().or(letters.all.first()).cloned(),
     };
     Unsettled::Refused(Box::new(Refusal {
         open: vec![open],
@@ -145,7 +196,7 @@ async fn undecided(
     };
     match judged {
         Ok(()) => Ok(false),
-        Err(refused) if refused.cause() == Some(Cause::AwaitsDecision) => Ok(true),
+        Err(refused) if refused.is_for_a_person() => Ok(true),
         Err(refused) => Err(Unsettled::Upstream(refused)),
     }
 }

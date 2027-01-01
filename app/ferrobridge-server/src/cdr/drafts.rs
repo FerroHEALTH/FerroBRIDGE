@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! Which version of a composition is given out when the latest one is a draft.
+//! Which version of a composition is given out when the latest one is a draft or inactive.
 //!
 //! openEHR RM 1.1.0 Common, §Version Lifecycle: an `incomplete` version is
 //! "either partial and/or unreviewed", mandatory attributes "may be absent"
@@ -11,6 +11,11 @@
 //! given, on every way out of the bridge. A deletion below the draft ends the
 //! search: nothing from before it is given. No specification says which
 //! version such an answer takes: our own design.
+//!
+//! openEHR RM development Common, §Abandoned and Inactive States: `inactive`
+//! marks content "as no longer valid for use". It speaks of the content and not
+//! of one version, so nothing of such a composition is given, from below it
+//! neither, until a later version makes it `complete` again.
 
 #![expect(
     clippy::disallowed_types,
@@ -49,11 +54,18 @@ pub fn is_draft(state: VersionLifecycleState) -> bool {
     DRAFT.contains(&state)
 }
 
-/// Returns whether the version a query row names in the state `code` is a
-/// draft, or `None` for a code openEHR does not define.
+/// The states of a version that is not given out as it stands: a draft, and one whose content is
+/// no longer valid for use.
+pub const WITHHELD: [VersionLifecycleState; 3] = [
+    VersionLifecycleState::Incomplete,
+    VersionLifecycleState::Abandoned,
+    VersionLifecycleState::Inactive,
+];
+
+/// Whether a version in `state` is not given out as it stands.
 #[must_use]
-pub fn is_draft_code(code: &str) -> Option<bool> {
-    VersionLifecycleState::from_code(code).map(is_draft)
+pub fn is_withheld(state: VersionLifecycleState) -> bool {
+    WITHHELD.contains(&state)
 }
 
 /// The path of the code of a version's lifecycle state, below its variable.
@@ -115,7 +127,7 @@ pub enum Given {
     /// A version with content.
     Version {
         /// The version. It is a draft only when no finished version stands
-        /// below it.
+        /// below it, and it can be inactive.
         stored: Box<Stored>,
         /// The draft that stands over it, when the latest version is one.
         draft: Option<ObjectVersionId>,
@@ -173,11 +185,12 @@ impl CdrClient {
     }
 }
 
-/// The drafts among the latest versions of one EHR.
-const DRAFTS: &str = "SELECT v/uid/value AS version_uid \
+/// The latest versions of one EHR that are not given out as they stand.
+const DRAFTS: &str = "SELECT v/uid/value AS version_uid, \
+v/lifecycle_state/defining_code/code_string AS version_state \
 FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
 WHERE e/ehr_id/value = $ehr_id \
-AND v/lifecycle_state/defining_code/code_string MATCHES {'553', '801'} \
+AND v/lifecycle_state/defining_code/code_string MATCHES {'553', '801', '800'} \
 ORDER BY v/uid/value";
 
 /// What a lane that waits for the finished version reads.
@@ -185,8 +198,8 @@ ORDER BY v/uid/value";
 pub enum Finished {
     /// The finished version.
     Version(Box<Stored>),
-    /// There is none: the latest version is a deletion, or a draft with no
-    /// finished version below it.
+    /// There is none: the latest version is a deletion, inactive, or a draft
+    /// with no finished version below it.
     Nothing,
     /// No such EHR or composition.
     Unknown,
@@ -207,12 +220,15 @@ impl CdrClient {
         container: &HierObjectId,
     ) -> Result<Finished, DraftError> {
         Ok(match self.given_version(ehr_id, container).await? {
-            Given::Version { stored, .. } if !is_draft(stored.state) => Finished::Version(stored),
-            Given::Version { .. } => {
+            Given::Version { stored, .. } if !is_withheld(stored.state) => {
+                Finished::Version(stored)
+            }
+            Given::Version { stored, .. } => {
                 tracing::info!(
                     lane,
                     composition = container.value(),
-                    "the composition is a draft; the lane waits until its author finishes it"
+                    state = stored.state.code(),
+                    "the composition is a draft or inactive; the lane waits for a complete version"
                 );
                 Finished::Nothing
             }
@@ -229,16 +245,17 @@ impl CdrClient {
     }
 }
 
-/// Returns every draft among the latest versions of the EHR `ehr_id`.
+/// Returns every draft and every inactive one among the latest versions of the EHR `ehr_id`, each with
+/// its state.
 ///
 /// # Errors
 ///
 /// Returns [`DraftError`] when the CDR does not answer, or answers a row that
-/// names no version.
+/// names no version or no state.
 pub async fn drafts_in(
     client: &CdrClient,
     ehr_id: &EhrId,
-) -> Result<Vec<ObjectVersionId>, DraftError> {
+) -> Result<Vec<(ObjectVersionId, VersionLifecycleState)>, DraftError> {
     let parameters = BTreeMap::from([(
         String::from("ehr_id"),
         serde_json::Value::String(ehr_id.as_str().to_owned()),
@@ -246,12 +263,12 @@ pub async fn drafts_in(
     every(client, DRAFTS.to_owned(), parameters)
         .await?
         .iter()
-        .map(version_in)
+        .map(|row| Ok((version_in(row)?, state_in(row)?)))
         .collect()
 }
 
 /// Returns, for each of `drafts` with a finished version below it, that
-/// version by the uid of the draft.
+/// version by the uid of the draft. There is none below an inactive version.
 ///
 /// The CDR is asked once per hundred compositions, and not at all for a
 /// first version.
@@ -260,12 +277,12 @@ pub async fn drafts_in(
 ///
 /// Returns [`DraftError`] when the CDR does not answer, or answers a row that
 /// names no version.
-pub async fn finished_below(
+pub async fn finished_below<'a>(
     client: &CdrClient,
-    drafts: &[ObjectVersionId],
+    drafts: impl IntoIterator<Item = &'a ObjectVersionId>,
 ) -> Result<BTreeMap<String, ObjectVersionId>, DraftError> {
     let later: Vec<(&ObjectVersionId, u64)> = drafts
-        .iter()
+        .into_iter()
         .filter_map(|draft| Some((draft, trunk(draft)?)))
         .filter(|(_, number)| *number > 1)
         .collect();
@@ -289,17 +306,25 @@ pub async fn finished_below(
 }
 
 /// The versions with content on the trunk of one composition, by number, each
-/// with whether it is a draft.
-type Trunk = BTreeMap<u64, (ObjectVersionId, bool)>;
+/// with its state.
+type Trunk = BTreeMap<u64, (ObjectVersionId, VersionLifecycleState)>;
 
 /// Returns the nearest version below `number` that is no draft, or `None`
-/// when a gap, which is a deletion, or the start of the trunk comes first.
+/// when a gap, which is a deletion, an inactive version or the start of the
+/// trunk comes first, or when the one at `number` is inactive itself.
 fn nearest(versions: &Trunk, number: u64) -> Option<&ObjectVersionId> {
+    let is_inactive = |state: VersionLifecycleState| state == VersionLifecycleState::Inactive;
+    if versions
+        .get(&number)
+        .is_some_and(|(_, state)| is_inactive(*state))
+    {
+        return None;
+    }
     let mut below = number.checked_sub(1)?;
     loop {
-        let (version, draft) = versions.get(&below)?;
-        if !draft {
-            return Some(version);
+        let (version, state) = versions.get(&below)?;
+        if !is_draft(*state) {
+            return (!is_inactive(*state)).then_some(version);
         }
         below = below.checked_sub(1)?;
     }
@@ -328,17 +353,11 @@ async fn versions_of(
     let mut held: BTreeMap<String, Trunk> = BTreeMap::new();
     for row in &every(client, text, parameters).await? {
         let version = version_in(row)?;
-        let draft = row
-            .get(1)
-            .and_then(serde_json::Value::as_str)
-            .and_then(is_draft_code)
-            .ok_or(DraftError::Row {
-                column: "lifecycle state",
-            })?;
+        let state = state_in(row)?;
         if let Some(number) = trunk(&version) {
             held.entry(version.object_id_str().to_owned())
                 .or_default()
-                .insert(number, (version, draft));
+                .insert(number, (version, state));
         }
     }
     Ok(held)
@@ -378,6 +397,16 @@ fn version_in(row: &ResultSetRow) -> Result<ObjectVersionId, DraftError> {
         })
 }
 
+/// Returns the lifecycle state the second column of `row` names.
+fn state_in(row: &ResultSetRow) -> Result<VersionLifecycleState, DraftError> {
+    row.get(1)
+        .and_then(serde_json::Value::as_str)
+        .and_then(VersionLifecycleState::from_code)
+        .ok_or(DraftError::Row {
+            column: "lifecycle state",
+        })
+}
+
 /// Returns the AQL value list that names `values`, each bound as the
 /// parameter `<prefix>_<n>`, with the parameters (QUERY AQL 1.1.0 §3.8.1.2 and
 /// §3.5).
@@ -395,8 +424,9 @@ pub fn bound(prefix: &str, values: &[String]) -> (String, BTreeMap<String, serde
 
 #[cfg(test)]
 mod tests {
-    use super::{DRAFT, DRAFTS, Trunk, is_draft_code, nearest, trunk};
+    use super::{DRAFTS, Trunk, WITHHELD, is_draft, is_withheld, nearest, trunk};
     use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
+    use openehr_term::codes::VersionLifecycleState;
 
     const CONTAINER: &str = "8849182c-82ad-4088-a07f-48ead4180515";
 
@@ -409,8 +439,8 @@ mod tests {
     fn held(held: &[(u64, &str)]) -> Trunk {
         held.iter()
             .map(|(number, state)| {
-                let draft = is_draft_code(state).expect("a lifecycle state");
-                (*number, (version(&number.to_string()), draft))
+                let state = VersionLifecycleState::from_code(state).expect("a lifecycle state");
+                (*number, (version(&number.to_string()), state))
             })
             .collect()
     }
@@ -426,13 +456,42 @@ mod tests {
             ("801", Some(true)),
             ("999", None),
         ] {
-            assert_eq!(draft, is_draft_code(code), "{code}");
+            let state = VersionLifecycleState::from_code(code);
+            assert_eq!(draft, state.map(is_draft), "{code}");
         }
     }
 
     #[test]
+    fn a_draft_and_an_inactive_version_are_not_given_as_they_stand() {
+        for (code, withheld) in [
+            ("532", Some(false)),
+            ("553", Some(true)),
+            ("523", Some(false)),
+            ("800", Some(true)),
+            ("801", Some(true)),
+            ("999", None),
+        ] {
+            let state = VersionLifecycleState::from_code(code);
+            assert_eq!(withheld, state.map(is_withheld), "{code}");
+        }
+    }
+
+    #[test]
+    fn nothing_from_below_an_inactive_version_is_given() {
+        // openEHR RM development Common, §Abandoned and Inactive States.
+        let versions = held(&[(1, "532"), (2, "800"), (3, "553"), (4, "532"), (5, "553")]);
+        assert_eq!(None, nearest(&versions, 2), "it is inactive itself");
+        assert_eq!(None, nearest(&versions, 3), "a draft over it");
+        assert_eq!(
+            Some(&version("4")),
+            nearest(&versions, 5),
+            "it was taken up again"
+        );
+    }
+
+    #[test]
     fn the_query_of_the_drafts_names_every_state_of_one() {
-        for state in DRAFT {
+        for state in WITHHELD {
             assert!(DRAFTS.contains(&format!("'{}'", state.code())), "{DRAFTS}");
         }
     }

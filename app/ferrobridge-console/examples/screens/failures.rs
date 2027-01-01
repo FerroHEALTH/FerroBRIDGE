@@ -282,6 +282,36 @@ const MISFILED: Fixture = (
     None,
 );
 
+/// A composition whose patient number is of another patient now, whom no merge joined.
+const PASSED_ON: Fixture = (
+    3121,
+    failures::Lane::PatientRecord,
+    "composition 9a1c4e72-5b80-4d3f-a6e9-2c7d8f0b1e45 in EHR 7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
+    None,
+    "number-of-another-patient-now",
+    "the patient number this came in under is another patient's now, because the number was given to somebody else or because a merge was undone: look whose this is. The first patient's: leave it here. Somebody else's: correct both records by hand, then dismiss this entry",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::NeedsDecision,
+    None,
+);
+
+/// A message about a composition whose patient number is of another patient now.
+const UNSTORED: Fixture = (
+    3122,
+    failures::Lane::Hl7v2,
+    "ADT-20261218-0107",
+    Some("ADT^A03"),
+    "number-of-another-patient-now",
+    "what this changes is in the record already, and the patient number it came in under is another patient's now. Nothing of this is stored, since the bridge cannot know for which of the two it is",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::NeedsDecision,
+    None,
+);
+
 /// A patient whom the source removed.
 const REMOVED: Fixture = (
     3115,
@@ -312,6 +342,21 @@ const ANOTHER: Fixture = (
     None,
 );
 
+/// A merge of a source that says of each of two numbers that it goes into the other one.
+const INTO_EACH_OTHER: Fixture = (
+    3140,
+    failures::Lane::Inbound,
+    "4711014",
+    None,
+    "merges-into-each-other",
+    "the source says of each of the two numbers that it goes into the other one",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::Parked,
+    None,
+);
+
 /// A refused registration with a merge and a later update behind it.
 const HOLDS_A_MERGE: Fixture = (
     3117,
@@ -324,6 +369,36 @@ const HOLDS_A_MERGE: Fixture = (
     "2026-12-18T09:00:00Z",
     1,
     failures::State::Parked,
+    None,
+);
+
+/// A registration that the patient index keeps for a data steward.
+const IN_THE_INDEX: Fixture = (
+    3119,
+    failures::Lane::Inbound,
+    "4711012",
+    None,
+    "waits-for-the-patient-index",
+    "not yet in the patient index, kept there for a data steward: this patient number is of a patient who differs from this one. Answer it in the patient index, under Same patient?, and not here",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:15:00Z",
+    2,
+    failures::State::Parked,
+    None,
+);
+
+/// A registration of another person under a number, which an operator dismissed.
+const TOLD_APART: Fixture = (
+    3123,
+    failures::Lane::Inbound,
+    "4711016",
+    None,
+    "needs-a-number-of-their-own",
+    "a data steward said in the patient index that this is another patient than the one who has this patient number, so this person needs a number of their own",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:20:00Z",
+    2,
+    failures::State::Dismissed,
     None,
 );
 
@@ -361,6 +436,8 @@ fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
         waiting: 0,
         merge: None,
         behind: None,
+        sent_again_at: None,
+        holds_results: false,
     }
 }
 
@@ -446,6 +523,8 @@ fn in_words(fixture: &Fixture, asks: &[(&str, &str, Option<Says>)]) -> Failure {
         waiting: asks.iter().map(|one| u64::from(one.says.is_none())).sum(),
         merge: None,
         behind: None,
+        sent_again_at: None,
+        holds_results: false,
         asks,
     }
 }
@@ -553,6 +632,8 @@ fn failure() -> Failure {
         waiting: 0,
         merge: None,
         behind: None,
+        sent_again_at: None,
+        holds_results: false,
     }
 }
 
@@ -605,6 +686,7 @@ fn to_look_at(patients: &[(&str, &str, &[NoticeKind], &str)]) -> PatientsToLookA
         ("northhosp-adt", NoticeKind::BirthDate, 3),
         ("northhosp-adt", NoticeKind::Patient, 6),
         ("northhosp-adt", NoticeKind::Number, 41_872),
+        ("northhosp-adt", NoticeKind::LastDay, 1),
         ("ons-homecare", NoticeKind::GivenName, 1),
     ];
     PatientsToLookAt {
@@ -632,8 +714,8 @@ fn to_look_at(patients: &[(&str, &str, &[NoticeKind], &str)]) -> PatientsToLookA
     }
 }
 
-/// Mounts the patients to look at on `bridge`: those who can be another person, and those the
-/// index does not find by a number.
+/// Mounts the patients to look at on `bridge`: those who can be another person, those the
+/// index does not find by a number, and those whose number is over.
 async fn mount_patients(bridge: &MockServer) {
     let another = to_look_at(&[
         (
@@ -669,6 +751,12 @@ async fn mount_patients(bridge: &MockServer) {
             "2026-12-08T08:40:57Z",
         ),
     ]);
+    let over = to_look_at(&[(
+        "northhosp-adt",
+        "SYN-0046127",
+        &[NoticeKind::LastDay],
+        "2026-12-08T06:52:31Z",
+    )]);
     Mock::given(method("GET"))
         .and(path("/operator/patients-to-look-at"))
         .respond_with(ResponseTemplate::new(200).set_body_json(another))
@@ -681,6 +769,91 @@ async fn mount_patients(bridge: &MockServer) {
         .with_priority(1)
         .mount(bridge)
         .await;
+    Mock::given(method("GET"))
+        .and(path("/operator/patients-to-look-at"))
+        .and(query_param("kind", "last-day"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(over))
+        .with_priority(1)
+        .mount(bridge)
+        .await;
+}
+
+/// The entry of a merge that waits, into a number that was used since.
+fn held_merge() -> Failure {
+    let mut held = asked(&HELD_MERGE, None);
+    held.merge = Some(Merge {
+        from: String::from("4711010"),
+        into: String::from("4711009"),
+        into_applied_since: true,
+        needs_confirmation: true,
+        changes: 2,
+    });
+    held
+}
+
+/// Mounts the lists of two lanes: the inbound work holds the merge alone, and the messages one
+/// that is not stored beside another.
+async fn mount_lanes(bridge: &MockServer) {
+    for (lane, fixtures) in [
+        ("inbound", &[HELD_MERGE][..]),
+        ("hl7v2", &[UNSTORED, OPEN[4]][..]),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/operator/failures"))
+            .and(query_param("lane", lane))
+            .respond_with(ResponseTemplate::new(200).set_body_json(tab(fixtures)))
+            .with_priority(1)
+            .mount(bridge)
+            .await;
+    }
+}
+
+/// Mounts the entries of the intake: each with what waits behind it.
+async fn mount_waiting(bridge: &MockServer) {
+    let mut holds = asked(&HOLDS_A_MERGE, None);
+    holds.behind = Some(Behind {
+        messages: 2,
+        deaths: 0,
+        deaths_gone: 0,
+        merges: 1,
+    });
+    let mut kept = asked(&IN_THE_INDEX, None);
+    kept.sent_again_at = Some(String::from("2026-12-18T09:45:00Z"));
+    kept.behind = Some(Behind {
+        messages: 2,
+        deaths: 1,
+        deaths_gone: 1,
+        merges: 0,
+    });
+    let mut each_other = asked(&INTO_EACH_OTHER, None);
+    each_other.merge = Some(Merge {
+        from: String::from("4711014"),
+        into: String::from("4711015"),
+        into_applied_since: false,
+        needs_confirmation: false,
+        changes: 0,
+    });
+    let mut told_apart = asked(&TOLD_APART, None);
+    told_apart.holds_results = true;
+    told_apart.history.push(Entry {
+        at: String::from("2026-12-18T10:05:00Z"),
+        kind: EntryKind::Dismissed,
+        by: Some(String::from("operator")),
+        detail: Some(String::from("two children born on one day")),
+    });
+    for (fixture, one) in [
+        (TOLD_APART, told_apart),
+        (HOLDS_A_MERGE, holds),
+        (IN_THE_INDEX, kept),
+        (HELD_MERGE, held_merge()),
+        (INTO_EACH_OTHER, each_other),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/operator/failures/{}", fixture.0)))
+            .respond_with(ResponseTemplate::new(200).set_body_json(one))
+            .mount(bridge)
+            .await;
+    }
 }
 
 /// Mounts the failures queue on `bridge`: each tab, the newest failure and its writes.
@@ -698,6 +871,8 @@ pub(super) async fn mount(bridge: &MockServer) {
         .await;
     for (fixture, composition) in [
         (MISFILED, Some("2f6b9d10-4c3a-4e87-b1d5-7a8c9e0f1b23")),
+        (PASSED_ON, Some("9a1c4e72-5b80-4d3f-a6e9-2c7d8f0b1e45")),
+        (UNSTORED, None),
         (REMOVED, None),
         (ANOTHER, None),
     ] {
@@ -707,26 +882,7 @@ pub(super) async fn mount(bridge: &MockServer) {
             .mount(bridge)
             .await;
     }
-    let mut holds = asked(&HOLDS_A_MERGE, None);
-    holds.behind = Some(Behind {
-        messages: 2,
-        merges: 1,
-    });
-    Mock::given(method("GET"))
-        .and(path(format!("/operator/failures/{}", HOLDS_A_MERGE.0)))
-        .respond_with(ResponseTemplate::new(200).set_body_json(holds))
-        .mount(bridge)
-        .await;
-    let mut held = asked(&HELD_MERGE, None);
-    held.merge = Some(Merge {
-        from: String::from("4711010"),
-        into: String::from("4711009"),
-    });
-    Mock::given(method("GET"))
-        .and(path(format!("/operator/failures/{}", HELD_MERGE.0)))
-        .respond_with(ResponseTemplate::new(200).set_body_json(held))
-        .mount(bridge)
-        .await;
+    mount_waiting(bridge).await;
     let ehrs = [
         "7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
         "15b8e0d3-62c4-4f7a-9e01-3a4b5c6d7e8f",
@@ -759,6 +915,7 @@ pub(super) async fn mount(bridge: &MockServer) {
         .respond_with(StillStands)
         .mount(bridge)
         .await;
+    mount_lanes(bridge).await;
     for (state, fixtures) in [("resolved", &RESOLVED[..]), ("dismissed", &DISMISSED[..])] {
         Mock::given(method("GET"))
             .and(path("/operator/failures"))

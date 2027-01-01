@@ -65,6 +65,14 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 
 ## Release-specific notes
 
+**Before you upgrade to 0.0.52, decide the open entries of the lane Patient record that have the button *Move to the
+right record*.** After the upgrade FerroBRIDGE moves nothing that an earlier release stored, and the entries lose
+the button at the first check ([how to find them](#numbers-that-were-given-to-the-next-patient-0052)).
+
+**Before you upgrade to 0.0.52, count the documents that are marked `inactive` in the CDR.** They go out as nothing
+after it, and one that was closed at a discharge can hold an allergy the patient still has
+([the query, and what to do](#documents-marked-inactive-0052)).
+
 **From 0.0.51 on, an `AE` can mean that a part of the message is stored.** An HL7 v2 message with an
 allergy the CDR refuses, or has no template for, was answered `AA` with a warning. So was one whose
 change was refused, or that waits for an earlier message. It is `AE` now, so that a person at the
@@ -113,6 +121,13 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Documents marked inactive](#documents-marked-inactive-0052): count them **before** the upgrade, and take back by hand what the
+  outgoing feed sent of them.
+- [Allergies that are missing in a record](#allergies-that-are-missing-in-a-record-0052): entries of the failures queue that
+  0.0.52 does not close by itself.
+- [Numbers that were given to the next patient](#numbers-that-were-given-to-the-next-patient-0052): decide
+  the open entries about undone merges **before** the upgrade, and look through what was moved since 0.0.44.
+- [Merges that wait across the upgrade](#merges-that-wait-across-the-upgrade-0052): look whose the number is before a retry.
 - [From 0.0.50](#from-0050-0051): entries to retry once after the upgrade and from 1 January, and who answers in FerroPIX
   0.0.79 and here.
 - [Stop every older replica](#stop-every-older-replica-0050): 0.0.50 is not rolled out one replica at a time. Begin
@@ -174,6 +189,185 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Documents marked inactive (0.0.52)
+
+Count them **before** the upgrade. From 0.0.52 on a composition whose latest version is `inactive` (code `800`) goes
+out as nothing: it leaves the read, the search, the patient summary, the document list and the next OMOP load at once
+([what each way out says](../integrate/fhir-facade.md#drafts)). Earlier releases gave it out as current.
+
+**Who is hit:** a site with an application that marks a document `inactive` when it closes it, for instance at discharge.
+openEHR calls that the most common use of the state. Such a document can hold an allergy or a medicine that the patient
+still has, and it would be missing from every summary. Ask the supplier of each application that writes in the CDR whether
+it sets `inactive`, when, and on which documents.
+
+1. Count, in the CDR:
+
+   ```sql
+   SELECT COUNT(v/uid/value) AS inactive
+   FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c
+   WHERE v/lifecycle_state/defining_code/code_string = '800'
+   ```
+
+   Zero: you have nothing to do.
+2. List them, and look at allergies and medicines first:
+
+   ```sql
+   SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid, c/archetype_details/template_id/value AS template_id
+   FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c
+   WHERE v/lifecycle_state/defining_code/code_string = '800'
+   ORDER BY v/uid/value
+   ```
+
+3. What still holds for the patient: have it stored as `complete` before the upgrade, or in a document that stays
+   open.
+4. Tell the laboratories and your interface engine: a correction of a report that is `inactive` is answered `AE` and waits
+   under Failures as `marked-inactive` ([what to do](hl7v2-face.md)).
+
+**The outgoing feed does not take back what was inactive before the upgrade.** It acts on a new version alone, and the
+earlier release sent that version as current. So a receiver keeps it as current until you act:
+
+1. Do step 3 of the list above first. What still holds for the patient must be stored as `complete`, or you remove a true
+   allergy at the receiver.
+2. Find what was sent. In the state store, with the part before the first `::` of each `version_uid`:
+
+   ```sql
+   SELECT versioned_object_id, refs FROM outbound_delivered WHERE versioned_object_id IN ('…');
+   ```
+
+   `refs` are the resources the receiver holds.
+3. Remove those resources at the receiver by hand.
+4. Only for a receiver where nobody can delete: have each document stored as `complete` and then as `inactive` again, in
+   the application or the CDR, after the upgrade. The feed then sends the `DELETE`. Never do this for a document with
+   something wrong in it: in between, every reader gets it as current. FerroEHR refuses a second `inactive` version right
+   after the first with `422`. A laboratory that later takes back a whole report you stored this way is answered `AE`.
+
+The incremental OMOP load acts on new versions alone too. A batch `etl run` takes the rows out, under `[etl] deletions`.
+
+### FerroPIX decides whose a number is (0.0.52)
+
+**Upgrade FerroBRIDGE to v0.0.52 first, then FerroPIX to v0.0.79.** Stop every replica of FerroBRIDGE v0.0.51 before the first new one
+starts: it knows nothing of the question in FerroPIX, and asks its own operator. When FerroPIX is at v0.0.79
+already, upgrade FerroBRIDGE alone. One answer in FerroPIX is then enough, and the second one that [0.0.51](#from-0050-0051) asks for ends.
+
+With FerroPIX v0.0.79 a data steward says there, under **Same patient?**, whether both persons under a number are one
+([what waits meanwhile](hl7v2-face.md)). With an older FerroPIX, or another patient index, an operator says so in the failures queue as
+before.
+
+- An entry `number-of-another-person` of a registration from before the FerroPIX upgrade: retry it. The bridge then sends it to
+  FerroPIX, which asks the data steward.
+- "One patient" that was said in FerroBRIDGE before does not count any more once FerroPIX decides. The bridge refuses it for a held
+  message, and you answer in FerroPIX.
+- FerroPIX has no question about a message that was held before the upgrade, nor about a held result. For each of them, have the source
+  send an A31 of the person, or their A01 or A08 again. FerroPIX then asks the data steward. After "one patient", have the held message
+  sent again. After "another patient", have it sent again under a number of their own.
+
+### Numbers that were given to the next patient (0.0.52)
+
+**Decide the open entries about undone merges before the upgrade.** After it FerroBRIDGE no longer moves anything that an
+earlier release stored, also after a merge that really was undone, since nothing was kept of who was one patient then. To
+find them:
+
+1. Run [the check](operator-api.md#post-operatorfailurespatient-recordscheck) once more.
+2. Open the failures queue, choose the lane **Patient record** and the tab *Open*. The entries are those with *Move to the
+   right record*, `another-persons-record` in the operator API.
+3. Ask the registration department for each whether a merge of these two patients was undone. If it was, choose *Move to the
+   right record*. If the patient number was given to the next patient, choose *Leave it here*: the composition is the first
+   patient's.
+4. End each move that stopped half way, which the history of its entry says, with *Move to the right record* when a merge was
+   undone. If the patient number was given to the next patient, delete the copy in the CDR, and end the move after the upgrade.
+
+What is still open then says `number-of-another-patient-now` from the first check on, and a person
+[corrects it by hand](undone-merge.md#correct-both-records-by-hand). FerroBRIDGE logs at its start how many of these there
+are. For a move that is still half way FerroBRIDGE deletes nothing: the composition stands in both records until you
+[delete the wrong one](undone-merge.md#what-a-move-does) in the CDR and choose *Move to the right record* again.
+
+**Look also at what was moved before.** From 0.0.44 to 0.0.51 the check said that a visit or a result "belongs to the other
+patient since a merge was undone" also when its patient number had been given to the next patient. *Move* then put it into the
+record of the wrong one. Take the tab *Resolved* of the same lane, and each entry whose history says "moved to". When no
+merge of these two patients was undone, the composition is the first patient's: [correct both records by hand](undone-merge.md#correct-both-records-by-hand).
+
+From 0.0.52 on, a move is offered only where the bridge knows that the two were one patient when the composition was stored.
+
+### Questions about a number that are open across the upgrade (0.0.52)
+
+**Answer the open questions about a patient number before the upgrade**, in the failures queue the lane `inbound` with
+`number-of-another-person` or `feed-refused`. What 0.0.51 and earlier stored of them does not say that a patient died:
+
+- The entry counts no death among the messages that wait from before, and no notice goes out for one. Open each entry that is still there
+  after the upgrade, and ask the source whether the patient of the waiting messages died.
+- A death in a message that was refused before the upgrade is not noted under the number. After "one patient" a later A08 without PID-30
+  can take it out of the patient index (#3871). Look there, and have the source send the death again.
+
+**Look at the questions that closed by themselves.** In 0.0.50 and 0.0.51 a message of the patient who has the number could close the
+question about somebody else who was born on the same day or has the same given name, such as a twin (#3903). Results of the second person
+then went into the record of the first. Take each `resolved` entry of the lane `inbound` whose history says "a later message about the same
+patient corrected it", and compare it with the source. When it was about somebody else, look in the CDR at what came under that number since,
+and correct it together with a clinician.
+
+### Merges that wait across the upgrade (0.0.52)
+
+A registration that an earlier release sent to the patient index is not noted as a change of who has the number. So when a
+merge waits across the upgrade, look whether the number it goes into is still the same patient's before you retry it.
+
+### A number with two active patients (0.0.52)
+
+A message under a number for which the patient index names two active patients is answered `AE` and listed as `number-of-two-patients`, unless the two are one
+patient who stands there twice and the message differs from them in nothing. Before, one that shared the name or the birth date with each of them, or stated only one of the two, was stored in the record of one of them.
+A message without a given name or a birth date now costs one ITI-78 question, so the bridge's client needs its right to that question for these messages too.
+Set your interface engine so that one `AE` does not stop the messages behind it, and look at your index before the upgrade for patients who
+stand there twice under one number: merge them ([a number of another person](hl7v2-face.md#a-number-of-another-person)).
+The same holds for a FHIR write that carries its `Patient` (`409`). One that names its patient by a number alone is not looked at: send the patient with it.
+With an index without ITI-78 the rule does nothing.
+
+### A result from before the first day of a number (0.0.52)
+
+When your index states the first day of a patient number, a result that was taken before that day is answered `AE` unless its name, birth date and sex are those of the patient who has the
+number now ([a number of another person](hl7v2-face.md#a-number-of-another-person)). A source that states the day of registration as the first day has late results without a name or a birth date held: look at the
+failures queue for `number-of-another-person` on the first day.
+The same holds for a FHIR write that carries its `Patient` (`409`), and not for one that names its patient by a number alone. With an index without ITI-78 the rule does nothing.
+
+### Patients who are two persons in the CDR (0.0.52)
+
+This concerns you when you set `[cdr] demographic = true` and another system stores patients in the
+same CDR, as FerroEHR does with `[pix]` when the patient index announces somebody. Up to 0.0.51 a
+`POST Patient` of such a patient stored a second `PERSON` and did not say so.
+FerroEHR finds no record by a number that two persons carry when a national contact point or an
+agreement with `attested_care` asks for it, and refuses a message of the patient index about a patient
+it has not tied to one of the two yet.
+
+1. Set a [`system_query`](configuration.md#facadeparty_search) for `Patient`. Without one the bridge
+   cannot ask the CDR for the number, warns of that at its start and stores as before. Try it on a
+   patient you know, since a query the CDR refuses now stops the create of each new patient.
+2. Look for the patients who have two already. Run this on the CDR, and look for a number that stands
+   with two different `uid`s:
+
+   ```sql
+   SELECT n/value/issuer, n/value/id, p/uid/value FROM PERSON p CONTAINS ELEMENT n[id3] ORDER BY n/value/id ASC
+   ```
+
+   The path fits `openEHR-DEMOGRAPHIC-PERSON.patient.v3.0.0`. The answer names patients: treat it as
+   you treat a patient list.
+3. For each, compare the two. Is the one with the `record_subject` without a name, and did the bridge
+   store the other one? Then keep a copy of the other one, delete it in the CDR with the Demographic API
+   (`DELETE /demographic/person/{version uid}`) and send the `POST Patient` again: it is stored over
+   the one that stays. The bridge itself refuses such a delete when the patient has a health record.
+   When both say who they are, or the names differ, leave them and find out first whose number it is.
+
+### Allergies that are missing in a record (0.0.52)
+
+From 0.0.52 on, an entry of the failures queue about an allergy that is not stored names the record of its patient, so the
+allergy of somebody else who has the patient number now does not close it. An entry that an earlier release listed names no
+record. **No message closes it any more, also when the allergy is stored**, so whoever works through the failures queue has to:
+
+1. Before the upgrade, where you can: put the cause right and have the message sent again, so that the entry closes by itself.
+2. After it, look at each entry that is still open from before with the reason `allergy-refused`, `allergy-without-template`,
+   `allergy-awaits-decision`, `allergy-awaits-earlier-message` or, for an allergy, `left-out-at-first-delivery`.
+3. Look in the record of the patient the message was about, who can have another number by now. Dismiss the entry when the
+   allergy is there. When it is not, do [what the entry asks](hl7v2-face.md), and dismiss it once the allergy is stored.
+
+When the message is sent again and its allergy is refused again, the queue has a second entry about it. That one closes by
+itself.
 
 ### From 0.0.50 (0.0.51)
 

@@ -14,7 +14,11 @@
 //! the next create asks the CDR for the number of the patient. Somebody it finds is an
 //! answer at any time. Nobody is one once no call can still run ([`GIVEN_UP`]), and only to
 //! the bridge itself, since a CDR may leave out a person it shields from a caller. What the
-//! CDR does not say, a person says in the failures queue. R4 leaves two creates of one patient two resources
+//! CDR does not say, a person says in the failures queue.
+//!
+//! A create of a patient this server has not recorded asks the CDR for the number too,
+//! since somebody else may have stored them ([`on_record`]). R4 leaves two creates of one
+//! patient two resources
 //! (<https://hl7.org/fhir/R4/http.html#create>); a pseudonym keys one health record, so
 //! this is our own design.
 
@@ -28,8 +32,9 @@ use openehr_mapping_core::party::CanonicalParty;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
+use super::on_record;
 use super::provision::{self, PATIENT};
-use super::{Call, Fetched, write};
+use super::{Call, Fetched, Held, write};
 use crate::cdr::CdrClient;
 use crate::cdr::commit::CommitContext;
 use crate::facade::Facade;
@@ -121,6 +126,9 @@ pub(super) struct Registration {
 pub(super) enum Registered {
     /// Nobody is stored, and the create holds the patient.
     Not(Registration),
+    /// The CDR holds a person who says nothing but numbers, and the create holds the
+    /// patient.
+    Numbered(Registration, Box<Held>),
     /// The patient is stored as the party of this id.
     As(String),
 }
@@ -193,7 +201,7 @@ pub(super) async fn hold(
                 .await
                 .map_err(|error| store_refusal(&error))?
         {
-            return registration.look(call, client).await;
+            return registration.look(call, client, document).await;
         }
         if is_last {
             return Err(under_way(wait, registration.meanwhile));
@@ -243,8 +251,8 @@ async fn settled(
                     Err(error) => return Err(refused(error)),
                 }
             }
-            Known::Nobody | Known::Unclear if !is_over => return Ok(false),
-            Known::Nobody | Known::Unclear => {
+            _ if !is_over => return Ok(false),
+            _ => {
                 if let Some(queue) = queue {
                     list(queue, other).await;
                 }
@@ -364,10 +372,24 @@ impl Registration {
     /// Looks whether the patient is stored, and lets go of them when they are.
     ///
     /// A person the CDR no longer holds is forgotten, so the patient can be stored again.
-    async fn look(self, call: Call<'_>, client: &CdrClient) -> Result<Registered, Refusal> {
+    async fn look(
+        self,
+        call: Call<'_>,
+        client: &CdrClient,
+        document: &fhir_types::codec::Value,
+    ) -> Result<Registered, Refusal> {
+        let store = self.store.as_ref();
         let found = match self.stored(call, client).await {
-            Ok(None) => return Ok(Registered::Not(self)),
-            Ok(Some(party)) => Ok(Registered::As(party)),
+            Ok(None) => on_record::find(call, client, store, (&self.person, document)).await,
+            Ok(Some(party)) => Ok(on_record::Found::Named(party)),
+            Err(refused) => Err(refused),
+        };
+        let found = match found {
+            Ok(on_record::Found::Nobody) => return Ok(Registered::Not(self)),
+            Ok(on_record::Found::Numbered(held)) => {
+                return Ok(Registered::Numbered(self, held));
+            }
+            Ok(on_record::Found::Named(party)) => Ok(Registered::As(party)),
             Err(refused) => Err(refused),
         };
         self.end().await;
@@ -432,7 +454,7 @@ impl Registration {
     }
 
     /// Lets go of the patient.
-    async fn end(self) {
+    pub(super) async fn end(self) {
         let free = Registering::default();
         let written =
             placed::write(self.store.as_ref(), &self.key, &free, Some(self.revision)).await;
@@ -461,6 +483,8 @@ pub(super) struct Creation {
     pub(super) deletion: CommitContext,
     /// The hold on the patient, `None` for another type.
     pub(super) registration: Option<Registration>,
+    /// The version of the person the CDR holds already, whom the party is stored over.
+    pub(super) over: Option<ObjectVersionId>,
 }
 
 impl Creation {
@@ -489,12 +513,18 @@ impl Creation {
             modification,
             deletion,
             mut registration,
+            over,
         } = self;
         let (demographic, class) = party::reach(&client, &loaded)?;
         if let Some(registration) = &mut registration {
             registration.send().await?;
         }
-        let first = match write::commit_party(demographic, class, &built, &initial, None).await {
+        let (commit, uid) = match &over {
+            Some(over) => (&modification, Some((over.versioned_object_id(), over))),
+            None => (&initial, None),
+        };
+        let onto = uid.as_ref().map(|(uid, over)| (uid.value(), *over));
+        let first = match write::commit_party(demographic, class, &built, commit, onto).await {
             Ok(first) => first,
             Err(refused) => {
                 let is_open = refused.cause() == Some(Cause::Unanswered);
@@ -513,6 +543,12 @@ impl Creation {
         };
         if let Some(registration) = &registration {
             provision::record(registration.store.as_ref(), &first, &registration.person).await?;
+        }
+        if over.is_some() {
+            if let Some(registration) = registration {
+                registration.end().await;
+            }
+            return Ok((built, first));
         }
         let related =
             write::relate(&loaded, (demographic, class), &built, &modification, &first).await;

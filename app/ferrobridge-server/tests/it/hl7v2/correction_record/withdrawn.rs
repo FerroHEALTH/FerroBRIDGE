@@ -14,12 +14,19 @@ use super::super::segments;
 use super::{Analyte, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM, analyte};
 
 /// The potassium of [`PANEL`] taken back alone.
-const TAKEN: Oru<'static> = Oru {
+pub(super) const TAKEN: Oru<'static> = Oru {
     control: "ORU-2",
     minute: 20,
     status: "C",
     results: &[(POTASSIUM, "5.4", "W")],
     ..PANEL
+};
+
+/// The correction that takes back each result of [`PANEL`].
+pub(super) const WHOLE: Oru<'static> = Oru {
+    control: "ORU-3",
+    results: &[(POTASSIUM, "5.4", "W"), (SODIUM, "140", "W")],
+    ..TAKEN
 };
 
 /// What the sender is told of a result that is taken back.
@@ -79,12 +86,17 @@ impl Laboratory {
     /// Writes the one report again as somebody else, unchanged, a draft when
     /// `state` says so (openEHR terminology, version lifecycle state).
     pub(super) async fn written_by_hand(&self, state: &str) -> Result<(), Box<dyn Error>> {
-        self.written_as(state, "By hand").await
+        self.written_as(state, "By hand", |_report| {}).await
     }
 
-    /// Writes the one report again as [`Laboratory::written_by_hand`] does, with
-    /// `description` in the audit.
-    async fn written_as(&self, state: &str, description: &str) -> Result<(), Box<dyn Error>> {
+    /// Writes the one report again as [`Laboratory::written_by_hand`] does, changed by `edit` and
+    /// with `description` in the audit.
+    pub(super) async fn written_as(
+        &self,
+        state: &str,
+        description: &str,
+        edit: fn(&mut Value),
+    ) -> Result<(), Box<dyn Error>> {
         let rows = self
             .rows("SELECT e/ehr_id/value, c/uid/value, c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -93,6 +105,7 @@ impl Laboratory {
         let container = uid.split("::").next().ok_or("a container")?;
         let mut body: Value = rows[0][2].clone();
         body.as_object_mut().ok_or("a composition")?.remove("uid");
+        edit(&mut body);
         reqwest::Client::new()
             .put(format!(
                 "{}/ehr/{ehr}/composition/{container}",
@@ -439,29 +452,18 @@ async fn only_a_newer_message_brings_the_result_again() -> Result<(), Box<dyn Er
 }
 
 #[tokio::test]
-async fn what_somebody_changed_or_is_writing_is_left_to_a_person() -> Result<(), Box<dyn Error>> {
-    let whole = Oru {
-        control: "ORU-3",
-        results: &[(POTASSIUM, "5.4", "W"), (SODIUM, "140", "W")],
-        ..TAKEN
+async fn what_somebody_is_writing_is_left_to_a_person() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
     };
-    for (state, why) in [
-        (
-            "532",
-            "somebody else, or an earlier release of the bridge, changed its composition",
-        ),
-        ("553", "a draft of this composition is open"),
-    ] {
-        let Some(laboratory) = Laboratory::open().await? else {
-            return Ok(());
-        };
-        laboratory.accepted(PANEL).await?;
-        laboratory.written_by_hand(state).await?;
-        for oru in [TAKEN, whole] {
-            laboratory.refused(oru, why).await?;
-            let (version, results) = laboratory.report().await?;
-            assert_eq!(("2", 2), (version.as_str(), results.len()), "{state}");
-        }
+    laboratory.accepted(PANEL).await?;
+    laboratory.written_by_hand("553").await?;
+    for oru in [TAKEN, WHOLE] {
+        laboratory
+            .refused(oru, "a draft of this composition is open")
+            .await?;
+        let (version, results) = laboratory.report().await?;
+        assert_eq!(("2", 2), (version.as_str(), results.len()));
     }
     Ok(())
 }
@@ -684,10 +686,13 @@ async fn a_composition_the_bridge_moved_is_its_own() -> Result<(), Box<dyn Error
         };
         laboratory.accepted(PANEL).await?;
         let from = format!("Moved after an undone merge from {copied}. Synthetic reason");
-        laboratory.written_as("532", &from).await?;
+        laboratory.written_as("532", &from, |_report| {}).await?;
         let (_, mut row) = laboratory.row().await?;
         for report in &mut row.record.reports {
             report.version = Some(version.to_owned());
+            for stored in &mut report.results {
+                stored.set_in = Some(version.to_owned());
+            }
         }
         laboratory.put_row(&row.record).await?;
         let (answered, ack) = laboratory.send(TAKEN).await?;

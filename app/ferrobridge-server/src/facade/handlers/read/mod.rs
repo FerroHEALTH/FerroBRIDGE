@@ -357,16 +357,14 @@ struct Read {
 }
 
 impl Read {
-    /// Refuses the resource `resource_type/id` of a draft that does not go out
-    /// as that type ([`draft`]).
+    /// Refuses the resource `resource_type/id` of a draft or an inactive version that does not
+    /// go out as that type ([`draft`]).
     fn goes_out(&self, resource_type: &str, id: &FhirResourceId) -> Result<(), Refused> {
         if draft::goes_out(resource_type, self.state) {
             return Ok(());
         }
-        Err(draft::unfinished(&format!(
-            "{resource_type}/{}",
-            id.as_str()
-        )))
+        let named = format!("{resource_type}/{}", id.as_str());
+        Err(draft::unfinished(&named, self.state))
     }
 }
 

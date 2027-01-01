@@ -161,7 +161,7 @@ impl Laboratory {
     }
 
     /// Returns the resource at `path`, or what a search there finds.
-    async fn read(&self, path: &str) -> Result<Value, Box<dyn Error>> {
+    pub(super) async fn read(&self, path: &str) -> Result<Value, Box<dyn Error>> {
         self.fhir(Request::get(format!("/fhir/{path}")).body(Body::empty())?)
             .await
     }

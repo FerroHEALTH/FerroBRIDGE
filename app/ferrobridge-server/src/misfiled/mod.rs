@@ -14,10 +14,11 @@
 //! consumer what it does with a message.
 
 pub mod carry;
+mod halfway;
 pub mod judge;
 mod unnumbered;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -43,6 +44,13 @@ use judge::{NumberKey, Verdict};
 
 /// The reason code of a composition that belongs to another person.
 pub const MISFILED: &str = "another-persons-record";
+
+/// The reason code of a composition whose number is another patient's now, while the bridge does
+/// not know that the two were one when it was stored.
+pub const PASSED_ON: &str = "number-of-another-patient-now";
+
+/// What a person does about one with [`PASSED_ON`].
+const LOOK_WHOSE: &str = "the patient number this came in under is another patient's now, because the number was given to somebody else or because a merge was undone: look whose this is. The first patient's: close this entry. Somebody else's: correct both records by hand, as the book says under After an undone merge, then close this entry";
 
 /// The reason code of a composition whose versions belong to two persons.
 pub const MIXED: &str = "mixed";
@@ -203,6 +211,7 @@ impl Misfiled {
                         Verdict::Right => continue,
                         Verdict::Misfiled(_) => &mut checked.misfiled,
                         Verdict::Mixed => &mut checked.mixed,
+                        Verdict::PassedOn(_) => &mut checked.passed_on,
                         Verdict::Undecided => &mut checked.undecided,
                     };
                     *counted = counted.saturating_add(1);
@@ -274,7 +283,14 @@ impl Misfiled {
         persons: &BTreeMap<NumberKey, Option<PersonId>>,
     ) -> Result<BTreeMap<String, Verdict>, CheckError> {
         let mut compositions: BTreeMap<String, Vec<NumberKey>> = BTreeMap::new();
+        let mut joined: BTreeMap<String, BTreeSet<PersonId>> = BTreeMap::new();
         for one in held.iter().filter(|one| one.ehr_id == ehr) {
+            if let Some(Some(person)) = persons.get(&key_of(&one.number))
+                && one.joined.contains(&self.map.joined_as(person))
+            {
+                let of = joined.entry(one.container.clone()).or_default();
+                of.insert(person.clone());
+            }
             compositions
                 .entry(one.container.clone())
                 .or_default()
@@ -294,7 +310,7 @@ impl Misfiled {
             _ => None,
         };
         let subject = (subject.as_ref(), asked.as_ref());
-        Ok(judge::judge(&compositions, subject, persons))
+        Ok(judge::judge(&compositions, subject, persons, &joined))
     }
 
     /// Asks the identity source who has the pseudonym `subject`, `None` when it
@@ -334,6 +350,8 @@ impl Misfiled {
         ehr: &str,
         verdicts: &BTreeMap<String, Verdict>,
     ) -> Result<(), CheckError> {
+        let prefix = format!("{ehr}/");
+        let known = kept_keys(self.queue.pool(), Lane::PatientRecord, &prefix).await?;
         let found: Vec<(String, &str, &'static str, &'static str)> = verdicts
             .iter()
             .filter_map(|(container, verdict)| {
@@ -348,6 +366,16 @@ impl Misfiled {
                         MIXED,
                         "this composition belongs to two patients since a merge was undone: correct both records by hand",
                     ),
+                    Verdict::PassedOn(person) => {
+                        let mixed = String::from(MIXED);
+                        let one = person.as_ref().map(|person| self.digest(person));
+                        // An earlier release listed one that came in under both numbers as mixed.
+                        let is_known = |one: &String| {
+                            known.contains_key(&finding_key(ehr, container, one))
+                                || !known.contains_key(&finding_key(ehr, container, MIXED))
+                        };
+                        (one.filter(is_known).unwrap_or(mixed), PASSED_ON, LOOK_WHOSE)
+                    }
                     Verdict::Right | Verdict::Undecided => return None,
                 };
                 Some((
@@ -358,8 +386,6 @@ impl Misfiled {
                 ))
             })
             .collect();
-        let prefix = format!("{ehr}/");
-        let known = kept_keys(self.queue.pool(), Lane::PatientRecord, &prefix).await?;
         let others = if found.iter().any(|(key, ..)| !known.contains_key(key)) {
             self.unnumbered(ehr).await?
         } else {
@@ -388,6 +414,7 @@ impl Misfiled {
             })
             .collect();
         let others = others.filter(|_others| !new.is_empty());
+        reworded(&mut transaction, &found).await?;
         for (key, container, code, reason) in new {
             crate::failures::failed(
                 &mut transaction,
@@ -422,6 +449,24 @@ impl Misfiled {
         Ok(())
     }
 
+    /// Says in the log how many open entries offer a move that an earlier release stored nothing
+    /// for, before the check takes the offer away.
+    async fn warn_of_earlier(&self) {
+        match self.map.unproven_moves().await {
+            Ok(0) => {}
+            Ok(entries) => tracing::warn!(
+                lane = LANE,
+                entries,
+                "open entries of an earlier release offer to move a composition, and nothing says that its two patients were one: they are not moved any more, and a person corrects them by hand (upgrade notes, Numbers that were given to the next patient)"
+            ),
+            Err(error) => tracing::warn!(
+                lane = LANE,
+                reason = %crate::indicators::reason(&error),
+                "the open entries of an earlier release could not be counted"
+            ),
+        }
+    }
+
     /// Runs the check of the records a merge may have reached every hour on
     /// the replica that leads the lane, until `stop` reads `true`.
     ///
@@ -442,13 +487,17 @@ impl Misfiled {
         Ok(lease::spawn_led(lease, EVERY, LANE, stop, move |_term| {
             let misfiled = Arc::clone(&self);
             async move {
+                misfiled.warn_of_earlier().await;
                 match misfiled.check(Scope::Reached(&[])).await {
-                    Ok(checked) if checked.misfiled > 0 || checked.mixed > 0 => tracing::warn!(
-                        lane = LANE,
-                        misfiled = checked.misfiled,
-                        mixed = checked.mixed,
-                        "compositions stand in the record of another person since a merge was undone; a person decides about them in the failures queue"
-                    ),
+                    Ok(checked) if checked.misfiled + checked.mixed + checked.passed_on > 0 => {
+                        tracing::warn!(
+                            lane = LANE,
+                            misfiled = checked.misfiled,
+                            mixed = checked.mixed,
+                            passed_on = checked.passed_on,
+                            "compositions stand in the record of another person since a merge was undone, or came in under a number that is another patient's now; a person decides about them in the failures queue"
+                        );
+                    }
                     Ok(_nothing) => {}
                     Err(error) => tracing::warn!(
                         lane = LANE,
@@ -460,6 +509,29 @@ impl Misfiled {
             }
         }))
     }
+}
+
+/// Gives each open entry the reason `found` has for it now: an earlier release said of a number
+/// that was given to the next patient that a merge was undone.
+async fn reworded(
+    connection: &mut sqlx::PgConnection,
+    found: &[(String, &str, &'static str, &'static str)],
+) -> Result<(), sqlx::Error> {
+    for (key, _container, code, reason) in found {
+        sqlx::query(
+            "WITH told AS (UPDATE failure SET reason_code = $2, reason = $3 \
+               WHERE lane = 'patient-record' AND record_key = $1 AND reason_code <> $2 \
+                 AND state NOT IN ('resolved', 'dismissed') RETURNING id) \
+             INSERT INTO failure_history (failure_id, kind, detail) \
+             SELECT id, 'refused', $3 FROM told",
+        )
+        .bind(key)
+        .bind(code)
+        .bind(reason)
+        .execute(&mut *connection)
+        .await?;
+    }
+    Ok(())
 }
 
 /// Returns the entry of the failures queue under `record_key` a person has to

@@ -44,7 +44,6 @@ use crate::mappings::held_template;
 use super::Ingest;
 use super::Provenance;
 use super::Refused;
-use super::Revision;
 use super::linked::Linker;
 use super::order::just_written;
 use super::refusal::engine_refusal;
@@ -52,6 +51,7 @@ use super::refusal::held_template_refusal;
 use super::refusal::of_another_value;
 use super::refusal::unreadable_template;
 use super::replace::left_out;
+use super::revision::Revision;
 
 /// What a resource maps to: the composition, and the elements of the resource in it.
 pub(super) type Built<'a> = (&'a CanonicalComposition, &'a [Arrival]);

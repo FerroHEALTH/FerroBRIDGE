@@ -19,7 +19,9 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::asks::NUMBER_IN_QUESTION;
+use super::question::sent_again;
 use super::store::{Claimed, InboxStore, Outcome, Returned};
+use crate::failures::same_patient::is_kept_there;
 use crate::retry::{Failure, Next, Policy};
 use crate::sources::{Source, Sources};
 use crate::store::listen::{INBOUND, Listened, Wake};
@@ -38,6 +40,11 @@ impl Failed {
     fn awaits_an_answer(&self) -> bool {
         self.failure == Failure::Transient && self.reason == NUMBER_IN_QUESTION
     }
+}
+
+/// Returns when `item` is sent again, which the patient index keeps for a data steward.
+fn waits_on(item: &Claimed) -> Option<Duration> {
+    sent_again(item.kept_for.unwrap_or_default())
 }
 
 /// What an attempt at a work item came to.
@@ -192,6 +199,13 @@ impl Pool {
                 Next::Park => Returned::StillHeld,
             },
             Err(failed) if failed.awaits_an_answer() => Returned::Await,
+            Err(failed) if is_kept_there(&failed.reason) => {
+                Returned::AwaitIndex(Some(failed.reason), waits_on(item))
+            }
+            // What cannot be asked now is still kept there.
+            Err(failed) if failed.failure == Failure::Transient && item.kept_for.is_some() => {
+                Returned::AwaitIndex(None, waits_on(item))
+            }
             Err(failed) => match self.next(failed.failure, item) {
                 Next::Retry(delay) => Returned::Retry(delay),
                 Next::Park => Returned::Park(failed.reason),

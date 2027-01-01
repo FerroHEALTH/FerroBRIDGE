@@ -8,7 +8,9 @@
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
+use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::failures::queue::Queue;
 use ferrobridge_testkit::containers;
 use wiremock::{Mock, ResponseTemplate, matchers};
@@ -17,19 +19,26 @@ use super::super::undone::{OWN_EHR, OWN_PSEUDONYM, undoing};
 use super::super::{PATIENT, Running, send, stored};
 use super::kept_out::{admission, entry, last, start_at_once};
 use super::refused::{allergy, refused_for_now};
+use crate::facade::stub::{Echo, mount_echo_of};
 use crate::support::{PIX_PATH, PSEUDONYM, merged_answer, mount_no_search};
 
 /// Somebody else than the patient of every message here.
 const SOMEBODY_ELSE: (&str, &str) = ("Bo", "1951-07-23");
 
+/// The containers the CDR hands out in the record of [`OWN_EHR`].
+const OTHERS: &[&str] = &[
+    "7d1c0f52-0000-4000-8000-000000000031",
+    "7d1c0f52-0000-4000-8000-000000000032",
+];
+
 /// Returns the message whose allergy the CDR refuses at first.
-fn first_message() -> String {
+pub(super) fn first_message() -> String {
     admission("M-1", &[&allergy(1, "1001")])
 }
 
 /// Starts the face with the failures `queue` and has it store the visit of
 /// [`first_message`] without its allergy, which the CDR takes from then on.
-async fn stored_without_its_allergy(
+pub(super) async fn stored_without_its_allergy(
     queue: Option<Arc<Queue>>,
 ) -> Result<(Running, wiremock::MockServer), Box<dyn Error>> {
     let (running, names) = start_at_once(queue).await?;
@@ -42,8 +51,14 @@ async fn stored_without_its_allergy(
     Ok((running, names))
 }
 
+/// Has the CDR take what is sent for the record of [`OWN_EHR`] too.
+pub(super) async fn the_other_record_takes(running: &Running) {
+    let echo = (OTHERS, Echo::Losing(0));
+    mount_echo_of(&running.cdr, OWN_EHR, echo, Duration::ZERO).await;
+}
+
 /// Returns what was sent for the record of [`OWN_EHR`].
-async fn in_the_other_record(running: &Running) -> Vec<Vec<u8>> {
+pub(super) async fn in_the_other_record(running: &Running) -> Vec<Vec<u8>> {
     let path = format!("/ehr/{OWN_EHR}/contribution");
     running.requests("POST", &path).await
 }
@@ -106,6 +121,89 @@ async fn a_message_stored_whole_is_taken_again_whatever_record_the_number_names(
     assert_eq!("AA", code, "{errors:?}");
     let others = in_the_other_record(&running).await.len();
     assert_eq!(0, others, "nothing in the record of the other one");
+    assert_eq!(before, stored(&running).await?);
+    running.stop().await
+}
+
+/// Has the number of the patient name the record of somebody else, who has the allergy of
+/// [`first_message`] from the same sender. The queue lists what is missing of the patient.
+async fn an_allergy_of_the_next_one(queue: Option<Arc<Queue>>) -> Result<(), Box<dyn Error>> {
+    let (running, _names) = stored_without_its_allergy(queue.clone()).await?;
+    let before = stored(&running).await?;
+    the_other_one_has_it(&running).await?;
+    let moved = undoing(&running, PATIENT).await;
+    moved.store(true, Ordering::SeqCst);
+    for _ in 0..2 {
+        let (code, errors) = send(&running, &first_message()).await?;
+        assert_eq!("AE", code, "{errors:?}");
+        let first = errors.first().ok_or("told")?;
+        assert!(first.contains("names another record now"), "{first}");
+        let others = in_the_other_record(&running).await.len();
+        assert_eq!(1, others, "their own message alone");
+        assert_eq!(before, stored(&running).await?, "nor in the first record");
+        if let Some(queue) = &queue {
+            let one = entry(queue, "allergy-refused").await?;
+            assert_eq!(State::NeedsDecision, one.state, "it is missing still");
+            entry(queue, "number-names-another-record").await?;
+        }
+    }
+
+    moved.store(false, Ordering::SeqCst);
+    let (code, errors) = send(&running, &first_message()).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let sent = last(&running).await?.to_string();
+    assert!(sent.contains("\"1001\""), "{sent}");
+    if let Some(queue) = &queue {
+        let one = entry(queue, "allergy-refused").await?;
+        assert_eq!(State::Resolved, one.state, "it is stored now");
+    }
+    running.stop().await
+}
+
+/// Has the person of [`OWN_EHR`] admitted, under a number of their own, with the allergy of
+/// [`first_message`].
+async fn the_other_one_has_it(running: &Running) -> Result<(), Box<dyn Error>> {
+    the_other_record_takes(running).await;
+    let number = "synthetic-subject-0002";
+    let theirs = undoing(running, number).await;
+    theirs.store(true, Ordering::SeqCst);
+    let admitted = (first_message().replace(PATIENT, number))
+        .replace("M-1", "N-1")
+        .replace("VISIT-1", "VISIT-2");
+    let (code, errors) = send(running, &admitted).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let sent = in_the_other_record(running).await;
+    let sent = String::from_utf8_lossy(sent.first().ok_or("a contribution")?);
+    assert!(sent.contains("\"1001\""), "{sent}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_allergy_of_the_next_one_with_the_number_closes_no_entry() -> Result<(), Box<dyn Error>>
+{
+    an_allergy_of_the_next_one(None).await?;
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let postgres = containers::postgres().await?;
+    let store = crate::store::open(postgres.url()).await?;
+    an_allergy_of_the_next_one(Some(Arc::new(Queue::new(store.pool().clone())))).await
+}
+
+/// Both persons have the allergy, and the first message has nothing left to store.
+#[tokio::test]
+async fn a_message_stored_whole_is_taken_again_beside_the_allergy_of_the_next_one()
+-> Result<(), Box<dyn Error>> {
+    let (running, _names) = start_at_once(None).await?;
+    let (code, errors) = send(&running, &first_message()).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    let before = stored(&running).await?;
+    the_other_one_has_it(&running).await?;
+    let moved = undoing(&running, PATIENT).await;
+    moved.store(true, Ordering::SeqCst);
+    let (code, errors) = send(&running, &first_message()).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(1, in_the_other_record(&running).await.len());
     assert_eq!(before, stored(&running).await?);
     running.stop().await
 }

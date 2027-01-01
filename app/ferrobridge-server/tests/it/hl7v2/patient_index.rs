@@ -21,6 +21,7 @@ use ferrobridge_server::identity::death::DeathRecord;
 use ferrobridge_server::identity::placed::{self, Issuer, Key, Record};
 use ferrobridge_server::inbound::store::{InboxStore, WorkKey};
 use ferrobridge_server::sources::Sources;
+use ferrobridge_server::store::Store;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -34,37 +35,39 @@ const DIED: &str = "20260925140000+0200";
 const DIED_AT: &str = "2026-09-25T14:00:00+02:00";
 
 /// The face with an intake whose events no worker applies.
-struct Desk {
+pub(super) struct Desk {
     /// The face.
-    running: Running,
+    pub(super) running: Running,
     /// The intake.
-    inbox: InboxStore,
+    pub(super) inbox: InboxStore,
     /// What a person has to look at.
-    queue: Arc<Queue>,
+    pub(super) queue: Arc<Queue>,
     /// The senders the face knows.
-    sources: Arc<Sources>,
-    /// The state store and its secrets, held so they stay.
+    pub(super) sources: Arc<Sources>,
+    /// The state store.
+    pub(super) store: Store,
+    /// Its database and its secrets, held so they stay.
     _state: Box<dyn std::any::Any + Send>,
 }
 
 /// One message about the patient, recorded at a minute after 14:00.
 #[derive(Clone, Copy)]
-struct Adt<'a> {
+pub(super) struct Adt<'a> {
     /// The trigger.
-    event: &'a str,
+    pub(super) event: &'a str,
     /// The minute, which is also its number.
-    minute: u8,
+    pub(super) minute: u8,
     /// PID-7 and PID-8, and what follows them.
-    born: &'a str,
+    pub(super) born: &'a str,
     /// PID-29 and PID-30.
-    died: &'a str,
+    pub(super) died: &'a str,
     /// PV1-19.
-    visit: &'a str,
+    pub(super) visit: &'a str,
 }
 
 impl Desk {
     /// Starts the face, `None` without the harness.
-    async fn open() -> Result<Option<Self>, Box<dyn Error>> {
+    pub(super) async fn open() -> Result<Option<Self>, Box<dyn Error>> {
         let Some((postgres, store)) = crate::store::sealed_store().await? else {
             return Ok(None);
         };
@@ -101,7 +104,8 @@ impl Desk {
             inbox,
             queue,
             sources,
-            _state: Box::new((postgres, store, secrets)),
+            store,
+            _state: Box::new((postgres, secrets)),
         }))
     }
 
@@ -139,7 +143,7 @@ impl Desk {
 
     /// Returns the record the newest event of the patient carries, with how many
     /// events moved the patient.
-    async fn handed(&self) -> Result<(i64, Value), Box<dyn Error>> {
+    pub(super) async fn handed(&self) -> Result<(i64, Value), Box<dyn Error>> {
         let (source_id, tenant, generation): (Uuid, String, i64) = sqlx::query_as(
             "SELECT source_id, tenant, generation FROM inbound_work WHERE entity_key = $1",
         )
@@ -158,7 +162,7 @@ impl Desk {
 }
 
 /// An update that names everything but the death.
-const UPDATE: Adt<'static> = Adt {
+pub(super) const UPDATE: Adt<'static> = Adt {
     event: "A08",
     minute: 20,
     born: "19800101|M",
@@ -476,7 +480,7 @@ async fn a_death_older_than_its_denial_is_told_and_not_taken() -> Result<(), Box
 
 impl Adt<'_> {
     /// Returns the message.
-    fn message(self) -> String {
+    pub(super) fn message(self) -> String {
         let Self {
             event,
             minute,
@@ -681,4 +685,46 @@ async fn an_update_older_than_the_last_one_is_told_at_its_time() -> Result<(), B
     let (events, _) = desk.handed().await?;
     assert_eq!(1, events, "it moves nothing");
     desk.running.stop().await
+}
+
+/// A refused message of another person has the index asked whose the number is. The death it states
+/// is of that person alone, also when one thing differs: it never goes with the next message of the
+/// patient who has the number, and a message sent again before the answer is refused again.
+#[tokio::test]
+async fn a_death_of_another_person_never_goes_with_the_next_message_of_the_holder()
+-> Result<(), Box<dyn Error>> {
+    for (event, given) in [("A08", "Bo"), ("A31", "Bo"), ("A03", "Bo"), ("A31", "Sam")] {
+        let Some(desk) = Desk::open().await? else {
+            return Ok(());
+        };
+        let of = format!("{event} of {given}");
+        desk.running.number_is_of((given, "1951-07-23"), 1).await;
+        super::index_decides::mount_statement(&desk.running.cdr).await;
+        let died = Adt {
+            event,
+            died: "|Y",
+            ..UPDATE
+        };
+        for time in ["first", "again"] {
+            let ack = desk.send(died).await?;
+            assert!(ack.contains("MSA|AE"), "{of}, {time}: {ack}");
+        }
+        let (events, patient) = desk.handed().await?;
+        assert_eq!(1, events, "{of}: it is asked once");
+        assert_eq!(json!(true), patient["deceasedBoolean"], "{of}");
+        let holder = Adt {
+            minute: 30,
+            ..UPDATE
+        };
+        let holder = holder.message().replace("^Sam^", &format!("^{given}^"));
+        let holder = holder.replace("|19800101|", "|19510723|");
+        let ack = desk.running.send(holder.as_bytes()).await?;
+        assert!(ack.contains("MSA|AA"), "{of}: {ack}");
+        let (events, patient) = desk.handed().await?;
+        assert_eq!(2, events, "{of}");
+        assert_eq!(json!("1951-07-23"), patient["birthDate"], "{of}");
+        assert_eq!(Value::Null, patient["deceasedBoolean"], "{of}: they live");
+        desk.running.stop().await?;
+    }
+    Ok(())
 }

@@ -185,7 +185,7 @@ pub(super) struct Resolved<P> {
     /// The person.
     pub(super) person: P,
     /// The patient number the composition is recorded under, when it is.
-    pub(super) number: Option<ihe_iti::pixm::identifier::SourceIdentifier>,
+    pub(super) number: Option<crate::identity::came::CameUnder>,
 }
 
 /// How the subject of an entry is resolved: a delivery asks for its

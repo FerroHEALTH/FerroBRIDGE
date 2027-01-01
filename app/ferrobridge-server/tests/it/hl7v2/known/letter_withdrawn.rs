@@ -242,8 +242,36 @@ async fn of_two_letters_under_one_number_none_is_deleted_or_changed() -> Result<
         .delete(ehr, rows[0][1].as_str().ok_or("a version")?)
         .await?;
     let again = later(&letter("M-6", "DI", "CA"));
-    refused(&record, &again, "also when only one of them is left").await?;
+    refused(&record, &again, "A cancel is refused then too").await?;
     assert_eq!(rows[1..], record.rows(query).await?);
+    let stands = rows[1][1].as_str().ok_or("a version")?;
+    let left = stands.split("::").next().ok_or("a container")?;
+    let open = listed(&queue).await?;
+    let names_it = format!("only {left} still stands");
+    assert!(
+        open.iter().any(|one| one.reason.contains(&names_it)),
+        "the entry names the letter that a cancel may mean"
+    );
+
+    // A new version is about the one that is left, and a person is told.
+    let next = later(&letter("M-7", "LA", "AV"));
+    let (code, warnings) = record.answered(&next).await?;
+    assert_eq!("AA", code, "{warnings:?}");
+    let is_told = |one: &String| one.contains("only one of them was not deleted");
+    assert!(warnings.iter().any(is_told), "{warnings:?}");
+    let now = record.rows(query).await?;
+    assert_eq!(1, now.len(), "{now:?}");
+    let version = now[0][1].as_str().ok_or("a version")?;
+    assert!(
+        version.starts_with(left) && version.ends_with("::2"),
+        "{version}"
+    );
+    let open = listed(&queue).await?;
+    let mut once = open
+        .iter()
+        .filter(|one| one.reason_code == "document-number-stands-once");
+    let entry = once.next().ok_or("an entry")?;
+    assert!(entry.reason.contains(left), "{}", entry.reason);
     drop(merge);
     record.serving.stop().await
 }
@@ -466,6 +494,24 @@ async fn a_letter_that_comes_after_its_cancel_is_left_to_a_person() -> Result<()
     assert_ne!(State::Resolved, entry.state);
 
     let (code, errors) = record.answered(&cancel).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(record.held().await?, NONE);
+    record.serving.stop().await
+}
+
+/// Its deletion makes nothing current again: openEHR RM development Common, 6.3.1.2, an inactive
+/// item "may be deleted at any time" (#3867).
+#[tokio::test]
+async fn a_cancelled_letter_that_is_marked_inactive_leaves_the_record() -> Result<(), Box<dyn Error>>
+{
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let (code, errors) = record.answered(&letter("M-1", "LA", "AV")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    record.stored_as((SAID[0], SAID[0]), "800").await?;
+    assert_eq!(StatusCode::NOT_FOUND, record.given(NUMBER).await?);
+    let (code, errors) = record.answered(&later(&letter("M-2", "LA", "CA"))).await?;
     assert_eq!("AA", code, "{errors:?}");
     assert_eq!(record.held().await?, NONE);
     record.serving.stop().await

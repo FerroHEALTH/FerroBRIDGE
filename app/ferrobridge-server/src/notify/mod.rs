@@ -8,8 +8,9 @@
 //! [`EVERY`], reads what happened ([`watch`]): records a mapping refused
 //! beyond [`REFUSALS_IN_AN_HOUR`] within an hour, each change-feed event or
 //! inbound item parked after its last try, each OMOP ETL run that ended with
-//! refusals, and each connection whose last [`DOWN_IN_A_ROW`] checks
-//! failed. A message names its event, the bridge, counts, lanes and ids,
+//! refusals, each connection whose last [`DOWN_IN_A_ROW`] checks
+//! failed, and each refused message after which a withdrawn result can still
+//! stand. A message names its event, the bridge, counts, lanes and ids,
 //! never a clinical value. A message reaches every destination before it is
 //! recorded as sent, so one a destination refused is sent again on the next
 //! pass, to every destination. No specification governs notifications: our
@@ -88,6 +89,9 @@ pub enum Event {
     RunRefusals,
     /// A connection failed its last checks in a row.
     ConnectionDown,
+    /// A message was refused after which a result that its laboratory withdrew can still stand
+    /// in the record.
+    WithdrawalRefused,
     /// An operator asked for a test message.
     Test,
 }
@@ -101,6 +105,7 @@ impl Event {
             Self::Parked => "parked",
             Self::RunRefusals => "run-refusals",
             Self::ConnectionDown => "connection-down",
+            Self::WithdrawalRefused => "withdrawal-refused",
             Self::Test => "test",
         }
     }
@@ -115,6 +120,7 @@ impl Event {
             Self::Parked => events.parked,
             Self::RunRefusals => events.run_refusals,
             Self::ConnectionDown => events.connection_down,
+            Self::WithdrawalRefused => events.withdrawal_refused,
             Self::Test => true,
         }
     }
@@ -150,6 +156,8 @@ pub struct Notifier {
     pool: sqlx::PgPool,
     /// The connections' last checks.
     checks: Arc<crate::connections::Checks>,
+    /// How long the intake keeps the record of a message that waits for a person.
+    kept: Option<Duration>,
 }
 
 /// Why the notifier could not be built.
@@ -181,7 +189,15 @@ impl Notifier {
             http,
             pool: store.pool().clone(),
             checks,
+            kept: None,
         })
+    }
+
+    /// Returns this notifier over an intake that keeps the record of a message that waits for a
+    /// person as long as `kept`, `None` without an intake.
+    #[must_use]
+    pub fn with_kept(self, kept: Option<Duration>) -> Self {
+        Self { kept, ..self }
     }
 
     /// Returns a message of `event` with `summary` and `facts`, from the

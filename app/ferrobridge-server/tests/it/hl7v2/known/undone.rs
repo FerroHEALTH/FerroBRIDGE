@@ -200,7 +200,7 @@ async fn a_letter_of_another_person_is_not_changed_before_the_check() -> Result<
 #[tokio::test]
 async fn a_dose_beside_that_of_another_person_waits_and_the_rest_is_stored()
 -> Result<(), Box<dyn Error>> {
-    const WHY: &str = "belongs to another person";
+    const WHY: &str = "another person's now";
     let running = start(VACCINATIONS).await?;
     let undone = undoing(&running, PATIENT).await;
     let answer = send(&running, &vxu("M-1", &[("V-1", &[INFLUENZA])])).await?;

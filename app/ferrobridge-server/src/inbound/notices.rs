@@ -5,7 +5,8 @@
 //!
 //! A patient is one when the source states another given name or birth date than the identity
 //! source had, and when the identity source answers the feed with a warning (`PIXm` 3.1.0
-//! §2:3.104.4.1.4 leaves the answer to FHIR R4). The registration is applied all the same, so
+//! §2:3.104.4.1.4 leaves the answer to FHIR R4), and when the last day the source states of their
+//! number is over and the identity source names nobody by it. The registration is applied all the same, so
 //! this is a list to look through and no failure: a hospital names newborns and corrects names
 //! every day. No specification governs it: our own design.
 
@@ -90,28 +91,58 @@ fn named(name: &str) -> Result<NoticeKind, sqlx::Error> {
 impl InboxStore {
     /// Records that the patient of the item `key` was changed as `kind` says.
     ///
-    /// It stays when a later event changes nothing, since nobody may have looked yet.
+    /// It stays when a later event changes nothing, since nobody may have looked yet. Returns
+    /// whether it was not recorded before.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
-    pub(super) async fn changed(&self, key: &WorkKey, kind: NoticeKind) -> Result<(), sqlx::Error> {
-        sqlx::query(
+    pub(super) async fn changed(
+        &self,
+        key: &WorkKey,
+        kind: NoticeKind,
+    ) -> Result<bool, sqlx::Error> {
+        sqlx::query_scalar(
             "INSERT INTO index_notice (source_id, tenant, entity_key, kind) \
              VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (source_id, tenant, entity_key, kind) DO UPDATE SET seen_at = now()",
+             ON CONFLICT (source_id, tenant, entity_key, kind) DO UPDATE SET seen_at = now() \
+             RETURNING xmax = 0",
         )
         .bind(key.source_id)
         .bind(&key.tenant)
         .bind(&key.entity)
         .bind(kind.as_str())
+        .fetch_one(self.pool())
+        .await
+    }
+
+    /// Takes back that the patient of the item `key` was changed as `kinds` say, since the patient
+    /// index refused it.
+    ///
+    /// # Errors
+    /// Returns [`sqlx::Error`] when the statement fails.
+    pub(super) async fn unchanged(
+        &self,
+        key: &WorkKey,
+        kinds: &[NoticeKind],
+    ) -> Result<(), sqlx::Error> {
+        let kinds: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
+        sqlx::query(
+            "DELETE FROM index_notice \
+             WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND kind = ANY($4)",
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .bind(kinds)
         .execute(self.pool())
-        .await?;
-        Ok(())
+        .await
+        .map(drop)
     }
 
     /// Records the `kinds` of the warnings of the newest feed of the item `key`.
     ///
-    /// A number or a link that is kept now is no longer listed. A warning about the patient as
+    /// A number or a link that is kept now is no longer listed, and neither is a last day, which is
+    /// listed again when it is still over. A warning about the patient as
     /// a whole stays, as [`Self::changed`] does.
     ///
     /// # Errors
@@ -125,7 +156,7 @@ impl InboxStore {
         sqlx::query(
             "WITH kept AS (DELETE FROM index_notice \
                WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 \
-                 AND kind IN ('number', 'link') AND kind <> ALL($4)) \
+                 AND kind IN ('number', 'link', 'last-day') AND kind <> ALL($4)) \
              INSERT INTO index_notice (source_id, tenant, entity_key, kind) \
              SELECT $1, $2, $3, kind FROM unnest($4::text[]) AS kind \
              ON CONFLICT (source_id, tenant, entity_key, kind) \

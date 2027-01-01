@@ -208,6 +208,7 @@ pub(super) mod tests {
             block: unit.kin.block.clone(),
             own_time: unit.kin.own_time.clone(),
             set_in: None,
+            is_beside: false,
             nodes: Vec::new(),
         });
         let time = order.units.first().and_then(|unit| unit.measured.clone());

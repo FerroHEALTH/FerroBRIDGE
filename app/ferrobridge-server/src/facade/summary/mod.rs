@@ -51,6 +51,7 @@ use eehrxf::mapping::Mapping;
 use eehrxf::mapping::MappingError;
 use eehrxf::mappings::EPS;
 use eehrxf::record::Gathered;
+use eehrxf::record::Why;
 use eehrxf::terminology::translation::Binding;
 use eehrxf::terminology::translation::MYHEALTH_EU_CORE;
 use ferrobridge_validator::set::PackageSet;
@@ -452,7 +453,7 @@ async fn gathered(
     person: &Person,
 ) -> Result<Gathered, Refusal> {
     let mut compositions = Vec::new();
-    let mut drafts = Vec::new();
+    let (mut drafts, mut inactive) = (Vec::new(), Vec::new());
     let mut rewritten = Vec::new();
     for pseudonym in person.pseudonyms() {
         let held = ehr::known(client, facade.store(), pseudonym)
@@ -465,11 +466,13 @@ async fn gathered(
             let record = record::compositions(client, &ehr).await?;
             compositions.extend(record.compositions);
             drafts.extend(record.drafts);
+            inactive.extend(record.inactive);
             rewritten.extend(record.rewritten);
         }
     }
     let mut gathered = eehrxf::record::gather(&compositions);
-    gathered.leave_out(&drafts);
+    gathered.leave_out(&drafts, Why::Draft);
+    gathered.leave_out(&inactive, Why::Inactive);
     gathered.being_rewritten(&rewritten);
     Ok(gathered)
 }

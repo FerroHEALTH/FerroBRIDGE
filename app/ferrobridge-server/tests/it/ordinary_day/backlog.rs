@@ -11,6 +11,7 @@ use ferrobridge_testkit::containers;
 use serde_json::json;
 
 use super::hospital::{self, Hospital, PAUSE, WAIT};
+use super::one_question::index_decides;
 use super::removed::{LETTER, VISIT, landed, of, pid, registration, result, taken};
 
 /// A merge right behind the registrations of its two patients, eight times, each followed by a
@@ -71,13 +72,18 @@ async fn a_message_right_behind_the_registration_waits_for_it() -> Result<(), Bo
 
 /// Waits until the failures queue asks whose `number` it is.
 async fn asked_about(hospital: &Hospital, number: &str) -> Result<(), Box<dyn Error>> {
+    let code = if index_decides(hospital).await {
+        "waits-for-the-patient-index"
+    } else {
+        "number-of-another-person"
+    };
     let deadline = tokio::time::Instant::now() + WAIT;
     loop {
         let queue = hospital.operator("failures?lane=inbound").await?;
         let entries = queue["failures"].as_array().ok_or("the entries")?;
-        let is_asked = entries.iter().any(|entry| {
-            entry["record"] == number && entry["reason_code"] == "number-of-another-person"
-        });
+        let is_asked = entries
+            .iter()
+            .any(|entry| entry["record"] == number && entry["reason_code"] == code);
         if is_asked {
             return Ok(());
         }

@@ -36,6 +36,7 @@ use crate::identity::ExternalResourceId;
 use crate::identity::FhirResourceId;
 use crate::identity::PersonId;
 use crate::identity::cache::{Bounded, IdentityCopy, Rows, SealedPerson};
+use crate::identity::came::{CameUnder, RecordOf};
 use crate::identity::derive::DERIVATION;
 use crate::identity::record::CommittedSource;
 use crate::identity::record::CompositionBinding;
@@ -259,13 +260,19 @@ impl Store for StateStore {
     }
 
     async fn asked_whose(&self, number: &SourceIdentifier) -> Result<Option<Asked>, StoreError> {
-        let named = [(number.system(), number.value().expose_secret())];
-        let standing = InboxStore::new(self.pool.clone()).standing(&named).await;
-        let standing = standing.map_err(|source| StoreError::Database {
+        let named = (number.system(), number.value().expose_secret());
+        let database = |source| StoreError::Database {
             source: Box::new(source),
-        })?;
-        Ok(match standing {
-            Standing::None | Standing::Applied => None,
+        };
+        // First, since what the index keeps is on its way each time it is sent again.
+        let asked = crate::failures::same_patient::asked_whose(&self.pool, named).await;
+        let asked = asked.map_err(database)?;
+        if matches!(asked, Some(Asked::Nobody | Asked::InTheIndex)) {
+            return Ok(asked);
+        }
+        let standing = InboxStore::new(self.pool.clone()).standing(&[named]).await;
+        Ok(match standing.map_err(database)? {
+            Standing::None | Standing::Applied => asked,
             Standing::Coming => Some(Asked::Coming),
             Standing::Parked(_) => Some(Asked::Here),
         })
@@ -281,11 +288,35 @@ impl Store for StateStore {
     async fn record_number(
         &self,
         binding: &CompositionBinding,
-        number: &SourceIdentifier,
+        number: &CameUnder,
     ) -> Result<(), StoreError> {
         let sealed = numbers::Sealed::new(&self.numbers, number)?;
         let mut connection = self.pool.acquire().await?;
         numbers::record(&mut connection, binding, &sealed).await
+    }
+
+    async fn whose(
+        &self,
+        versioned_object_uid: &str,
+        person: &PersonId,
+    ) -> Result<RecordOf, StoreError> {
+        let (namespace, digest) = self.person_key(person);
+        let (is_own, was_joined): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS (SELECT FROM composition_number c JOIN person_ehr p USING (ehr_id) \
+               WHERE c.versioned_object_uid = $1 AND p.namespace = $2 AND p.id_hmac = $3), \
+             EXISTS (SELECT FROM composition_number \
+               WHERE versioned_object_uid = $1 AND $3 = ANY(joined))",
+        )
+        .bind(versioned_object_uid)
+        .bind(&namespace)
+        .bind(&digest)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(match (is_own, was_joined) {
+            (true, _) => RecordOf::Own,
+            (false, true) => RecordOf::Joined,
+            (false, false) => RecordOf::Another,
+        })
     }
 
     async fn numbered(
@@ -831,8 +862,11 @@ mod tests {
         assert!(refused(&map.committed(&source).await));
         let number = SourceIdentifier::new("urn:oid:2.999.1", "n-1".into()).expect("a number");
         assert!(refused(&map.numbers_of("u").await));
+        assert!(refused(&map.whose("u", &person).await));
         assert!(refused(&map.asked_whose(&number).await));
-        assert!(refused(&map.record_number(&binding, &number).await));
+        assert!(refused(
+            &map.record_number(&binding, &number.clone().into()).await
+        ));
         for of in [
             NumbersOf::Composition("u"),
             NumbersOf::Ehr("e"),

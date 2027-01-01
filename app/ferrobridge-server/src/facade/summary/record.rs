@@ -22,6 +22,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use openehr_base::v1_3::base_types::identification::uid_based_id::UidBasedId;
 use openehr_its::rest::generated::ehr::client::CompositionGetOutcome;
 use openehr_its::rest::generated::query::AdhocQueryExecute;
+use openehr_term::codes::VersionLifecycleState;
 
 use super::bad_gateway;
 use super::internal;
@@ -35,7 +36,7 @@ use crate::facade::handlers::write;
 use crate::facade::reply::Refusal;
 use crate::facade::status;
 
-/// The current compositions of one EHR that are no draft and hold an entry of
+/// The current compositions of one EHR that are no draft, are not inactive and hold an entry of
 /// the classes a summary lists.
 // NOTE: AQL 1.1.0 §6 `versionPredicate`: under `VERSION [LATEST_VERSION]` no superseded or deleted
 // version is read.
@@ -44,6 +45,7 @@ CONTAINS (EVALUATION x OR INSTRUCTION y OR ACTION z) \
 WHERE e/ehr_id/value = $ehr_id \
 AND v/lifecycle_state/defining_code/code_string != '553' \
 AND v/lifecycle_state/defining_code/code_string != '801' \
+AND v/lifecycle_state/defining_code/code_string != '800' \
 ORDER BY v/uid/value";
 
 /// The rows one page of [`QUERY`] asks for.
@@ -57,9 +59,10 @@ pub(super) struct Record {
     /// Every composition a summary can list an entry of, the finished version
     /// below a draft among them.
     pub(super) compositions: Vec<serde_json::Value>,
-    /// The drafts with no finished version below them, which the summary
-    /// names and does not list.
+    /// The drafts with no finished version below them, which the summary names and does not list.
     pub(super) drafts: Vec<serde_json::Value>,
+    /// The ones marked as no longer valid for use, which the summary names and does not list.
+    pub(super) inactive: Vec<serde_json::Value>,
     /// Each finished version listed that a later draft stands over, with that
     /// draft.
     pub(super) rewritten: Vec<Vec<serde_json::Value>>,
@@ -90,7 +93,7 @@ pub(super) async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<R
         crate::facade::handlers::search::every_row(client, request, &keyset, page),
         async { drafts_in(client, ehr_id).await.map_err(draft::refusal) },
     )?;
-    let mut below = finished_below(client, &drafts)
+    let mut below = finished_below(client, drafts.iter().map(|(draft, _)| draft))
         .await
         .map_err(draft::refusal)?;
     let mut versions = Vec::with_capacity(rows.len());
@@ -102,13 +105,14 @@ pub(super) async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<R
             .ok_or_else(|| bad_gateway("the CDR answered a row with no version uid"))?;
         versions.push(version);
     }
-    let (mut alone, mut over) = (Vec::new(), Vec::new());
-    for one in drafts {
+    let (mut alone, mut over, mut inactive) = (Vec::new(), Vec::new(), Vec::new());
+    for (one, state) in drafts {
         match below.remove(one.value()) {
             Some(finished) => {
                 versions.push(finished);
                 over.push(one);
             }
+            None if state == VersionLifecycleState::Inactive => inactive.push(one),
             None => alone.push(one),
         }
     }
@@ -130,6 +134,7 @@ pub(super) async fn compositions(client: &CdrClient, ehr_id: &EhrId) -> Result<R
     Ok(Record {
         compositions,
         drafts: read_all(client, ehr_id, alone).await?,
+        inactive: read_all(client, ehr_id, inactive).await?,
         rewritten,
     })
 }
@@ -198,8 +203,8 @@ mod tests {
     use super::QUERY;
 
     #[test]
-    fn the_summary_query_leaves_every_draft_out() {
-        for state in crate::cdr::drafts::DRAFT {
+    fn the_summary_query_leaves_every_draft_and_inactive_version_out() {
+        for state in crate::cdr::drafts::WITHHELD {
             let clause = format!("code_string != '{}'", state.code());
             assert!(QUERY.contains(&clause), "{QUERY}");
         }

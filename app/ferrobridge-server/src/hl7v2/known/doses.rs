@@ -268,7 +268,7 @@ fn of_one_day(one: &Dose, other: &Dose) -> bool {
 
 /// Whether `held` and `said` say the same under no two numbers, and without a
 /// day under one number or under none.
-fn same(held: &Dose, said: &Dose) -> bool {
+pub(super) fn same(held: &Dose, said: &Dose) -> bool {
     let one_number = held.number == said.number
         || (said.is_dated() && (held.number.is_none() || said.number.is_none()));
     one_number && held.content == said.content

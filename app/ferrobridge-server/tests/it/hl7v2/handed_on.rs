@@ -33,7 +33,7 @@ const OTHER_EHR: &str = "0c1d2e3f-0000-4000-8000-00000000000e";
 
 /// A result with an order of its own, by its number `count`, of the patient `given`, born on
 /// `birth`.
-fn result(count: u8, (given, birth): (&str, &str)) -> Result<Vec<u8>, Box<dyn Error>> {
+pub(super) fn result(count: u8, (given, birth): (&str, &str)) -> Result<Vec<u8>, Box<dyn Error>> {
     let text = String::from_utf8(oru_r01(&format!("MSG-ON-{count}")))?;
     let text = text
         .replace("Synthetic^Sam^", &format!("Synthetic^{given}^"))
@@ -156,7 +156,7 @@ async fn the_result_of_the_next_holder_goes_to_their_own_record() -> Result<(), 
 }
 
 #[tokio::test]
-async fn a_result_without_a_name_or_a_birth_date_asks_for_the_pseudonym_once_more()
+async fn a_result_without_a_name_or_a_birth_date_asks_who_has_the_number()
 -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {
         return Ok(());
@@ -172,7 +172,8 @@ async fn a_result_without_a_name_or_a_birth_date_asks_for_the_pseudonym_once_mor
         .enumerate()
     {
         assert_eq!(Some("AA"), keeping.answers(count, named).await?.as_deref());
-        let asked = (who, pseudonym + more + 1);
+        // The pseudonym is of whom the index names, so it is not asked for once more.
+        let asked = (who + more + 1, pseudonym);
         assert_eq!(asked, keeping.asked().await, "one question for {count}");
     }
     let asked = keeping.asked().await;

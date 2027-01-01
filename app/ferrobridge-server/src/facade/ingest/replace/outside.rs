@@ -44,11 +44,11 @@ use crate::facade::engine;
 use crate::facade::engine::entry::Entry;
 use crate::facade::ingest::Ingest;
 use crate::facade::ingest::Refused;
-use crate::facade::ingest::Revision;
 use crate::facade::ingest::binding::canonical_as;
 use crate::facade::ingest::order::just_written;
 use crate::facade::ingest::providers::implied;
 use crate::facade::ingest::refusal::engine_refusal;
+use crate::facade::ingest::revision::Revision;
 use crate::facade::programs::Loaded;
 use crate::terminology::failed_upstream;
 

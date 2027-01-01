@@ -15,25 +15,28 @@ use super::event::Change;
 use super::store::{Claimed, InboxStore, WorkKey};
 use crate::store::claim::{Claim, millis};
 
-/// The claim of due work items: pending items whose time has come, and
-/// running items whose lease ran out.
+/// The claim of due work items: pending items whose time has come, running items whose lease ran
+/// out, and parked items the patient index is asked about again.
 static WORK: LazyLock<String> = LazyLock::new(|| {
     Claim {
         table: "inbound_work",
         keys: &["source_id", "tenant", "entity_key"],
         due: "(state = 'pending' AND next_at <= now()) \
-              OR (state = 'running' AND leased_until < now())",
+              OR (state = 'running' AND leased_until < now()) \
+              OR (state = 'parked' AND looks_again_at <= now())",
         order: "next_at",
         limit: "$3",
         mark: "state = 'running', holder = $1, \
-               leased_until = now() + $2 * interval '1 millisecond', updated_at = now()",
+               leased_until = now() + $2 * interval '1 millisecond', merges_in = NULL, \
+               merges_into = NULL, updated_at = now()",
         returning: "claimed.source_id, claimed.tenant, claimed.entity_key, \
                     claimed.generation, claimed.change, claimed.attempts, \
-                    claimed.event_id",
+                    claimed.event_id, \
+                    (extract(epoch FROM now() - claimed.index_asked_at) * 1000)::bigint AS kept_ms",
     }
     .statement_with_time(
         "taken.source_id, taken.tenant, taken.entity_key, taken.generation, taken.change, \
-         taken.attempts, taken.event_id",
+         taken.attempts, taken.event_id, taken.kept_ms",
     )
 });
 
@@ -47,6 +50,7 @@ type ClaimedRow = (
     Option<String>,
     Option<i32>,
     Option<Uuid>,
+    Option<i64>,
 );
 
 /// What a claim took.
@@ -60,8 +64,8 @@ pub struct Taken {
 
 impl InboxStore {
     /// Claims at most `limit` due items for `holder` until `lease` passes:
-    /// pending items whose time has come, and running items whose lease ran
-    /// out.
+    /// pending items whose time has come, running items whose lease ran out, and
+    /// parked items the patient index is asked about again.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.
@@ -82,7 +86,7 @@ impl InboxStore {
             .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
         let items = rows.into_iter().filter_map(|row| {
             // The one row of a claim that took nothing has no columns of an item.
-            let (_, source_id, tenant, entity, generation, change, attempts, event) = row;
+            let (_, source_id, tenant, entity, generation, change, attempts, event, kept) = row;
             Some(Claimed {
                 key: WorkKey {
                     source_id: source_id?,
@@ -97,6 +101,7 @@ impl InboxStore {
                 },
                 attempts: attempts?.unsigned_abs(),
                 event,
+                kept_for: kept.map(|kept| Duration::from_millis(kept.max(0).unsigned_abs())),
                 holder,
                 lease,
             })

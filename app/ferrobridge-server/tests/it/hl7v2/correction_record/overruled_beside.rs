@@ -21,13 +21,13 @@ use super::{CHLORIDE, Laboratory, Oru, POTASSIUM, SODIUM};
 const CHANGED: &str = "somebody else changed";
 
 /// What a client writes beside the value.
-const NOTE: &str = "Synthetic note of a client";
+pub(super) const NOTE: &str = "Synthetic note of a client";
 
 /// What the laboratory writes beside its result.
 const REMARK: &str = "Synthetic remark of the laboratory";
 
 /// The potassium alone, as the laboratory first reported it.
-const ALONE: Oru<'static> = Oru {
+pub(super) const ALONE: Oru<'static> = Oru {
     results: &[(POTASSIUM, "5.4", "F")],
     ..OBSERVED
 };
@@ -54,7 +54,7 @@ fn clear_times(value: &mut Value) {
 }
 
 /// Writes the note of the client into the `result`.
-fn annotate(result: &mut Value) {
+pub(super) fn annotate(result: &mut Value) {
     result["note"] = json!([{ "text": NOTE }]);
 }
 
@@ -69,7 +69,7 @@ fn flag(result: &mut Value) {
 
 impl Laboratory {
     /// Opens a laboratory that sent `first`, whose potassium a client changed with `edit`.
-    async fn open_edited(
+    pub(super) async fn open_edited(
         first: Oru<'_>,
         edit: fn(&mut Value),
     ) -> Result<Option<Self>, Box<dyn Error>> {
@@ -83,7 +83,7 @@ impl Laboratory {
 
     /// Returns the one report as the CDR has it, without its times: a fraction of a second can
     /// read as the value a case looks for.
-    async fn as_stored(&self) -> Result<String, Box<dyn Error>> {
+    pub(super) async fn as_stored(&self) -> Result<String, Box<dyn Error>> {
         let rows = self
             .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
             .await?;
@@ -199,6 +199,49 @@ async fn a_new_remark_of_the_laboratory_stands_beside_the_note_of_a_client()
     let stands = laboratory.as_stored().await?;
     assert!(stands.contains(REMARK), "{stands}");
     assert!(stands.contains(NOTE), "{stands}");
+    Ok(())
+}
+
+/// Every final message after the first leaves the note too, and only a correction takes it away.
+/// One with another remark in the place of the first is refused, as in any report.
+#[tokio::test]
+async fn a_second_addition_leaves_the_note_of_a_client_as_well() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
+        return Ok(());
+    };
+    let results: &[(&str, &str, &str)] = &[(POTASSIUM, "5.4", "F")];
+    for (control, minute, comment, flag, code) in [
+        ("ORU-2", 20, REMARK, "", "AA"),
+        ("ORU-3", 30, REMARK, "H", "AA"),
+        ("ORU-5", 32, "Another synthetic remark", "H", "AE"),
+    ] {
+        let remarked = Oru {
+            control,
+            minute,
+            comment,
+            ..next(results, "F")
+        };
+        let flagged = format!("|mmol/L||{flag}|||F|");
+        let message = remarked.message().replace("|mmol/L|||||F|", &flagged);
+        assert!(message.contains(&flagged), "{message}");
+        let ack = laboratory.answered(&message).await?;
+        assert!(ack.contains(&format!("MSA|{code}|")), "{ack}");
+        let stands = laboratory.as_stored().await?;
+        assert!(
+            stands.contains(REMARK) && stands.contains(NOTE),
+            "{control}: {stands}"
+        );
+        assert_eq!(code == "AA", ack.contains(CHANGED), "{ack}");
+    }
+    let corrects = Oru {
+        control: "ORU-4",
+        minute: 40,
+        ..next(&[(POTASSIUM, "5.4", "C")], "C")
+    };
+    let (code, ack) = laboratory.send(corrects).await?;
+    assert_eq!("AA", code, "{ack}");
+    assert!(!laboratory.as_stored().await?.contains(NOTE), "{ack}");
+    assert!(ack.contains(CHANGED), "the sender is told: {ack}");
     Ok(())
 }
 

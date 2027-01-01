@@ -47,7 +47,6 @@ use super::Placed;
 use super::Provenance;
 use super::Recorded;
 use super::Refused;
-use super::Revision;
 use super::Scope;
 use super::UnmappedEntries;
 use super::Update;
@@ -74,6 +73,7 @@ use super::refusal::refuse_all;
 use super::refusal::store_refusal;
 use super::refusal::stored_identifier;
 use super::replace::Sent;
+use super::revision::Revision;
 use super::single::writing_under;
 use super::whose::in_another_ehr;
 use super::withdrawal::aggregate;
@@ -737,7 +737,7 @@ impl Ingest<'_> {
     /// and the versions are read back.
     ///
     /// A message names its contribution itself ([`MessageKey::contribution`]).
-    /// When the answer is lost, or the CDR says it holds that uid, the
+    /// When the answer is lost, or the CDR says it holds that uid or a later version, the
     /// contribution is looked for, and one that is there was committed. A face that
     /// finishes a message from it ([`Self::finishing`]) gets it with the refusal, since
     /// other messages may have been stored between the two.
@@ -765,6 +765,9 @@ impl Ingest<'_> {
             Err(error) if error.upstream_status() == Some(StatusCode::PRECONDITION_FAILED) => {
                 // NOTE: ITS-REST 1.1.0, contribution_create, lists no 412; the reference CDR answers
                 // it for a version that is no longer the latest, as composition_update does.
+                if let Some(held) = self.held_already(ehr_id, provenance).await? {
+                    return Ok((held, Returned::Minimal));
+                }
                 let cause = if preceding.iter().any(Option::is_some) {
                     Cause::ChangedSince
                 } else {

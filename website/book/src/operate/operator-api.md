@@ -300,7 +300,8 @@ operator, the run and the run it retries.
 ## `GET /operator/failures`
 
 The failures queue: one entry per record a lane could not map or deliver,
-newest seen first. An OMOP ETL run adds each composition it refused, and each
+newest seen first. An open entry after which a result that its laboratory withdrew
+can still stand in the record comes before all others. An OMOP ETL run adds each composition it refused, and each
 refusal that names no composition once per mapping and reason, an `etl fhir` each
 resource it refused by its system and `type/id`, a
 change-feed consumer each event it parked, the inbound engine each work
@@ -313,11 +314,11 @@ more try. An entry names its `lane` (`omop-etl`, `fhir-facade`, `hl7v2`,
 `change-feed`, `inbound`, `patient-record`), the `record` by id, the `mapping`, a
 `reason_code` (`mapping-refused`, `resource-refused`, `record-unnamed`, `parked`, `reference-unfetched`,
 `terminology-failed`, `a-create-got-no-answer`, `message-refused`, `message-rejected`, `clinician-not-named`, `source-paused`, `version-not-read`, `death-not-registered`, `visit-unknown`, `visit-time-missing`, `visit-cancelled`, `visit-changed-since`, `visit-ends-before-start`, `visit-ended`, `visit-shared`, `visit-place-unnamed`, `visit-place-differs`, `visit-begins-at-its-end`, `visit-to-be-ended`, `visit-before-of-another-patient`, `death-still-stated`, `death-taken-back`, `death-in-visit`, `death-denied-since`, `death-not-in-index`, `patient-not-updated`, `patient-detail-lost`, `visit-not-in-record`, `visit-of-another-patient`,
-`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `an-earlier-message-gets-no-answer`, `may-stand-twice`, `left-out-at-first-delivery`, `differs-from-first-delivery`, `visit-not-withdrawn`, `document-empty`, `value-lost`, `file-type-unknown`, `file-encoding-unknown`, `file-unreadable`, `result-taken-back`, `changed-result-replaced`, `changed-result-stands`, `changed-result-unclear`, `changed-document-replaced`, `changed-document-unclear`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `organism-unclear`, `organism-renamed`, `organism-taken-back`, `organism-beside-final`, `organism-beside-earlier`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-absent-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `result-stands-twice`, `result-not-found-again`, `correction-unnumbered`, `correction-unclear`, `changed-while-stored`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
-`number-of-another-person`, `number-names-another-record`, `patient-index-without-patient-search`, `merge-awaits-registration`, `merge-older-than-applied`, `merge-behind-discarded`, `merge-number-in-question`, `merge-into-another-person`, `patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-awaits-decision`, `vaccination-date-left-out`, `test-map-unanswered`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `authority-without-universal-id`, `authority-id-of-wrong-type`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `patient-removed-at-source`, `draft-open`,
+`not-production`, `processing-id-missing`, `not-a-patient-specimen`, `message-number-reused`, `message-stored-in-part`, `an-earlier-message-is-not-finished`, `an-earlier-message-gets-no-answer`, `may-stand-twice`, `left-out-at-first-delivery`, `differs-from-first-delivery`, `visit-not-withdrawn`, `document-empty`, `document-number-stands-once`, `value-lost`, `file-type-unknown`, `file-encoding-unknown`, `file-unreadable`, `result-taken-back`, `changed-result-replaced`, `changed-result-stands`, `changed-result-unclear`, `changed-document-replaced`, `changed-document-unclear`, `withdrawn-copy-stands`, `result-withdrawn-before`, `withdrawal-without-original`, `withdrawal-unclear`, `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`, `withdrawal-changed-since`, `withdrawal-in-part`, `organism-unclear`, `organism-renamed`, `organism-taken-back`, `organism-beside-final`, `organism-beside-earlier`, `result-group-unstored`, `result-already-final`, `correction-older`, `result-status-alone`, `result-pending-with-value`, `result-absent-with-value`, `result-status-missing`, `report-status-missing`, `pending-text-not-stored`, `verified-part-replaced`, `result-value-left-out`, `result-stands-twice`, `result-not-found-again`, `correction-unnumbered`, `correction-unclear`, `changed-while-stored`, `correction-ambiguous`, `correction-other-patient`, `correction-original-gone`, `correction-other-collection`, `correction-other-measurement`, `correction-in-part`, `result-still-final`, `correction-original-unfound`, `order-busy`, `document-event-not-taken`, `patient-not-registered`, `patient-being-registered`, `registration-parked`, `identity-source-refused`, `patient-number-missing`, `patient-number-without-domain`, `time-zone-missing`, `result-time-after-message`, `time-unreadable`, `vaccination-time-after-message`, `vaccination-before-birth`, `document-time-after-message`,
+`number-of-another-person`, `number-still-in-question`, `number-of-two-patients`, `number-names-another-record`, `patient-index-without-patient-search`, `merge-awaits-registration`, `merge-older-than-applied`, `merge-behind-discarded`, `merge-number-changed-since`, `merge-number-in-question`, `merge-into-another-person`, `merges-into-each-other`, `patient-unknown`, `vaccination-changed`, `vaccination-deleted`, `vaccination-number-reused`, `vaccination-differs`, `vaccination-awaits-move`, `vaccination-awaits-decision`, `vaccination-date-left-out`, `test-map-unanswered`, `document-number-reused`, `document-number-of-another-patient`, `document-time-left-out`, `sent-at-the-same-time`, `patient-domain-unknown`, `patient-domains-missing`, `authority-without-universal-id`, `authority-id-of-wrong-type`, `awaits-a-decision`, `patient-merged-without-record`, `patient-with-two-records`, `patient-removed-at-source`, `draft-open`, `marked-inactive`,
 `allergy-left-out`, `allergy-awaits-earlier-message`, `allergies-deleted`, `allergy-without-allergen`, `allergy-action-unknown`, `allergy-in-words`, `allergy-stored-in-words`, `allergy-in-words-beside-another`, `allergy-not-taken`, `allergy-erroneous`, `allergy-called-erroneous`, `allergy-update-unknown`, `allergy-delete-unknown`, `allergy-unclear`, `allergy-contradicted`, `allergy-not-the-same`, `allergy-list-differs`, `allergy-late`, `allergy-changed-in-record`, `allergy-without-template`, `allergy-refused`, `allergy-awaits-decision`, `allergy-in-other-record`, `allergy-not-changed`,
 `segment-not-in-record`, `result-not-in-record`, `result-without-value`, `result-value-deleted`, `range-not-in-record`, `file-not-in-record`, `field-not-in-record`, `disposition-not-in-record`, `death-not-in-record`, `restriction-not-kept`,
-`another-persons-record`, `mixed`, `number-not-kept`) and the
+`another-persons-record`, `number-of-another-patient-now`, `mixed`, `number-not-kept`) and the
 lane's `reason`, when
 it was first and last seen, its `tries`, its `state` and its `assignee`. A
 resolved or dismissed entry names how it was `settled`: the newest
@@ -364,7 +365,11 @@ reason. An entry on allergies that came in words (`allergy-stored-in-words`,
 `says` of it, once somebody did. It lists at most 50 without an answer and then at most 50 with one,
 the newest first, and `waiting` counts all without one. No document here holds the words.
 An open entry about a merge of two patients names both numbers in `merge`, `from` for the one that ends and `into` for the one that goes on.
-An open entry of a patient event also says what waits `behind` it: how many `messages`, and how many of them are `merges`,
+`into_applied_since` is `true` when something about the number that goes on was applied after the merge was sent: look whose number it is now before you retry.
+`needs_confirmation` is `true` when the bridge compares nobody before it applies the merge, since the message does not
+name the patient it goes into by a given name and a birth date, or since the patient index offers no search. `changes`
+counts what came about the number that goes on.
+An open entry of a patient event also says what waits `behind` it: how many `messages`, how many of them say that the patient died (`deaths`), how many more said so and were cleared after `[inbound] parked_body_retention` (`deaths_gone`), and how many of them are `merges`,
 with the merges of other patients into this number that wait for the answer
 ([the order of a sender's messages](hl7v2-face.md#the-order-of-a-senders-messages)).
 
@@ -385,7 +390,14 @@ each failure (`done`, `unknown`, `closed` for one already resolved or dismissed,
 `sender-resends`, `not-readable`, `report-not-reached` or `report-changed` for a dismissed HL7 v2 result whose report
 still says that it is in dispute, `merge-stays` for a dismissed patient event with a merge behind it, which stays open for a decision about the
 merge, and for one with an HL7 v2 merge in it that was retried together with others, which only a retry of its own applies, or `needs-decision` for one of the lane
-`patient-record`, which a person moves or dismisses) and the started `run`. A
+`patient-record`, which a person moves or dismisses) and the started `run`.
+
+A merge whose `needs_confirmation` is `true` puts two patients together that nobody compared. Look in the source system
+whether both numbers are of one patient, and send the entry's `merge` back unchanged as `confirmed`, with that entry alone in `ids`. Without it, or when
+something came about the number that goes on after you read the entry, the outcome is `not-confirmed` and the entry
+stays as it was: read it again. The same holds for `/same-patient`.
+
+A
 missing reason answers `400`
 ([`reason-required`](problems.md#reason-required)).
 
@@ -398,6 +410,22 @@ answers `done`. The bridge keeps no refused HL7 v2 message, so that one answers 
 sent again. It holds for that message and for one other about the same two people, after which the failure stays open with a note, or for that registration. A failure for another
 reason answers `needs-decision`. See
 [A number of another person](hl7v2-face.md#a-number-of-another-person).
+
+The outcome `answered-in-the-index` says that nothing was recorded: the patient index decides whose the number is, and a data steward
+answers it there. When no question stands there, a registration under the number was refused: correct and retry it, or dismiss it, or
+have the source register the person whole, as with an A31.
+
+### `POST /operator/failures/one-patient-now`
+
+Says of each selected entry, dismissed while it asked whose a patient number is, why that number has one patient now. The body names the
+`ids` (one to 200), the `reason` and `because`, one of two:
+
+- `other-has-own-number`: the other person has a number of their own now.
+- `was-one-patient`: the two were one patient all the time.
+
+Results under the number are then compared as they were before the question, and the history keeps who said it and why. An entry of
+which this is still to be said has `holds_results` `true`. An open entry answers `needs-decision`: dismiss it first. One with nothing
+left to say answers `closed`. See [A number of another person](hl7v2-face.md#a-number-of-another-person).
 
 ### `POST /operator/failures/dismiss`
 
@@ -432,7 +460,9 @@ with a move that stopped. The body names the `reason`, which the CDR keeps in bo
 audits. The answer names the version it moved (`from`) and the one the composition
 has now (`to`). It answers `409` ([`not-movable`](problems.md#not-movable)) when it
 cannot be moved, and `502` ([`move-stopped`](problems.md#move-stopped)) when it
-stopped halfway.
+stopped halfway. An entry that is not to be moved keeps its reason. When a move stopped halfway and the bridge does not
+know whose the composition is, the answer is `409` too and nothing is deleted: the history names the composition in both
+records. Delete the wrong one in the CDR, and ask for the move again.
 
 ### `POST /operator/failures/{id}/answer`
 
@@ -463,8 +493,8 @@ Looks now at every record a merge may have reached, and puts what stands with th
 wrong person into the queue. The body may name patient `numbers` (each a `system` and
 a `value`, 200 at most) to ask the patient index about as well, which proves a person
 nothing came in for ([Undecided](undone-merge.md#what-ferrobridge-cannot-see)). The answer counts the `records` it looked at, the
-compositions that belong to another person (`misfiled`), the `mixed` ones and the
-`undecided` ones. It answers `503` when the patient index or the state store does not
+compositions that belong to another person (`misfiled`), those whose number is another patient's
+now (`passed_on`), the `mixed` ones and the `undecided` ones. It answers `503` when the patient index or the state store does not
 answer.
 
 Each action writes an audit line naming the operator, the action and how
@@ -900,7 +930,7 @@ restart. A register with no version holds its default, version `0`. Without
 | `audit-categories` | The category of the data under each template and archetype (Regulation (EU) 2025/327 Annex II 3.2(c)): `national`, the national categories the map may name, each `<system>\|<code>`, and `templates` and `archetypes`, each id to its Art 14(1) categories or `none`. The default maps nothing |
 | `general` | `display_name`, the name notifications and the console show the bridge by (one line, at most 80 characters, `FerroBRIDGE` by default), and `lanes`, the switches `facade`, `hl7v2` and `change_feed`, each `true` by default. A facade switched off answers `503` with a `transient` `OperationOutcome`; an HL7 v2 face switched off answers `AR`, so the sender sends again; a change feed switched off reads nothing and moves no cursor, and its consumer reads `switched_off`. A replica that cannot read the register keeps the lanes off |
 | `logging` | `level`: `null` (the file's `[telemetry] filter` alone), `error`, `warn`, `info` or `debug`, applied to the bridge's own targets within 15 seconds. `debug` holds for one hour after its commit and then reads as `info`. The audit target stays at `info` |
-| `notifications` | `events`: `mapping_refusals` (a mapping refused more than 10 records within an hour), `parked` (an event or an item parked after its last try), `run_refusals` (an OMOP ETL run ended with refusals) and `connection_down` (a connection failed its last 3 checks), each `false` by default; `email`, at most 20 addresses, mailed through [`[notifications.smtp]`](configuration.md#notifications), refused while no server is configured; `webhook`, an `https` URL (or `http` to a loopback address) the message is posted to as JSON. A message names its event, the bridge, counts, lanes and ids, never a clinical value |
+| `notifications` | `events`: `mapping_refusals` (a mapping refused more than 10 records within an hour), `parked` (an event or an item parked after its last try), `run_refusals` (an OMOP ETL run ended with refusals), `connection_down` (a connection failed its last 3 checks) and `withdrawal_refused` (a message was refused after which a result that its laboratory withdrew can still stand in the record, once while its entry is open), each `false` by default; `email`, at most 20 addresses, mailed through [`[notifications.smtp]`](configuration.md#notifications), refused while no server is configured; `webhook`, an `https` URL (or `http` to a loopback address) the message is posted to as JSON. A message names its event, the bridge, counts, lanes and ids, never a clinical value |
 
 A key the configuration file owns is shown beside the register in `file`
 and refused on a write (`bad-register`): the bridge's URL, the retry limits
@@ -1086,7 +1116,7 @@ and a bridge with no HL7 v2 face `404`.
 
 The registered patients of whom something changed, or of whom the patient index warned, over all sources
 ([Patients to look at](../integrate/inbound.md#patients-to-look-at)). `counts` holds how many `patients` each `source` has of each
-`kind` (`given-name`, `birth-date`, `patient`, `number`, `link`). `patients` holds the newest 200, each with its `source`, `tenant`,
+`kind` (`given-name`, `birth-date`, `patient`, `number`, `link`, `last-day`). `patients` holds the newest 200, each with its `source`, `tenant`,
 `entity`, `kinds` and `seen_at`, and never a name, a date or another number. Without a query these are the patients who can be
 another person: `given-name`, `birth-date` and `patient`. `?kind=number` lists one kind. An unknown kind answers `400`. With
 `[inbound]` off it answers `404` [`not-found`](problems.md#not-found).
@@ -1104,7 +1134,9 @@ Settles one parked item from `{"tenant", "entity", "settlement", "reason"}`,
 `settlement` being `retry` or `discard`; `204`. The subject of the
 operator's token and the reason are recorded with it. A blank reason answers
 `400` [`reason-required`](problems.md#reason-required), and an entity with no
-parked item `404` [`not-parked`](problems.md#not-parked).
+parked item `404` [`not-parked`](problems.md#not-parked). The retry of a merge whose failure says
+`needs_confirmation` takes that `merge` as `confirmed`, and answers `409`
+[`merge-not-confirmed`](problems.md#merge-not-confirmed) without it.
 
 ### `POST /operator/sources/{id}/replay`
 

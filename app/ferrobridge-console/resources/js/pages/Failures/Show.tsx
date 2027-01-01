@@ -23,7 +23,14 @@ import {
     type Definition,
 } from '@ferrohealth/ui';
 import { Head, router, setLayoutProps } from '@inertiajs/react';
-import { ArrowRightLeftIcon, CircleAlertIcon, FileCode2Icon, RotateCcwIcon, UserCheckIcon } from 'lucide-react';
+import {
+    ArrowRightLeftIcon,
+    CheckIcon,
+    CircleAlertIcon,
+    FileCode2Icon,
+    RotateCcwIcon,
+    UserCheckIcon,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { useConsoleMessages } from '@/lang';
@@ -36,6 +43,7 @@ import {
     isMessageGone,
     isOnWords,
     isOpen,
+    isUnstored,
     stateTones,
 } from '@/lib/failures';
 import { shortId } from '@/lib/runs';
@@ -78,6 +86,9 @@ function NoteForm({ id }: Readonly<{ id: number }>) {
     );
 }
 
+/** What an operator does with the failure in a dialog of its own. */
+type Dialog = 'retry' | 'move' | 'assign' | 'dismiss' | 'same-patient' | 'other-has-own-number' | 'was-one-patient';
+
 /** One failure whole: why, what to do, where it failed, the record by id, the history and the note. */
 export default function FailuresShow({
     failure,
@@ -88,13 +99,14 @@ export default function FailuresShow({
     const t = m.failure;
     const f = m.failures;
     const format = useFormat();
-    const [open, setOpen] = useState<'retry' | 'move' | 'assign' | 'dismiss' | 'same-patient' | null>(null);
-    const toggle = (action: 'retry' | 'move' | 'assign' | 'dismiss' | 'same-patient') => (next: boolean) =>
-        setOpen(next ? action : null);
+    const [open, setOpen] = useState<Dialog | null>(null);
+    const toggle = (action: Dialog) => (next: boolean) => setOpen(next ? action : null);
     const label = failureLabel(failure.id);
     setLayoutProps({ crumbs: [{ title: f.title, href: '/failures' }, { title: label }] });
     const lane = f.lanes[failure.lane];
     const live = isOpen(failure.state);
+    // Its question was dismissed, and results under its number are held until somebody says why it has one patient.
+    const heldBack = !live && failure.holds_results === true;
     // No run can read these again: nothing names the record, or it was in a file a load was given.
     const unreadable =
         failure.reason_code === 'record-unnamed'
@@ -105,18 +117,35 @@ export default function FailuresShow({
     // A person decides these: one that belongs to another person is moved, and nothing is retried.
     const decided = failure.lane === 'patient-record';
     const movable = failure.reason_code === 'another-persons-record';
+    // Its number is another patient's now, and nothing says that the two were one: a person looks whose it is.
+    const passedOn = decided && failure.reason_code === 'number-of-another-patient-now';
+    // A message about such a composition: nothing of it is stored, and nobody keeps a copy of it.
+    const unstored = isUnstored(failure);
+    const onNumber = passedOn ? t.passedOn : unstored ? t.unstored : null;
     // An answer alone closes an entry on allergies in words.
     const asks = isOnWords(failure);
     // A source removed the patient: nothing was refused, and a person looks whether that is right.
     const removed = failure.reason_code === 'patient-removed-at-source';
     // The number names another person in the patient index, and a person says whether both are one.
     const another = failure.reason_code === 'number-of-another-person';
+    // The patient index is asked whose the number is, or decides it, so nobody says it here.
+    const index = t.index.fix[failure.reason_code] ?? null;
+    // Its sender sends a held message again, so there is nothing to retry.
+    const resent = unstored || failure.reason_code === 'number-decided-in-the-patient-index';
     // The entry is about a merge, which a retry applies: its page says which two numbers, and what it waits for.
     const merge = failure.merge ?? null;
     const held = merge ? (t.merge.held[failure.reason_code] ?? t.merge.held.parked) : null;
     // Nobody has the words any more, as far as the bridge finds: there is nothing to answer.
     const unasked = asks && (failure.asks ?? []).length === 0;
-    const title = asks ? t.allergy.title : merge && failure.reason_code !== 'parked' ? t.merge.title : failure.reason;
+    const title = asks
+        ? t.allergy.title
+        : onNumber
+          ? onNumber.title
+          : index
+            ? (t.index.title[failure.reason_code] ?? failure.reason)
+            : merge && failure.reason_code !== 'parked'
+              ? t.merge.title
+              : failure.reason;
     const name = (subject: string) => assigneeName(subject, assignees);
     const column = [failure.place.table, failure.place.column].filter(Boolean).join('.');
     const where: Definition[] = [
@@ -176,7 +205,7 @@ export default function FailuresShow({
                 title={title}
                 description={
                     decided
-                        ? t.found(label)
+                        ? (passedOn ? t.passedOn.told : t.found)(label)
                         : asks
                           ? t.allergy.asked(label, lane)
                           : removed
@@ -191,15 +220,25 @@ export default function FailuresShow({
                             <ArrowRightLeftIcon aria-hidden="true" />
                             {f.move}
                         </Button>
+                    ) : live && passedOn ? (
+                        <Button onClick={() => setOpen('dismiss')}>
+                            <CheckIcon aria-hidden="true" />
+                            {t.passedOn.close}
+                        </Button>
                     ) : live && another ? (
                         <Button onClick={() => setOpen('same-patient')}>
                             <UserCheckIcon aria-hidden="true" />
                             {t.another.same}
                         </Button>
-                    ) : live && unreadable === null && !decided && !asks ? (
+                    ) : live && unreadable === null && !decided && !asks && !resent ? (
                         <Button onClick={() => setOpen('retry')}>
                             <RotateCcwIcon aria-hidden="true" />
                             {f.retry}
+                        </Button>
+                    ) : heldBack ? (
+                        <Button onClick={() => setOpen('other-has-own-number')}>
+                            <UserCheckIcon aria-hidden="true" />
+                            {t.holdsResults.own}
                         </Button>
                     ) : undefined
                 }
@@ -211,12 +250,12 @@ export default function FailuresShow({
                                   ? [{ id: 'retry', label: `${f.retry}…`, onSelect: () => setOpen('retry') }]
                                   : []),
                               { id: 'assign', label: `${f.assign}…`, onSelect: () => setOpen('assign') },
-                              ...(asks && !unasked
+                              ...((asks && !unasked) || passedOn
                                   ? []
                                   : [
                                         {
                                             id: 'dismiss',
-                                            label: `${decided ? f.leave : f.dismiss}…`,
+                                            label: `${unstored ? t.passedOn.close : decided ? f.leave : f.dismiss}…`,
                                             destructive: true,
                                             onSelect: () => setOpen('dismiss'),
                                         },
@@ -225,7 +264,11 @@ export default function FailuresShow({
                         : undefined
                 }
                 secondary={
-                    mappingFile ? (
+                    heldBack ? (
+                        <Button variant="outline" onClick={() => setOpen('was-one-patient')}>
+                            {t.holdsResults.one}
+                        </Button>
+                    ) : mappingFile ? (
                         <AppLink
                             href={`/mappings/source/${mappingFile}`}
                             className={buttonVariants({ variant: 'outline' })}
@@ -251,19 +294,34 @@ export default function FailuresShow({
                         ? unasked
                             ? t.allergy.nobody
                             : t.allergy.fix
-                        : live && unreadable
-                          ? unreadable
-                          : live && removed && failure.state === 'needs-decision'
-                            ? t.removed.fix
-                            : live && another
-                              ? failure.lane === 'inbound'
-                                  ? t.another.registration
-                                  : t.another.message
-                              : live && held
-                                ? `${held} ${t.merge.fix}`
-                                : t.fix[failure.state]}
+                        : live && onNumber
+                          ? onNumber.fix
+                          : live && unreadable
+                            ? unreadable
+                            : live && removed && failure.state === 'needs-decision'
+                              ? t.removed.fix
+                              : live && another
+                                ? failure.lane === 'inbound'
+                                    ? t.another.registration
+                                    : t.another.message
+                                : live && index
+                                  ? index
+                                  : live && held
+                                    ? `${held} ${t.merge.fix}`
+                                    : t.fix[failure.state]}
                 </AlertDescription>
             </Alert>
+            {heldBack ? (
+                <Alert>
+                    <CircleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{t.holdsResults.title}</AlertTitle>
+                    <AlertDescription>
+                        <p>{t.holdsResults.line}</p>
+                        <p>{t.holdsResults.ownLine}</p>
+                        <p>{t.holdsResults.oneLine}</p>
+                    </AlertDescription>
+                </Alert>
+            ) : null}
             {failure.not_seen ? (
                 <Alert>
                     <CircleAlertIcon aria-hidden="true" />
@@ -271,11 +329,39 @@ export default function FailuresShow({
                     <AlertDescription>{t.notSeenLine}</AlertDescription>
                 </Alert>
             ) : null}
+            {live && merge?.into_applied_since ? (
+                <Alert>
+                    <CircleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{t.merge.since}</AlertTitle>
+                    <AlertDescription>{t.merge.sinceLine}</AlertDescription>
+                </Alert>
+            ) : null}
+            {live && index && failure.sent_again_at ? (
+                <Alert>
+                    <CircleAlertIcon aria-hidden="true" />
+                    <AlertTitle>{t.index.again}</AlertTitle>
+                    <AlertDescription>
+                        <time dateTime={failure.sent_again_at}>{format.moment(failure.sent_again_at)}</time>
+                    </AlertDescription>
+                </Alert>
+            ) : null}
             {live && failure.behind ? (
                 <Alert>
                     <CircleAlertIcon aria-hidden="true" />
-                    <AlertTitle>{t.behind.title(failure.behind.messages, failure.behind.merges)}</AlertTitle>
-                    <AlertDescription>{failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}</AlertDescription>
+                    <AlertTitle>
+                        {failure.behind.messages > 0
+                            ? t.behind.title(failure.behind.messages, failure.behind.merges)
+                            : t.behind.gone}
+                    </AlertTitle>
+                    <AlertDescription>
+                        {failure.behind.deaths > 0 ? <p>{t.behind.death(failure.behind.deaths)}</p> : null}
+                        {failure.behind.deaths_gone > 0 ? (
+                            <p>{t.behind.deathGone(failure.behind.deaths_gone)}</p>
+                        ) : null}
+                        {failure.behind.messages > 0 ? (
+                            <p>{failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}</p>
+                        ) : null}
+                    </AlertDescription>
                 </Alert>
             ) : null}
             {asks && !unasked ? <AllergyQuestions failure={failure} /> : null}
@@ -379,6 +465,22 @@ export default function FailuresShow({
                     </ol>
                 </CardContent>
             </Card>
+            {heldBack ? (
+                <>
+                    <SettleDialog
+                        action="other-has-own-number"
+                        ids={[failure.id]}
+                        open={open === 'other-has-own-number'}
+                        onOpenChange={toggle('other-has-own-number')}
+                    />
+                    <SettleDialog
+                        action="was-one-patient"
+                        ids={[failure.id]}
+                        open={open === 'was-one-patient'}
+                        onOpenChange={toggle('was-one-patient')}
+                    />
+                </>
+            ) : null}
             {live ? (
                 <>
                     <SettleDialog
@@ -390,6 +492,7 @@ export default function FailuresShow({
                     <SettleDialog
                         action="retry"
                         ids={[failure.id]}
+                        merge={merge}
                         open={open === 'retry'}
                         onOpenChange={toggle('retry')}
                     />
@@ -403,11 +506,12 @@ export default function FailuresShow({
                     <SettleDialog
                         action="same-patient"
                         ids={[failure.id]}
+                        merge={merge}
                         open={open === 'same-patient'}
                         onOpenChange={toggle('same-patient')}
                     />
                     <SettleDialog
-                        action="dismiss"
+                        action={passedOn ? 'close' : unstored ? 'settled' : 'dismiss'}
                         ids={[failure.id]}
                         open={open === 'dismiss'}
                         onOpenChange={toggle('dismiss')}

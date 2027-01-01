@@ -390,7 +390,7 @@ impl Face {
                 tally.again.extend(results.unfound(&ingested));
                 tally.open.extend(results.misplaced(&ingested));
                 let known = (visit, results, known);
-                (self.kept((&ingest, ingested), known, sent, tally)).await
+                Box::pin(self.kept((&ingest, ingested), known, sent, tally)).await
             }
             Err(refused)
                 if (results.whole() || known.whole())
@@ -539,7 +539,7 @@ impl Face {
             .results(made, (message, ready), (routed, Run::Delivery))
             .await?;
         let held = (results.held(), correction::held::OTHERS_KEPT);
-        self.only_what_is_missing(ready, &mut known).await?;
+        known.only_what_is_missing();
         self.list_held(message, held).await?;
         let unmapped = routed.mllp().unmapped_entries.into();
         let stated = results.stated(&ready.bundle);
@@ -570,6 +570,9 @@ impl Face {
                 Ok(None) => {}
                 Ok(Some(earlier)) => {
                     known.take_back(&ready.underway).await?;
+                    let asked = made();
+                    let looked = known.look_before(&self.facade, &asked, &earlier);
+                    Box::pin(looked).await.map_err(of_known)?;
                     let ingest = known.apply_to(results.apply_to(made()));
                     let ingest = ingest.with_references(&references);
                     let (key, earlier) = (&named(&known), earlier.as_ref());

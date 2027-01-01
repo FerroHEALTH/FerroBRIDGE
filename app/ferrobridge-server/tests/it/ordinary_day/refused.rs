@@ -18,6 +18,7 @@ use ferrobridge_testkit::containers;
 use serde_json::{Value, json};
 
 use super::hospital::{self, Hospital, PAUSE, WAIT};
+use super::one_question::index_decides;
 use super::passed_on::ORDINARY;
 
 /// The number that is passed on.
@@ -187,8 +188,15 @@ async fn a_result_is_held_while_the_index_refuses_a_registration_under_its_numbe
 /// Somebody who shares nothing with a patient of [`ORDINARY`].
 const STRANGER: &str = "Vreemdeling^Quirijn||19110411|M";
 
+/// Those of [`ORDINARY`] that are stored without a warning and are held here: the same given names in
+/// another order, and an initial. Twins can share both, and nobody knows yet whom the open question is
+/// about: held is acceptable, stored with the wrong one is not.
+/// `nothing_of_an_ordinary_patient_is_held` shows that they are stored where nothing is asked.
+const OF_TWINS: [&str; 2] = ["two given names in one field", "an initial against a name"];
+
 /// What an ordinary sender writes differently of the right patient. While a registration under the
-/// number is refused, a result is held for exactly what is told in a warning otherwise.
+/// number is refused, a result is held for what is told in a warning otherwise, and for what
+/// twins can share.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_otherwise_a_warning_is_held_while_a_registration_is_refused()
 -> Result<(), Box<dyn Error>> {
@@ -211,12 +219,13 @@ async fn what_is_otherwise_a_warning_is_held_while_a_registration_is_refused()
                 let sent = result(nth + 2, (&number, &written(named)));
                 let ack = answer(hospital, &sent).await?;
                 let is_held = ack.contains("\rMSA|AE|");
-                assert_eq!(!warned.is_empty(), is_held, "{case}: {ack}");
+                let is_in_doubt = !warned.is_empty() || OF_TWINS.contains(&case);
+                assert_eq!(is_in_doubt, is_held, "{case}: {ack}");
                 told.push((case, is_held));
             }
             let held = told.iter().filter(|(_, is_held)| *is_held).count();
             assert_eq!(
-                (4, 10),
+                (6, 10),
                 (held, told.len()),
                 "of the right patient: {told:?}"
             );
@@ -259,7 +268,10 @@ async fn an_allergy_of_another_person_is_not_stored_with_the_one_who_has_the_num
                     nth += 1;
                     let sent = with_allergy(event, nth, (NUMBER, "", patient));
                     let ack = answer(hospital, &sent).await?;
-                    if !ack.contains("\rMSA|AE|") || !ack.contains("Nothing more of it is stored") {
+                    // The second when the index decides whose the number is.
+                    let is_told = ["Nothing more of it is stored", "Nothing of this is stored"];
+                    let is_told = is_told.iter().any(|words| ack.contains(words));
+                    if !ack.contains("\rMSA|AE|") || !is_told {
                         wrong.push(format!("{event}, {what}: {ack}"));
                     }
                 }
@@ -280,6 +292,10 @@ async fn an_allergy_of_another_person_is_not_stored_with_the_one_who_has_the_num
             });
             assert_eq!(12, told.count(), "each says what it holds: {queue}");
             assert!(!queue.to_string().contains("Penicillin"), "and no value");
+            // An index that decides itself takes no word of an operator here.
+            if index_decides(hospital).await {
+                return Ok(());
+            }
             said_the_same(hospital, entries, &before).await
         },
     ))

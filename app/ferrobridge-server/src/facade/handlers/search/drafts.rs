@@ -24,7 +24,7 @@ use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::finished_below;
-use crate::cdr::drafts::is_draft;
+use crate::cdr::drafts::is_withheld;
 use crate::facade::draft;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::malformed_row;
@@ -53,6 +53,8 @@ pub(super) struct Met {
     preliminary: BTreeSet<String>,
     /// The others with none.
     held_back: BTreeSet<String>,
+    /// The versions marked as no longer valid for use.
+    inactive: BTreeSet<String>,
     /// Whether a declaration met more than [`MOST`].
     more: bool,
 }
@@ -78,6 +80,12 @@ impl Met {
             issues.push(Issue::information(IssueType::Suppressed).diagnosing(format!(
                 "{} compositions this search reads are drafts with no finished version: nothing in them is given as {resource_type}",
                 self.held_back.len()
+            )));
+        }
+        if !self.inactive.is_empty() {
+            issues.push(Issue::information(IssueType::Suppressed).diagnosing(format!(
+                "{} compositions this search reads are marked as no longer valid for use (openEHR VERSION.lifecycle_state inactive): nothing in them is given as {resource_type}. They can still hold something true, so look in the record itself",
+                self.inactive.len()
             )));
         }
         if self.more {
@@ -125,7 +133,7 @@ pub(super) fn apart(
             .get(aql::drafts::STATE)
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| malformed_row(position, "version_state"))?;
-        match VersionLifecycleState::from_code(code).filter(|state| is_draft(*state)) {
+        match VersionLifecycleState::from_code(code).filter(|state| is_withheld(*state)) {
             Some(state) => drafts.push((named_by(&row, position)?.1, state)),
             None => finished.push((position, row)),
         }
@@ -208,6 +216,8 @@ pub(super) async fn below<'a>(
                 versions.push(uid.clone());
                 unfinished.insert(uid.clone());
                 met.preliminary.insert(uid);
+            } else if *state == VersionLifecycleState::Inactive {
+                met.inactive.insert(uid);
             } else {
                 met.held_back.insert(uid);
             }

@@ -6,7 +6,6 @@
 
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::Given;
-use crate::cdr::drafts::is_draft;
 use crate::cdr::held::Held;
 use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
@@ -105,7 +104,7 @@ pub(crate) fn canonical(
 ///
 /// # Errors
 ///
-/// A `409` for a draft, which an update would complete, and what [`stored`]
+/// A `409` for a draft or an inactive one, which an update would complete, and what [`stored`]
 /// answers.
 pub(crate) async fn latest(
     client: &CdrClient,
@@ -118,9 +117,7 @@ pub(crate) async fn latest(
         composition,
         ..
     } = stored(client, ehr_id, container, None).await?;
-    if is_draft(state) {
-        return Err(draft::being_written().into());
-    }
+    draft::changeable(state)?;
     Ok((uid, composition))
 }
 
@@ -157,7 +154,7 @@ pub(super) async fn stored(
 /// # Errors
 ///
 /// A `412` for a version the CDR does not hold, a `410` for one it reports
-/// deleted, a `409` for a draft, and every client failure through the status
+/// deleted, a `409` for a draft or an inactive one, and every client failure through the status
 /// table.
 pub(crate) async fn followed_version(
     client: &CdrClient,
@@ -169,8 +166,10 @@ pub(crate) async fn followed_version(
         .await
         .map_err(|error| write::refuse(&status::of_client_error(&error)))?
     {
-        Held::Extant(stored) if is_draft(stored.state) => Err(draft::being_written().into()),
-        Held::Extant(stored) => Ok(*stored),
+        Held::Extant(stored) => {
+            draft::changeable(stored.state)?;
+            Ok(*stored)
+        }
         Held::Deleted => Err(reported_deleted()),
         Held::Unknown(body) => Err(write::refuse(&status::Answer::new(
             status::PRECONDITION_FAILED,

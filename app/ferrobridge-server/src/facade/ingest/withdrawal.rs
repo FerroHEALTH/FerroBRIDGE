@@ -33,7 +33,6 @@ use super::Ingest;
 use super::Provenance;
 use super::Refused;
 use super::refusal::{cdr_refusal, store_refusal};
-use super::whose::undecided;
 
 /// What withdrawing compositions committed.
 #[derive(Debug, Clone, PartialEq)]
@@ -137,7 +136,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` with [`Cause::AwaitsDecision`], and the one
+    /// Returns that refusal, a `409` of `Ingest::awaits_a_person`, and the one
     /// of a map that cannot be read.
     pub async fn decided(&self, container: &HierObjectId) -> Result<(), Refused> {
         let awaits = self
@@ -145,7 +144,11 @@ impl Ingest<'_> {
             .awaits_decision(container.value())
             .await
             .map_err(|error| store_refusal(&error))?;
-        if awaits { Err(undecided()) } else { Ok(()) }
+        if !awaits {
+            return Ok(());
+        }
+        let numbers = self.numbers_under(container.value()).await?;
+        Err(self.awaits_a_person(container, &numbers).await)
     }
 
     /// Refuses to change the composition `container`, which stands in the record of the
@@ -217,7 +220,8 @@ impl Ingest<'_> {
 
     /// Returns the latest version of each composition `containers` name, each
     /// once, leaving out one the CDR reports deleted. A draft refuses the
-    /// withdrawal: its author is still writing.
+    /// withdrawal: its author is still writing. An inactive one does not, since its deletion
+    /// makes nothing current again.
     pub(super) async fn standing_versions(
         &self,
         ehr_id: &EhrId,
@@ -233,7 +237,7 @@ impl Ingest<'_> {
             }
             // What came in under the number of another person would go with it.
             self.decided(container).await?;
-            let Some(standing) = self.finished(ehr_id, container).await? else {
+            let Some(standing) = self.withdrawable(ehr_id, container).await? else {
                 continue;
             };
             let version = standing.uid;

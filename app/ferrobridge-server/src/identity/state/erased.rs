@@ -20,7 +20,7 @@ use crate::failures::words::{IN_WORDS, close_unasked, of_sender};
 use crate::identity::allergy::Allergies;
 use crate::identity::death::DeathRecord;
 use crate::identity::erased::{Erased, Forgets, left};
-use crate::identity::placed::{Digest, Issuer, Key};
+use crate::identity::placed::{Digest, Key};
 use crate::identity::store::{NumbersOf, StoreError};
 use crate::identity::vaccination::Vaccinations;
 use crate::shl::store::{Gone as EndedLink, LinkStore};
@@ -356,6 +356,8 @@ impl StateStore {
     ) -> Result<(), StoreError> {
         gone.entries.push(format!("{ehr}/"));
         for table in [
+            "UPDATE composition_number SET joined = NULL WHERE joined && ARRAY( \
+               SELECT id_hmac FROM person_ehr WHERE ehr_id = $1)",
             "DELETE FROM person_ehr WHERE ehr_id = $1",
             "DELETE FROM ehr_subject WHERE ehr_id = $1",
             "DELETE FROM committed_source WHERE ehr_id = $1",
@@ -412,11 +414,7 @@ impl StateStore {
         gone: &mut Gone,
     ) -> Result<(), StoreError> {
         let (system, value) = (number.system(), number.value().expose_secret());
-        let issuer = Issuer::Universal {
-            id: system,
-            kind: "system",
-        };
-        let death = Key::of::<DeathRecord>(self, issuer, value);
+        let death = DeathRecord::key(self, (system, value));
         remove(connection, (death.kind(), death.digest()), gone).await?;
         for table in [
             "DELETE FROM inbound_work w USING inbound_source s \

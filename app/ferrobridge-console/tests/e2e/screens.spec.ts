@@ -114,6 +114,10 @@ test('the patients to look at, and those of one kind', async ({ page }) => {
     await page.goto('/failures/patients?kind=number');
     await expect(page.getByText('northhosp-adt: 41,872')).toBeVisible();
     await capture(page, 'failures-patients-number');
+    await page.goto('/failures/patients?kind=last-day');
+    await expect(page.getByText('The last day of the number is over, and the index finds nobody by it')).toBeVisible();
+    await expect(page.getByText('SYN-0046127')).toBeVisible();
+    await capture(page, 'failures-patients-last-day');
 });
 
 test('a retry of the selected failures tells how many it reached', async ({ page }) => {
@@ -158,6 +162,59 @@ test('a composition in the record of another person', async ({ page }) => {
     await capture(page, 'failure-misfiled-move');
 });
 
+test('a composition whose patient number is another patient now is never offered for a move', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3121');
+    await expect(
+        page.getByRole('heading', { level: 1, name: "This patient number is another patient's now" }),
+    ).toBeVisible();
+    await expect(
+        page.getByText('When it is of the patient in whose record it stands, close this entry.'),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Move to the right record' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await capture(page, 'failure-number-passed-on');
+    await page.getByRole('button', { name: 'Close this entry' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeDisabled();
+    await dialog.getByLabel('Reason').fill('Looked up: it is of this patient');
+    await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeEnabled();
+    await capture(page, 'failure-number-passed-on-close');
+});
+
+test('a message that is not stored says to have it sent again before its entry is closed', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3122');
+    await expect(page.getByRole('heading', { level: 1, name: 'Nothing of this message is stored' })).toBeVisible();
+    await expect(page.getByText('Then have the sender send it again')).toBeVisible();
+    for (const name of ['Close this entry', 'Retry', 'Move to the right record']) {
+        await expect(page.getByRole('button', { name })).toHaveCount(0);
+    }
+    await capture(page, 'failure-message-unstored');
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Close this entry' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByText('Close the entry only when the message was sent again')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'It is settled' })).toBeDisabled();
+    await dialog.getByLabel('Reason').fill('Sent again as ADT-20261218-0140');
+    await expect(dialog.getByRole('button', { name: 'It is settled' })).toBeEnabled();
+    await capture(page, 'failure-message-unstored-close');
+});
+
+test('a selection with a message that is not stored asks whether it is settled', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures?lane=hl7v2');
+    const bar = page.locator('[data-slot="data-table-selection"]');
+    await page.getByRole('checkbox', { name: 'Select F-3122' }).click();
+    await page.getByRole('checkbox', { name: 'Select F-3099' }).click();
+    await bar.getByRole('button', { name: 'Dismiss' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('heading', { name: 'Are these 2 settled?' })).toBeVisible();
+    await expect(dialog.getByText('Of some of these messages nothing is stored')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'They are settled' })).toBeDisabled();
+    await capture(page, 'failures-some-unstored-close');
+});
+
 test('a patient whom the source removed', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3115');
@@ -174,13 +231,108 @@ test('a refused registration with a merge behind it', async ({ page }) => {
     await capture(page, 'failure-merge-behind');
 });
 
+test('a registration that waits for the answer in the patient index', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3119');
+    await expect(
+        page.getByRole('heading', { level: 1, name: 'Waits for the answer in the patient index' }),
+    ).toBeVisible();
+    await expect(page.getByText('The bridge sends it again by itself')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'One patient' })).toHaveCount(0);
+    await expect(page.getByText('One of these messages says that the patient died.')).toBeVisible();
+    await capture(page, 'failure-waits-for-the-index');
+});
+
+test('a dismissed question about a number that still holds results', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3123');
+    await expect(page.getByText('Results under this number can still be held')).toBeVisible();
+    await expect(page.getByText('Two persons: once the other one has a number of their own')).toBeVisible();
+    await expect(page.getByText('One patient all the time: choose')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'They were one patient' })).toBeVisible();
+    await capture(page, 'failure-dismissed-holds-results');
+    const dialog = page.getByRole('alertdialog');
+    const harm = dialog.getByText('results of the other person go into this patient’s record');
+    await page.getByRole('button', { name: 'They were one patient' }).click();
+    await expect(dialog.getByText('Were the two one patient?')).toBeVisible();
+    await expect(harm).toBeVisible();
+    await capture(page, 'failure-were-one-patient');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: 'Other has own number' }).click();
+    await expect(dialog.getByText('Does the other person have a number of their own?')).toBeVisible();
+    await expect(harm).toBeVisible();
+    await capture(page, 'failure-other-has-own-number');
+    await dialog.getByRole('textbox').fill('Checked with the ward');
+    const sent = page.waitForRequest((request) => request.url().endsWith('/failures/one-patient-now'));
+    await dialog.getByRole('button', { name: 'They have their own number' }).click();
+    expect((await sent).postDataJSON()).toEqual({
+        ids: [3123],
+        reason: 'Checked with the ward',
+        because: 'other-has-own-number',
+    });
+});
+
+test('why a number has one patient, in Dutch', async ({ page }) => {
+    await signIn(page);
+    await inDutch(page);
+    await page.goto('/failures/3123');
+    const dialog = page.getByRole('alertdialog');
+    const harm = dialog.getByText('uitslagen van de andere persoon in het dossier van deze patiënt');
+    for (const [button, name] of [
+        ['Het was één patiënt', 'failure-were-one-patient-nl'],
+        ['Ander heeft eigen nummer', 'failure-other-has-own-number-nl'],
+    ] as const) {
+        await page.getByRole('button', { name: button }).click();
+        await expect(harm).toBeVisible();
+        await capture(page, name);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+    }
+});
+
+test('two merges into each other', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3140');
+    await expect(page.getByText('Dismiss the entry of the number that stays first')).toBeVisible();
+    await capture(page, 'failure-merges-into-each-other');
+});
+
 test('a merge that waits for an operator', async ({ page }) => {
     await signIn(page);
     await page.goto('/failures/3118');
     await expect(page.getByRole('heading', { level: 1, name: 'A merge of two patients waits' })).toBeVisible();
     await expect(page.getByText('Goes on under', { exact: true })).toBeVisible();
     await expect(page.getByText('Retry puts the two patients together.')).toBeVisible();
+    await expect(page.getByText('Look whose the number it goes into is now')).toBeVisible();
     await capture(page, 'failure-merge-held');
+    await page.getByRole('button', { name: 'Retry', exact: true }).first().click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByText('4711010', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Reason').fill('Both numbers looked up in the source');
+    await expect(dialog.getByRole('button', { name: 'Put together' })).toBeDisabled();
+    await dialog.getByRole('checkbox').click();
+    await expect(dialog.getByRole('button', { name: 'Put together' })).toBeEnabled();
+});
+
+test('a retry from the list asks to compare the two numbers of a merge', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await signIn(page);
+    await page.goto('/failures?lane=inbound');
+    await page.getByRole('checkbox', { name: 'Select F-3118' }).click();
+    await page.locator('[data-slot="data-table-selection"]').getByRole('button', { name: 'Retry' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog.getByRole('heading', { name: 'Put these two patients together?' })).toBeVisible();
+    await expect(dialog.getByText('4711010', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('4711009', { exact: true })).toBeVisible();
+    await dialog.getByLabel('Reason').fill('Both numbers looked up in the source');
+    await expect(dialog.getByRole('button', { name: 'Put together' })).toBeDisabled();
+    await capture(page, 'failures-merge-confirm');
+    await dialog.getByRole('checkbox', { name: 'I looked: both numbers are of one patient' }).click();
+    const sent = page.waitForRequest((request) => request.url().endsWith('/failures/retry'));
+    await dialog.getByRole('button', { name: 'Put together' }).click();
+    expect((await sent).postDataJSON().confirmed).toMatchObject({ from: '4711010', into: '4711009', changes: 2 });
+    await expect(page.getByText('Retry asked for 1 failure', { exact: true })).toBeVisible();
 });
 
 test('a message whose number is of another person', async ({ page }) => {

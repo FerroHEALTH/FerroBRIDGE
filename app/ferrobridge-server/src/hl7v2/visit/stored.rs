@@ -35,6 +35,7 @@ use crate::facade::emit;
 use crate::facade::ingest::withdrawal::Withdrawn;
 use crate::facade::ingest::{EntryOutcome, Ingest, Ingested, Refused, Update};
 use crate::hl7v2::answer::tally::Tally;
+use crate::hl7v2::correction::inactive::only_marked;
 use crate::hl7v2::death::Outcome;
 use crate::hl7v2::known::Note;
 use crate::hl7v2::known::answer;
@@ -597,7 +598,7 @@ pub async fn due(
             replace(bundle, position, unclaimed(told));
             let mut held = Held::of((&id, &binding))?;
             held.version = written;
-            unshared((facade, client), &held).await?;
+            unshared((facade, client), &mut held).await?;
             due.withdrawn = Some(held);
             due.next = Some(next);
         }
@@ -665,20 +666,25 @@ async fn before(
 }
 
 /// Refuses to withdraw a composition whose latest version the bridge did not
-/// store: whatever another application wrote into it would go with the visit.
-async fn unshared((facade, client): (&Facade, &CdrClient), held: &Held) -> Result<(), Fault> {
+/// store: whatever another application wrote into it would go with the visit. One that only
+/// marks the bridge's own as no longer valid for use is the version `held` is withdrawn at.
+async fn unshared((facade, client): (&Facade, &CdrClient), held: &mut Held) -> Result<(), Fault> {
     let ingest = facade.ingest(client.clone());
-    let latest = match ingest.latest(&held.ehr_id, &held.container).await {
-        Ok((latest, _)) => latest,
-        // It is deleted already, so nothing goes with it.
-        Err(refused) if refused.status() == http::StatusCode::GONE => return Ok(()),
-        Err(refused) => return Err(Fault::Record(refused)),
+    let standing = ingest.withdrawable(&held.ehr_id, &held.container).await;
+    // It is deleted already, so nothing goes with it.
+    let Some(standing) = standing.map_err(Fault::Record)? else {
+        return Ok(());
     };
-    if held.version.as_deref() == Some(latest.value()) {
-        Ok(())
-    } else {
-        Err(Fault::Refused(Refusal::Shared))
+    let wrote = |version: &ObjectVersionId| held.version.as_deref() == Some(version.value());
+    if wrote(&standing.uid) {
+        return Ok(());
     }
+    let marked = only_marked(&ingest, &held.ehr_id, &standing).await;
+    if !marked.map_err(Fault::Record)?.as_ref().is_some_and(wrote) {
+        return Err(Fault::Refused(Refusal::Shared));
+    }
+    held.version = Some(standing.uid.value().to_owned());
+    Ok(())
 }
 
 /// Returns the id and the place of the stored `encounter`.

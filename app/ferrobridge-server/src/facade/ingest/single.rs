@@ -6,7 +6,6 @@
 
 use fhirconnect::engine::subject::SubjectIdentifier;
 use http::StatusCode;
-use ihe_iti::pixm::identifier::SourceIdentifier;
 use openehr_its::rest::generated::ehr::client::CompositionCreateOutcome;
 use openehr_its::rest::generated::ehr::client::CompositionUpdateOutcome;
 use openehr_mapping_core::composition::CanonicalComposition;
@@ -22,6 +21,7 @@ use crate::facade::patients::Named;
 use crate::facade::programs::Loaded;
 use crate::facade::request::Inbound;
 use crate::facade::status;
+use crate::identity::came::CameUnder;
 use crate::identity::claims::Claim;
 use crate::identity::ehr;
 use crate::identity::subject::Subject;
@@ -31,7 +31,6 @@ use super::Ingest;
 use super::Provenance;
 use super::Recognised;
 use super::Refused;
-use super::Revision;
 use super::Standing;
 use super::Written;
 use super::binding::Engined;
@@ -60,6 +59,7 @@ use super::refusal::upstream_refusal;
 use super::replace::Part;
 use super::replace::Sent;
 use super::replace::left_out;
+use super::revision::Revision;
 
 impl Ingest<'_> {
     /// Returns what the identity map knows of the source a single create of
@@ -355,7 +355,7 @@ impl Ingest<'_> {
     async fn create(
         &self,
         program: &Loaded,
-        came: (&Inbound, Option<&SourceIdentifier>),
+        came: (&Inbound, Option<&CameUnder>),
         ehr_id: &EhrId,
         composition: CanonicalComposition,
         offered: &[SubjectIdentifier],
@@ -558,7 +558,7 @@ impl Ingest<'_> {
         // NOTE: no specification governs this: our own design; an update asks the identity source
         // nothing, so it names the number its subject carries, and none for a `Patient` address.
         let number = match inbound.subject(&self.settings.subject) {
-            Ok(Subject::Identified(number)) => Some(number),
+            Ok(Subject::Identified(number)) => Some(CameUnder::from(number)),
             Ok(Subject::Patient(_)) | Err(_) => None,
         };
         self.record_entry(

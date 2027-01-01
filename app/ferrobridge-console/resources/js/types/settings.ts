@@ -40,6 +40,7 @@ export type Events = {
     parked: boolean;
     run_refusals: boolean;
     connection_down: boolean;
+    withdrawal_refused: boolean;
 };
 
 /** The `notifications` register (`registers::Notifications`). */

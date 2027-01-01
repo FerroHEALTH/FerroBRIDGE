@@ -65,15 +65,14 @@ pub(in crate::hl7v2) async fn settle<'f>(
     ingest: &Ingest<'_>,
     (message, (bundle, types), zones): (&Message, (&Value, &Types), &Zones<'_>),
     (sender, key, run): ((&str, &str), Option<&MessageKey>, Run),
-    (faults, is_parted): (&[held::Fault], bool),
+    (faults, is_listed): (&[held::Fault], bool),
 ) -> Result<Settling<'f>, Unsettled> {
     let panels = Panels::of(message, bundle).unwrap_or_default();
     let found = orders(message, sender, facade.store(), zones);
     let results = of_kind(bundle, RESULT);
     let pairs = paired(message, &results);
     let mut held = Held::new(message, &found, facade.store());
-    let is_listed = is_parted;
-    let is_parted = is_parted && held.is_possible(pairs.as_deref());
+    let is_parted = is_listed && held.is_possible(pairs.as_deref());
     let mut first = None;
     if let Some(fault) = faults.first() {
         if !is_parted || !faults.iter().all(|fault| held.fault(fault)) {
@@ -115,6 +114,7 @@ pub(in crate::hl7v2) async fn settle<'f>(
         let mut settling = Settling::new(bundle);
         settling.changed_before.clone_from(&before);
         settling.message.clone_from(&of_message);
+        settling.key = key.cloned();
         settling.further.clone_from(&further);
         settling.types.clone_from(types);
         settling.panels.clone_from(&panels);

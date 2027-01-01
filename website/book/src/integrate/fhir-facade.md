@@ -677,7 +677,7 @@ A composition whose author is still writing its first version goes out like this
 
 **Nothing changes a composition while a draft is on top.** The bridge commits
 finished versions, so a change would finish the draft in its author's place. An
-update, a transaction with one and a withdrawal answer `409`. An HL7 v2 message
+update and a transaction with one answer `409`. An HL7 v2 message
 that changes or cancels a stored composition is answered `AE`, and it stands under
 Failures with the reason `draft-open`. A composition in the wrong record is not
 moved while its draft is open.
@@ -711,7 +711,46 @@ With a draft, one query more finds the versions below the drafts, and one for
 each declaration reads those that are given. A search that meets more than 500
 drafts says so; name a patient to have each one looked at.
 
-An `inactive` version was finished once and is no draft, so it goes out as it is.
+**An `inactive` composition goes out as nothing.** openEHR uses the state for content that
+is "no longer valid for use" and still "informationally valid with respect to the real world
+activities it represents" (RM development, Common, 6.3.1.2). So it can hold something true. A
+system that closes its documents when a patient goes home marks an allergy or a medicine in them
+with the rest, and the patient still has it. **What you do not get stands in the record itself: look
+there, in the CDR or in the application that wrote it.**
+
+| Way out | What you get, and what it says |
+|---|---|
+| read, and a vread of the inactive version | `404` with the issue code `suppressed` and the reason |
+| search | nothing of it, and an `OperationOutcome` entry says how many compositions are marked and where to look |
+| `Patient/$summary` | the entry is not listed, and its section says how many entries are in such a document and where to look |
+| `DocumentReference` and `List` | the document is left out and counted in a warning, apart from the drafts |
+| the OMOP load | nothing is loaded, rows of it go under `[etl] deletions`, and the report counts it under `left_out`, apart from the drafts |
+| [the outgoing feed](fhir-outbound.md) | a plain `DELETE` of what it sent. The receiver is given no reason |
+
+An older version below an inactive one is not given in its place. A vread that names the older
+complete version still answers it, as history. Once a later version is `complete`, that version goes
+out. A step (`ACTION`) in an inactive composition still counts for the status of the plan it belongs
+to, because it was done.
+
+Leaving it out is FerroBRIDGE's own choice. No R4 status of a resource it gives out as clinical content says
+that the content is no longer valid for use: `entered-in-error` says that it was made in error. R5 has such a code for a `Composition`,
+`deprecated`. Two R4 codes come near it, and neither is used: `List` has
+`retired`, and `superseded` of a `DocumentReference` says that another reference took its place.
+
+Nothing makes an inactive composition current again but a person who stores it as `complete`. The
+bridge commits `complete` versions, so an update and a transaction with one answer `409`. An HL7 v2
+message that corrects the composition, or takes a part of it back, is answered `AE`, and it stands
+under Failures with the reason `marked-inactive`. A composition in the wrong record is not moved
+while it is `inactive`. When the content holds after all, store it again as a `complete` version,
+and send the change again.
+
+A message that takes back a whole laboratory report, a visit or a letter goes through: the composition
+is deleted, so the value cannot go out again later. For a report and a visit the bridge looks at two
+versions first: the inactive one has to say the same as the one right before it, and that one has to be
+the bridge's own. Otherwise the message is answered `AE`, because the deletion could take along what
+somebody else wrote. So it is when somebody stored the report in between, also without a change. A letter
+is deleted without that look, and the sender is told when somebody else had changed it.
+
 Which version each way out gives is FerroBRIDGE's own design.
 
 ## Provenance
@@ -1382,6 +1421,11 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   |---|---|
   | who is stored already, with an `If-None-Exist` that finds them | `200` with the one that exists |
   | who is stored already, otherwise, also when it is sent again because its answer was lost | `409` that names the `Patient`; nothing is stored |
+  | whom the CDR holds as a person with numbers and nothing else, as FerroEHR stores one when the patient index announces them | `201`: that person gets what was sent, and keeps their other numbers and the reference to the health record |
+  | whom the CDR holds as a person with a name, a date of birth or anything else, whoever stored them | `409` that names the `Patient`; nothing is stored |
+  | whose number several persons in the CDR have | `409` that names each of them; nothing is stored |
+  | whose number stands in the CDR with somebody who is another person to the patient index | `409` that names that `Patient`; nothing is stored |
+  | when the CDR does not answer whether it holds them, or refuses the question | the error of that question; nothing is stored |
   | while another one is still being stored after the wait | `503` with a `Retry-After`: send it again |
   | that the CDR gave no answer to | the error of that call, with the warning that the CDR may have stored the patient |
   | after such a one, when the CDR has the number of the patient | `409` or `200`, as above, at once |
@@ -1393,6 +1437,8 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   the `Patient` that is there, or the results of one person go into the record of the other. The `409`
   tells a sender who may create and not read that somebody with this number is known.
 
+  Before it stores a patient it has not stored itself, the bridge asks the CDR for a person with the
+  number. That is one query more for a new patient, and none for a patient the bridge knows.
   To find a patient by the number, the bridge needs a
   [`system_query`](../operate/configuration.md#facadeparty_search) beside the `query` of `Patient`. It
   never asks for the number without its system, which is that of a stranger in another hospital too. The
@@ -1411,8 +1457,9 @@ onto a `ROLE`, and `Organization` onto an `ORGANISATION`.
   The CDR, and any proxy before it, has to end a request within five minutes. One that stores a person
   later than that can leave two, and nobody is told. A patient who was deleted can be stored again. When
   the CDR answers `404` for a person the bridge stored, the create is a `403` for a caller the CDR is asked
-  for, since it may hide them, and stores them again otherwise. A person that somebody else than the
-  bridge stored is found by the header alone.
+  for, since it may hide them, and stores them again otherwise. **Without a `system_query` for `Patient`
+  the bridge cannot ask for a person that somebody else stored:** the create stores a second one and does
+  not say so, and the bridge warns of that at its start.
 - **What a `Patient` refuses.** `active` `false` and every `link` have no place in the
   record, so a write with one is a `422` that names it and says what to do:
   - `replaced-by`: the patient was merged into another one. Do not send them again without the

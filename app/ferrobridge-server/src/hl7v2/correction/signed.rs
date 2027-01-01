@@ -28,7 +28,7 @@ use super::sentence;
 use super::stored::ORDER_WAIT;
 use crate::cdr::Prefer;
 use crate::cdr::commit::CommitContext;
-use crate::cdr::drafts::is_draft;
+use crate::cdr::drafts::is_withheld;
 use crate::cdr::error::CdrError;
 use crate::cdr::held::{self, Held};
 use crate::cdr::ids::EhrId;
@@ -337,7 +337,7 @@ async fn write(
     tests: &BTreeMap<String, bool>,
 ) -> Result<(), Unaligned> {
     let Standing { ehr_id, version } = standing;
-    if is_draft(version.state) {
+    if is_withheld(version.state) {
         return Err(Unaligned::Changed);
     }
     let is_open = report

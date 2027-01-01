@@ -88,9 +88,13 @@ resolution and the source templates.
 A patient whom the source merged into another one is merged in the identity source too. The merge waits while a registration of
 the other patient is on its way, whichever source sent it, and is tried again up to `max_attempts` times. After that it is
 parked with the reason `merge-awaits-registration`. While an operator is asked whose one of the two numbers is, the merge waits, and
-the answer starts it: at once when it is about the number that ends, and within a minute when it is about the number the merge goes into,
-since the bridge does not keep that number for a webhook source. When the message in question is discarded, the merge is parked as
-`merge-behind-discarded`. The entry of such a merge shows no numbers, and a retry of several entries runs it with the others.
+the answer starts it: at once when it is about the number that ends, and within a minute when it is about the number the merge goes into.
+When the message in question is discarded, the merge is parked as
+`merge-behind-discarded`, also when a later message about the number was applied since. The entry shows both numbers, a retry asks you to
+confirm that you compared them, and a retry of several entries leaves it where it is.
+
+When the source says of two numbers that each goes into the other one, nothing tells which merge came first. Both are parked at once as
+`merges-into-each-other`. Look in the source which number the patient keeps, dismiss the entry of that one, and then retry the other.
 
 When the source removed a patient, the bridge tells the identity source nothing. What was registered stays: the
 number, the name, the birth date and the EHR. A result that comes later still finds the patient. The
@@ -132,6 +136,7 @@ patients is registered and has an EHR. The list names no name, date or other num
 | `patient` | The index took the patient and warned about the whole of them. FerroPIX does so when a given name or a birth year changed or was left out, when the record no longer holds a number, and when another patient had the number of the source before | Open the patient in the index and compare them with the source |
 | `number` | The index does not find the patient by one of the numbers the source sent. The number of the source itself does find them | When it is most patients of a source, the index does not know the system of that number. Add its domain there, or leave the number out at the source |
 | `link` | The index does not keep a link the source sent | When the two records are of one patient, join them in the index |
+| `last-day` | The source stated the last day of the patient's number (CX-8), that day is over, and the index finds nobody by the number any more. New results under it are refused | Normal when the number has ended. When the day was mistyped, correct it at the source and let it send the patient again |
 
 The first three can mean **another person**, and the list shows these when you pick no kind. Often it is normal: a newborn is
 named, or a birth date is corrected. It can also be a mistyped number, or one that was given to somebody else. Compare the
@@ -145,7 +150,7 @@ One change can have two kinds, `given-name` of the bridge and `patient` of the i
 visit also tells its sender when one of the two differs, in the acknowledgment.
 
 A patient stays on the list for the first three kinds, and a newer change moves them up. There is nothing to close. `number` and
-`link` go once the source sends the patient again and the index keeps them. An erased patient goes from the list.
+`link` go once the source sends the patient again and the index keeps them, and `last-day` once somebody has the number again. An erased patient goes from the list.
 
 A removal at the source is no request for erasure. For one, follow
 [An erased patient](../operate/patient-numbers.md#an-erased-patient).
