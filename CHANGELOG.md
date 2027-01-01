@@ -26,6 +26,338 @@ crates on crates.io.
 
 ## [Unreleased]
 
+## [0.0.52] - 2027-01-02
+
+**v0.0.52 closes seven ways in which something could go into the record of another person, three of them about twins. Eight are left: read them first, under "What is known and not solved".** Upgrade soon when you take patients or results over HL7 v2, and your hospital gives numbers out again or registers twins.
+
+**Two things come before the upgrade:** decide the open entries about undone merges, which nothing can move afterwards, and count the documents that are marked `inactive` in the CDR, which go out as nothing from then on. "Before the upgrade" below says how.
+
+**Look through the questions about a number that closed by themselves.** In v0.0.50 and v0.0.51 a message of one twin could close the question about the other one. See "Look at what is stored already", point 1.
+
+#### Closed: ways into another record
+
+- **Twins, and two people with one given name** (#3903), in v0.0.50 and v0.0.51. The second child is registered under the number of the first, and the patient index refuses that and asks. The next message of the first child closed the question, and the bridge deleted what it held of the second. Results of the second child then went into the record of the first with `AA`. Now a message of the patient who has the number closes no question about somebody else.
+- **Results that say too little while it is asked whose the number is** (#3911). A device that sends a birth date and no name, a temporary name of a newborn, a later given name alone or an initial: each can be of either twin, and was stored with the first one. Such a result is held now until the question is answered.
+- **Results after an operator dismissed such a question** (#3908). A shared birth date was enough again. Now the number stays as strict as before, until an operator says on the dismissed entry why it has one patient: **Other has own number** or **They were one patient**.
+- **A number with two active patients in the index** (#3819), as around the day on which it is handed on. A result that shared the name or the birth date with each of them, or stated only one of the two, was stored in the record of one. It is answered `AE` now, `409` over FHIR, and listed as `number-of-two-patients`.
+- **A late result of the patient before** (#3877), where the index states the first day of a number. What was taken before that day is stored only when the message names the patient who has the number now.
+- **A merge into a number that is somebody else's by now** (#3832, #3885, #3830, #3891). An operator is asked, and the retry of a merge that does not name its patient in full asks to confirm both numbers.
+- **The move of a visit or a result after its number was given to the next patient** (#3895), in v0.0.44 to v0.0.51. The failures queue said that it belonged to the next patient "since a merge was undone", and *Move* put it into the wrong record. A move is offered now only when the bridge knows that the two were one patient when the composition was stored.
+
+#### Also repaired
+
+- **One person answers whose a number is, once** (#3847). With FerroPIX 0.0.79 the question is asked there, and the bridge waits for that answer. The order that v0.0.51 asked for, an answer in FerroPIX and then the same in FerroBRIDGE, ends.
+- **A death no longer waits behind a question about somebody else** (#3870), when the message is beyond doubt of the patient who has the number. Where it does wait, the entry says that a death is among them. After "one patient" the next message no longer takes the death out of the index (#3871).
+- **An older update no longer replaces a newer one** (#3831), and a time in the future no longer sets later updates aside (#3829).
+- **The missing-allergy entry of one patient is no longer closed by the same allergy of another** (#3874, #3884).
+- **A laboratory can take a result back in a report that somebody changed** (#3770). A result that nobody touched is taken out. One that somebody changed stays as entered in error, without its value and with their comments. Where the bridge cannot tell, the entry comes first in the failures queue, and a notice goes out when you turn `withdrawal_refused` on (#3902).
+- **A note that a client wrote beside a result stays** through every later final message (#3773). A change of a letter that the next version or a cancel replaces is told, also when the first answer was lost (#3804, #3805). Once one of two letters under a number is deleted, new versions are taken again (#3824).
+- **A document marked `inactive` no longer goes out as a current one** (#3867), and no message makes it current again (#3905).
+- **A visit whose number is another patient's now is answered `AE`** (#3894), so the messages behind it go on. It was `AR`.
+- **`POST Patient` stores no second `PERSON`** for somebody the CDR knows (#3899). This concerns a site with `[cdr] demographic = true`.
+
+#### Before the upgrade
+
+| Who | What |
+|---|---|
+| Who works through the failures queue | **Decide each open entry of the lane Patient record that has the button *Move to the right record*** ([how](https://ferrobridge.eu/docs/operate/upgrades.html#numbers-that-were-given-to-the-next-patient-0052)). Ask the registration department whether a merge was undone. After the upgrade nothing that an earlier release stored is moved, also when a merge really was undone |
+| The administrator of the CDR, with a clinician | **Count the documents marked `inactive`** ([the query, and what to do](https://ferrobridge.eu/docs/operate/upgrades.html#documents-marked-inactive-0052)). After the upgrade they go out as nothing. One that was closed at a discharge can hold an allergy the patient still has: have that stored as `complete` first |
+| Who works through the failures queue | Put right what you can of the entries about missing allergies, and have those messages sent again. No message closes them after the upgrade ([why](https://ferrobridge.eu/docs/operate/upgrades.html#allergies-that-are-missing-in-a-record-0052)) |
+| The administrator of the patient index | Merge the patients who stand there twice under one number, and give each domain that hands numbers on its time zone |
+| The administrator of the interface engine | One `AE` must not stop the messages behind it, as v0.0.50 asked. More messages are answered `AE` now: see "Other answers" |
+| Where children are born: the system administrator and the ward | **Set a destination for notifications** (Settings, *Notifications*, *An event is parked*), so that a question whose a number is calls somebody, at night too. While it is open, a result without the first given name of the patient is answered `AE`: the bridge keeps nothing of it, and it stays with the sender until somebody answers the question and the sender sends it again. The notice goes out once for the question and not for each result |
+| Where children are born: the ward and the laboratory | **Agree that the laboratory phones urgent results of newborns**, since the ward sees no sign of a held result. Agree who looks at the failures queue at the start of each day. A waiting question stands in the lane **Inbound** under *Open*, and each held result in the lane **HL7 v2** as `number-of-another-person` or `number-decided-in-the-patient-index` |
+| The system administrator | With `[cdr] demographic = true`, set a `system_query` for `Patient` ([how](https://ferrobridge.eu/docs/operate/upgrades.html#patients-who-are-two-persons-in-the-cdr-0052)) |
+| The system administrator | Stop every older replica, back up the database of the state store, and start one replica of v0.0.52 first. The state store gets new columns at the first start. **Upgrade FerroBRIDGE first, then FerroPIX to 0.0.79** ([steps](https://ferrobridge.eu/docs/operate/upgrades.html#ferropix-decides-whose-a-number-is-0052)) |
+
+There is no template to load. You need FerroEHR 6.0.0-rc19 or later, as for v0.0.50.
+
+#### After the upgrade
+
+| Who | What |
+|---|---|
+| Who works through the failures queue | Go through "Look at what is stored already" |
+| Who works through the failures queue, from now on | **After you dismiss a question whose a number is, open the entry again once the other person has a number of their own, and choose *Other has own number*.** When the two were one patient, choose *They were one patient*. Until then results without a name are held under that number, those of the first patient too |
+| Who works through the failures queue | Retry each entry `number-of-another-person` of a registration, once FerroPIX 0.0.79 runs. FerroPIX then asks its data steward. For a held result, have the source send an A31 of the person |
+| Who works through the failures queue | Close the entries about missing allergies from before the upgrade by hand, once the allergy is in the record |
+| The administrator of each receiver of the outgoing feed | **Remove what was sent of documents that were `inactive` before the upgrade.** The feed does not take it back ([how](https://ferrobridge.eu/docs/operate/upgrades.html#documents-marked-inactive-0052)) |
+
+#### Look at what is stored already
+
+The upgrade changes no record.
+
+1. **Questions about a number that closed by themselves** (#3903), in v0.0.50 and v0.0.51. Take the tab *Resolved* of the lane `inbound`, and each entry whose history says "a later message about the same patient corrected it". Compare it with the source: was it a correction, or another person, such as a twin? A real correction has the same sentence. For another person: the bridge holds nothing of their registration any more, so have it sent again under a number of their own. Then look in the record of the patient who has the number for results of that person, and correct both records together with a clinician.
+2. **Moves since v0.0.44** (#3895). Take the tab *Resolved* of the lane **Patient record**, and each entry whose history says "moved to". When no merge of these two patients was undone, the composition is the first patient's ([correct both records by hand](https://ferrobridge.eu/docs/operate/undone-merge.html#correct-both-records-by-hand)).
+3. **Results that came around the day on which a number was handed on** (#3819, #3877). The bridge cannot list them: they were answered `AA`. Ask your registration department for those numbers and days, and compare what came under them with the source.
+
+#### Other answers
+
+| What you send | The answer |
+|---|---|
+| A message under a number with two active patients in the index | `AE`, or `409` over FHIR. It was stored for one of them |
+| A result from before the first day of its number, without a name or with one difference | `AE`, or `409` |
+| A result without the same first given name, while it is asked whose its number is and after that question is dismissed | `AE`, or `409`. It was stored when the birth date was the same |
+| A message that changes a visit or a report whose number is another patient's now | `AE`. It was `AR` |
+| A withdrawal of a result in a report that somebody changed | `AA`, with a warning when the result stays as entered in error. It was `AE` |
+| A correction of a document marked `inactive`, or a withdrawal of a part of it | `AE`, `marked-inactive`. It was `AA`, and the document was current again |
+| A FHIR update of such a document, and a read of it | `409`, and `404` with the reason |
+| A `POST Patient` of somebody the CDR knows by name | `409`, with `[cdr] demographic = true` and a `system_query` |
+
+#### What is known and not solved
+
+**Ways left into another record**
+
+In each the sender reads `AA`, or that the write is stored.
+
+- **A FHIR write that names its patient by a number alone, without a `Patient` resource, can go to the record of the one who had the number before** (#3865), when the patient index gave the number on and its announcement is late or lost. This lasts at most `max_age` of `[identity_source.cache]`: 5 minutes as shipped. A read or a search by the number shows that record as long. Neither rule above, for two active patients and for the first day, looks at such a write. What you can do:
+  - Have the sender put the `Patient` with a given name and a birth date into the write.
+  - Set a shorter `max_age`. Each replica then asks the index for each pseudonym again that much more often: at `1min` up to five times as often.
+  - Leave the table `[identity_source.cache]` out. Every write and every read by a number then costs one question to the index (ITI-83).
+- **One message can go to the record of the other patient when the index gives the number on between its two answers about that message.** When you give a number on, look at what came under it at that moment.
+- **A next holder of a number who shares the given name or the birth date with the one before is taken for a correction of that patient,** when the index takes the registration without asking. `GET /operator/patients-to-look-at` lists each patient whose name or birth date changed: look at each of them. Never give a used number to another person where the index does not hand numbers on by period.
+- **A late result of the patient before can go into the record of the next one,** where the index states no first day or does not offer ITI-78. A document, a visit, a procedure and the time of a specimen are not compared with the first day in any case (#3889). Have what is still open for the first patient sent before the number goes on.
+- **A patient index that writes one person over another agrees with the message, and the bridge sees nothing wrong.** FerroPIX up to 0.0.78 does so in a `local` domain when your ADT feeds it directly (FerroHEALTH/FerroPIX#1428). The same goes for any other patient index that is fed beside the bridge. Never give a used number to another person there.
+- **A message without a given name or without a birth date is compared with nobody,** when the number has one patient and no registration under it is refused. With a mistyped number it goes to whoever has that number. Have your senders state both, and scan the bar code of the wristband at the device.
+- **A message with one difference, in the given name or in the birth date, is stored with a warning** at PID-5 or PID-7, when no registration under the number is open (#3820). Have somebody read those warnings: it can be a twin.
+- **A question that was dismissed before the upgrade holds nothing** (#3908). When the second person is still sent under that number, a result with the birth date of the first goes into the record of the first. Have them registered under a number of their own.
+
+Read in the code: a merge that states only a name or only a birth date now waits for a person when two active patients have the number (#3843). No case shows it yet.
+
+**Also new on this list**
+
+- **A document that was `inactive` before the upgrade stays at the receivers of the outgoing feed** until you remove it there. When the feed takes back one that is marked later, no person is told (#3907).
+- **What happened in an `inactive` document is missing in the OMOP load** (#3906), a medicine that was given too.
+- **An allergy that the sender takes back while its document is `inactive` stays in the record** (#3910). The sender is told, and the queue lists `allergy-changed-in-record`. Delete it before you close that entry: otherwise it goes out again when somebody makes the document complete.
+- **A hospital that gives numbers out again gets one entry for each old composition of the first patient** (#3900). They stand between the few that can be moved. A letter whose number is another patient's now is still answered `AR`.
+- **Around the day on which a number is handed on, a refused A01, A04 or A08 is not handed on to the patient index** (#3890). Correct a last day with an A31.
+- **The record does not show that an allergy is missing from it** (#3860). Until the entry is closed, tell the doctor.
+- **With nine or more refused allergies in one message, one that the CDR would take can stay out each time the message comes** (#3864). When an older and a newer message about one allergy were both refused, the older one alone closes the entry of both: send all of them, the oldest first.
+- **An allergy can stand twice** when the answer of the CDR to a repeated message was lost and another allergy of that message was put right in between (#3863).
+- **A registration that failed ten times while the patient index was away does not look again by itself** (#3875). After an outage, retry all parked registrations, and then have the messages that were answered `AE` sent again.
+- **A `PUT Patient` for somebody who stands in the CDR without a name is refused with `422`** (#3901).
+
+But for #3901, which a run showed, the points of this second list are read in the code and not tried.
+
+**Still there from v0.0.51**
+
+**Medicines**
+
+- **The form, the strength and the ingredients of a medicine sent as a `Medication` resource are not stored as data in a discharge letter** (#3756). The answer names each of them. Do not count on the name for a strength: it holds one only when the sender's words do, or when nothing else names the medicine.
+- **One line that has ended refuses the whole prescription of several medicines** (#3771). The version stored before goes on showing that medicine until it is replaced.
+- **A `MedicationRequest` does not show that a medicine was stopped** (#1401), nor its planned stop (#3601). A `MedicationStatement` shows the stop.
+- A prescription with several dose steps is refused (#3287).
+
+**When you read a result**
+
+- **A report does not show that the laboratory and somebody else disagree** about a value (#3768). The sender is told, and the failures queue lists it.
+- **The condition of a specimen in words, such as "haemolysed", is not beside the value** (#3734) when it comes over FHIR without a code. The sender is told.
+- **Cultures** (#3228, #3717). Always show an antibiotic with its organism and its comment. An antibiogram in a later message does not join the organism that is stored (#3702), and can stand beside another one than the one it is of (#3566).
+- **A culture written as the example of HL7 Europe is refused** (#3490, #3695): it nests its panels, and names two of them in words alone. The answer now says that such a panel needs a code.
+- **Results of several times in one FHIR report are refused** (#3696). Over HL7 v2 each time gets a report of its own.
+- **A code with a system of the laboratory itself can be read as the HL7 code with the same letters** (#3663), in a specimen type or a flag: `H^Heparine^99LAB`.
+- **"Above 67" and "below 580" in a reference range** of a European laboratory report are stored as a range that holds 67 and 580, and nobody is told (#3621).
+- **A result that the laboratory limits to some readers (OBX-13) is stored for all** (#3700). The sender is told.
+- **A report that is taken back as a whole leaves no word** for somebody who opens the record (#3464).
+- **A correction of a result that the bridge does not know,** such as one stored before v0.0.44, can stand beside its original (#3073). Look for the earlier one and correct it by hand.
+
+**Whose number it is**
+
+- **A replica that stands still for a whole `lease`,** such as a virtual machine that is paused, can send the patient index one old message when it goes on (#3842).
+
+**Letters, visits and patients**
+
+- **After an operator said that two are one patient, the next message under the number is held again** until the patient index is corrected (#3811).
+- **A letter that arrives after its cancel is stored and visible** until the cancel is sent again (#3803). The entry of the cancel stays open in the failures queue.
+- **The access log records the deletion of a cancelled letter as something that came in,** as it does for a withdrawn visit (#3815). Who reads the log does not see that the letter went out.
+- **A result for a patient who is not registered yet is refused,** and the sender has to send it again (#3075).
+- A message that leaves out the name, the birth date or the sex that the patient index has is not handed on to it, and is listed as `patient-not-updated` (#3145).
+- An observation beside a vaccination, such as a reaction to an earlier dose, is kept as text, so a query does not find it by its meaning (#3168).
+- A diagnosis (`DG1`) is not stored, and the sender is told (#3406). The time of the admission of an emergency visit is not data in the record (#3595).
+- A time that cannot be read is left out without a word in the fields no check covers, such as `OBR-22` (#3483).
+- When the bridge answered `AR` because it could not keep its import record, the message is taken when it comes again, and the audit trail then does not say who brought it (#3409).
+- **A patient who was erased in the CDR stays in the OMOP database** of a site that runs `etl run` alone (#3586). Only the incremental load takes the rows away, when the change feed names the erasure. This is read in the code and not tried. After an erasure, remove the rows of that person yourself.
+
+**FHIR**
+
+- **The outbound feed sends the class of a visit that v0.0.43 or earlier stored as unknown,** and does not name the place that holds it. A read over FHIR names it (#3807).
+- **`$tofhir` with the set `annex-x` refuses every composition of the health record** (`ferrobridge_ehds_record`) with `400` and `multiple-matches`, as v0.0.49 did (#3782). Read those over the FHIR facade.
+- **With `annex-x`, a vaccination in a patient summary, and a medicine recorded there as an action, do not come out** (#3781). `$tofhir` counts them in a warning. A search for `Immunization` does not say that they are missing.
+- **The id of an entry can name another entry** when an entry before it is taken out of the composition (#3463). Do not keep the id of an entry for longer than the version you read.
+- **One laboratory result has two ids** (#3397), one in a search and one beside its report. Do not count both.
+- **An update can lose a normal range or a term mapping without a word** (#3597). An alert recorded as refuted that is sent back is stored as resolved (#3579).
+- A consent given over FHIR cannot be withdrawn over FHIR yet (#3763).
+
+**Received documents**
+
+- **A discharge letter gives the record its diagnoses, procedures, prescriptions and stay as data, and no more** (#3636). Its medicines in use, allergies and results stand in the original content alone, and the answer names each.
+- **A device, a specimen or an organisation that is named by the words of a reference alone has no name in the record** (#3761), such as an implant. The answer says that the name is not stored.
+- **"No known medication" or "No known problems" in words is stored as a medicine or a problem** (#3405). The sender is told.
+- A received patient summary is refused (#3294), and so is an imaging report about two studies (#3635). Send one imaging report for each study.
+
+What earlier releases named and this page does not repeat is on [the tracker](https://github.com/FerroHEALTH/FerroBRIDGE/issues).
+
+#### Tested with
+
+FerroEHR 6.0.0-rc21, FerroPIX 0.0.79, FerroTERM 0.8.6 and FerroSMART 0.28.2, in the family demo that has to pass before a release is published. [What works today](https://ferrobridge.eu/docs/evaluate/what-works-today.html) says how each lane was tested.
+
+### Added
+
+- The notifier can tell a person once, by mail or webhook, when a message is refused after which a result
+  that its laboratory withdrew can still stand in the record. Turn the event `withdrawal_refused` on under
+  Settings, Notifications. The message names the entry in Failures and the control id of the refused message,
+  and no clinical value (#3902).
+
+### Changed
+
+- Whether two persons under one patient number are one patient is asked once, in FerroPIX, when it is v0.0.79 or later.
+  The bridge sends it the whole registration and asks no operator of its own. The failures queue says that the entry waits
+  for the answer in FerroPIX, under "Same patient?", and "One patient" is not accepted for it. Until it is answered, a
+  message that differs from the patient who has the number in the given name, the birth date or the sex is not stored,
+  nor is one without a given name and a birth date, and a merge and a death wait. With an older FerroPIX or another patient index an operator of the bridge is asked as before.
+  Upgrade FerroBRIDGE first, then FerroPIX (#3847).
+- Initials with any mark between them, such as "J/M", count as the names they begin (#3847).
+- **The HL7 v2 quickstart (`compose.quickstart.yaml`) runs FerroPIX 0.0.79** in place of 0.0.78. When you keep its volumes, back up the database of FerroPIX first: the first start migrates it, and the way back is that backup (#3847).
+- **`eehrxf`:** `Gathered::leave_out` takes the reason (`Why`) as a second argument, and `Why::Inactive` names an
+  entry of a composition that is marked as no longer valid for use (#3867).
+
+### Fixed
+
+- A withdrawal (OBX-11 `D` or `W`) is taken in a report that somebody else changed in the record, where
+  it was refused for good. A result that nobody else touched is taken out as in any report. One that somebody
+  changed or wrote beside stays as entered in error, without its value and with their comments, and so does
+  the last result of such a report, which is never deleted. The `AA` and Failures say so. Where nobody can
+  tell who wrote what stands, the withdrawal is refused as before, and the entry says what to do. Failures
+  shows an open entry after which a withdrawn result can still stand before all others, as one that needs a
+  decision. A later correction or a whole new report of the same order leaves such a result and its comments
+  in place (#3770).
+- What a client wrote beside a result stays through every later final message of the laboratory that
+  adds a comment, a flag or a range, and each one tells of it. The second such message took it away without a word. A
+  note that a message of an earlier release left beside a result is not known as the client's (#3773).
+- A letter that took the place of a change somebody else made, or that its sender cancelled after such a
+  change, tells of that when the message comes again because the answer to the first one was lost. A correction of a
+  laboratory result does the same, and a withdrawal whose answer was lost is taken when it comes again (#3804).
+- A letter that 0.0.49 or an earlier release stored, and that was changed and then moved to another
+  record, is replaced with a warning (`changed-document-unclear`), and no longer without a word (#3805).
+- A result, or a FHIR write that carries its `Patient`, is no longer stored in the record of one of two patients when the patient index names two
+  active patients for its number, as around the day on which a number is handed on. It is refused (`AE` at PID-3, `409`
+  over FHIR) and listed as `number-of-two-patients`, unless the two are one patient who stands there twice: with the same whole birth date and given name and no other sex, and nothing in the message differs from them.
+  Before, it was stored when it shared the given name or the birth date with each of them, or stated only one of the
+  two. While a registration under the number is open, it is listed as that too, and no operator can say that it is one patient. A message without a given name or a birth date therefore asks the index who has the number (one ITI-78 query) (#3819).
+- Once one of two letters under a number was deleted in the CDR, a new version is stored as the next
+  version of the one that is left, with a warning and the entry `document-number-stands-once`. The number
+  was refused for good. A cancel stays refused, and its entry names the letter that still stands (#3824).
+- After a discard an update that is next goes on and is judged by itself, so the entry in the failures
+  queue is about the message that is next. A merge behind it is still never applied without a person (#3827).
+- A message whose time (EVN-2, or else MSH-7) lies more than 15 minutes after its arrival no longer
+  has later updates of the patient left out as older until that time. It is ordered as a message
+  without a time, and the answer has a warning at the field (#3829).
+- The entry of a merge that waits for an operator says when something about the patient number it
+  goes into was applied after the merge was sent, since that number can be somebody else's by then:
+  `into_applied_since` in the operator API, and a warning on the page of the entry in the console (#3830).
+- An update that is older than what was applied of its patient no longer replaces it after an operator
+  discarded a later message, or after a correction was sent with the time the refused message had (#3831).
+- A later registration is no longer taken as the correction of a refused one when a merge that ends
+  the patient number came between them and the given name or the birth date differs, or the refused
+  one left one of the two out: the number can be somebody else's by then, such as a twin's. The entry
+  in the failures queue stays open for an operator. A correction is still applied by itself when both
+  messages state EVN-2 and that of the correction is earlier (#3832).
+- After an operator dismissed the question whose a patient number is, a registration without a given
+  name or a birth date is asked about, also one that comes later, until one that states both is
+  applied (#3832).
+- Two merges of a webhook source that go into each other are parked at once, as
+  `merges-into-each-other`. The entry of a merge of such a source shows both numbers, and a retry asks
+  for a confirmation that somebody compared them. A merge that the recovery poll found before an
+  operator dismissed the question about its number waits for a decision of its own (#3834).
+- A document that is marked `inactive` in the record, so no longer valid for use, no longer goes out as a
+  current one. A read answers `404` with the reason. A search, a patient summary, a list of documents and the
+  OMOP load leave it out, count it apart from the drafts and say so. Such a document can still hold a true
+  allergy or medicine, for instance when it was closed at a discharge, so they say to look in the record
+  itself. **Count these documents before you upgrade**
+  ([the query](https://ferrobridge.eu/docs/operate/upgrades.html#documents-marked-inactive-0052)) (#3867).
+- The outgoing feed takes back what it sent of a document that is marked `inactive` after the upgrade, and
+  sends it again once a later version is complete. What was marked before the upgrade **stays at the
+  receiver** until you take it back ([how](https://ferrobridge.eu/docs/operate/upgrades.html#documents-marked-inactive-0052)) (#3867).
+- A vaccination that comes again over HL7 v2 while the one in the record is marked `inactive` is answered
+  `AA` with a warning that it is given out nowhere (#3867).
+- While a person is asked whose a patient number is, an update that is beyond doubt of the patient
+  who has the number no longer waits, their death too. "One patient" takes nothing of it back, and a typing
+  error that was put right since does not return. An entry and a notification now say that a death waits,
+  and the entry still does after `[inbound] parked_body_retention`, with a notification a day before (#3870).
+- A death in a refused message stays in the patient index after "one patient", also when the next
+  message of the patient does not mention it. A message that denies the death takes it out (#3871).
+- A message sent again for a missing allergy no longer closes the `allergy-refused` or
+  `allergy-without-template` entry because somebody else, who has its patient number now, has the
+  same allergy. The entry closes when the allergy is in the record the first delivery went into.
+  Until then the answer is `AE`, and the failures queue lists the message as
+  `number-names-another-record` (#3874).
+- A result, or what a FHIR write with its `Patient` holds, that was taken before the first day on which the patient has the number, as the patient index states it, is
+  no longer stored in their record when it states no given name or birth date to compare, or when one of them or the sex
+  differs. It can be of the patient who had the number before. A time that is written in UTC counts as before when it was that day anywhere in the world. It is refused (`AE` at PID-3, `409` over FHIR) and listed
+  as `number-of-another-person` (#3877).
+- A registration that is applied because the last day of its number (CX-8) is over is listed under **Patients to look
+  at** as `last-day`, a kind to pick there, so a mistyped last day can be found. Nothing is parked (#3877).
+- The entry `patient-unknown` of an HL7 v2 message says how many resources of each kind the message holds, such as an
+  allergy, and no value of them (#3877).
+- The entry of an allergy that is missing in the record of a patient closes only when the allergy is in
+  that record. The same allergy in a first message about somebody else with the patient number closes it
+  no more. An entry listed by an earlier release names no record, so no message closes it: dismiss it
+  once the allergy is in the record (#3884).
+- A merge that waited is no longer applied by itself when somebody who differs in the given name or the
+  birth date was sent to the patient index under the number it goes into meanwhile, or a message that
+  leaves out one of the two. An operator is asked, under the reason `merge-number-changed-since`. A
+  merge that names its patient in full goes on when the patient index has the same name and birth
+  date. Such a registration that comes from another source while the merge is being applied waits for
+  it. With `offers_patient_search = false` the bridge sees no difference, so only a registration
+  without a name or a birth date has an operator asked (#3885).
+- The retry of a message in front of such a merge no longer counts as an answer about the merge (#3885).
+- The retry of a merge that does not name in full the patient it goes into, or that no patient index
+  can compare, asks to confirm both patient numbers, on the page of the entry and from the list. The
+  operator API takes the entry's `merge` as `confirmed` and answers `not-confirmed` without it, or when
+  something came about the number that goes on after the entry was read (#3891).
+- An HL7 v2 message that changes a visit or a report whose patient number is another patient's now is
+  answered `AE`, so the sender goes on with its other messages. It was answered `AR` with the words that
+  two patients were separated, also when nobody was. Nothing of it is stored, as before, and the failures
+  queue lists it as `number-of-another-patient-now`. The bridge keeps no copy of the message: the sender
+  sends it again when it is to be stored, and the console asks for that before the entry is closed. A letter, and a message
+  with nothing but such vaccinations, is still answered `AR` (#3894).
+- **Before the upgrade, decide the open entries about undone merges**, those with *Move to the right record*. What was stored for a patient whose number was given to the next one is no longer listed as the next
+  patient's, and is not moved to their record. An entry of the lane `patient-record` offers a move only
+  when the patient index had the two as one patient when the composition was stored. Any other entry says
+  `number-of-another-patient-now` and asks a person to look whose it is, also for what an earlier release
+  stored. The check counts these as `passed_on`, and an entry keeps its words when a move of it is refused. A move that
+  stopped half way is judged again before it goes on. When the bridge does not know whose the composition is, it deletes
+  nothing and asks a person to delete the wrong one in the CDR. An entry that a person closed stays closed when the first
+  patient's next message changes the composition. A move that was made since 0.0.44 can have been wrong: see [Numbers that were given to the next patient](https://ferrobridge.eu/docs/operate/upgrades.html#numbers-that-were-given-to-the-next-patient-0052) (#3895).
+- A merge waits while a registration under the number it goes into is being applied, also one of
+  another source, so it no longer joins its patient with somebody who gets that number at that moment (#3896).
+- A `POST Patient` no longer stores a second `PERSON` for a patient the CDR holds already, as FerroEHR
+  does when the patient index announces somebody. The bridge asks the CDR for the number first. A
+  person with numbers and nothing else gets what was sent. For a person who has a name, for several
+  persons with the number, and for a number that is somebody else's to the patient index, the answer is
+  a `409`, and nothing is stored. When the CDR does not answer the question, nothing is stored either.
+  This concerns a site that set `[cdr] demographic = true`, which is off by default, and it needs a
+  `system_query` under `[facade.party_search.types.Patient]`. Without one the bridge cannot ask, stores
+  as before, and warns of it at its start (#3899).
+- While a person is asked whose a patient number is, a message that can be of the patient who has the
+  number no longer closes the question about the other person: two children born on one day, or a father
+  and a son of one name (#3903). Until now results of the second child then went into the first one's record.
+  A result with the same given names in another order is held as well.
+- A question about whose a patient number is stays open when its message is cleared after `[inbound] parked_body_retention`, as
+  `number-still-in-question`, until an operator dismisses it (#3908). Until now the next message of the patient who has the number
+  closed it, and results of the other person could then go into that patient's record (#3903).
+- A document that is marked `inactive` in the record, so no longer valid for use, is not made current again by a
+  change any more. An update over FHIR answers `409`. An HL7 v2 message that corrects it or takes a part of it
+  back is answered `AE` and stands under Failures as `marked-inactive`, as one that needs a decision. It is not
+  moved to another record either. Store it as `complete` when it holds after all, and send the change again. A
+  message that takes back a whole laboratory report, a visit or a letter deletes it. A report or a visit that
+  somebody else changed as well stays, and that message is answered `AE` (#3905).
+- While it is asked whose a patient number is, a result under it is stored only when it states the same first given name as the patient
+  who has the number, and nothing else differs (#3911). Until now a result with a birth date and no name, with a temporary name, with a
+  later given name alone or with an initial was stored with that patient, and it can be of a child born on the same day.
+- After an operator dismissed the question whose a patient number is, results under that number are still compared as strictly, until the
+  operator says on the dismissed entry that the number has one patient: the two were one, or the other person has a number of their own now
+  (#3908). Until now a shared birth date was enough again. Dismissing a message that says that the patient died is told in the history (#3911).
+
 ## [0.0.51] - 2026-12-31
 
 **v0.0.51 closes three ways in which a registration, a result or an allergy went into the record of another person without a word. Seven are left: read them first, under "What is known and not solved".** Upgrade soon when you take patients, results or allergies over HL7 v2.
@@ -11845,7 +12177,8 @@ release lane with this content and is superseded by this release.
   after each version. Every header, the README badge and licensing section,
   and the community and governance documents name it (#12).
 
-[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.51...HEAD
+[Unreleased]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.52...HEAD
+[0.0.52]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.51...v0.0.52
 [0.0.51]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.50...v0.0.51
 [0.0.50]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.49...v0.0.50
 [0.0.49]: https://github.com/FerroHEALTH/FerroBRIDGE/compare/v0.0.48...v0.0.49

@@ -1220,7 +1220,7 @@ dependencies = [
 
 [[package]]
 name = "config-reference"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "ferrobridge-server",
  "schemars 1.2.3",
@@ -1892,7 +1892,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "ferrobridge-console"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "axum",
  "ferrobridge-operator-api",
@@ -1986,7 +1986,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-server"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "allocation-counter",
  "anyhow",
@@ -2099,7 +2099,7 @@ dependencies = [
 
 [[package]]
 name = "ferrobridge-testkit"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -2347,7 +2347,7 @@ dependencies = [
 
 [[package]]
 name = "fhir-codegen"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "allocation-counter",
  "anyhow",
@@ -2501,7 +2501,7 @@ dependencies = [
 
 [[package]]
 name = "forwarders"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "anyhow",
  "proc-macro2",
@@ -2645,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "generated-tree"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "tempfile",
  "thiserror",
@@ -2897,7 +2897,7 @@ dependencies = [
 
 [[package]]
 name = "hl7v2-templates"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "anyhow",
  "indexmap 2.14.2",
@@ -4931,7 +4931,7 @@ dependencies = [
 
 [[package]]
 name = "omop-cdm-codegen"
-version = "0.0.51"
+version = "0.0.52"
 dependencies = [
  "anyhow",
  "clap",
