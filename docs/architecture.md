@@ -3296,7 +3296,12 @@ nor an answer that names more than one patient. A registration is compared with 
 An index that states in its `CapabilityStatement` that it never writes one person over another (FerroPIX v0.0.79) decides that
 itself: the bridge reads the statement each time it finds another person, sends the whole registration once and asks nobody. The
 index refuses it with a `422` and a code. While a data steward is asked there, the item stays parked and is sent again when the
-index announces an update of the patient, or after 15 minutes and ever later, for 30 days. One difference is then enough to hold a
+index announces an update of the patient, or after 15 minutes and ever later, for 30 days. An update behind the question that is beyond
+doubt of the one active patient who has the number is applied meanwhile, a death too (#3870): the given names, the family names, the
+whole birth date and the sex are stated by both and are the same, the date is not 1 January, and the birth order does not differ. It keeps
+its record and its place (`inbound_event.passed_at`), and nothing passes a merge. When the refused registration is accepted, the newest
+that passed is applied again under its name, birth date and sex. A death of a refused message is noted under the number once the index
+took it (#3871), and a death that stands there goes along with an update that does not speak of one. One difference is then enough to hold a
 message about that number, and what an operator said here counts for nothing. A merge is not part of the statement, so an operator
 here is still asked about one. Our own design, with FerroPIX (#3847).
 

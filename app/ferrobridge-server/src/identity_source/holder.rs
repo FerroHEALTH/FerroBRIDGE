@@ -129,11 +129,11 @@ impl From<Compared> for Found {
 #[derive(Default, PartialEq, Eq)]
 pub struct Stated {
     /// The parts of the given names, folded.
-    given: Vec<String>,
+    pub(super) given: Vec<String>,
     /// The birth date, to the precision it is stated with.
-    birth: Option<String>,
+    pub(super) birth: Option<String>,
     /// The sex, `None` when it is unknown.
-    sex: Option<String>,
+    pub(super) sex: Option<String>,
     /// When what is said of them was done.
     done: Vec<String>,
 }
@@ -729,7 +729,7 @@ impl IdentitySource {
     /// an identity source that offers no such question.
     // NOTE: PDQm 3.2.0 §2:3.78.4.1.3 Case 4 answers an unknown domain with a 404 and a `not-found`
     // issue, as a server without the resource does; ITI-83 has an answer of its own for the domain.
-    async fn having(
+    pub(super) async fn having(
         &self,
         number: &SourceIdentifier,
         on_behalf: &OnBehalfOf,

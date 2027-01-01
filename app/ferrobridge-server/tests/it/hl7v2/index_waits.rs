@@ -249,7 +249,10 @@ async fn same_patient(queue: &Arc<Queue>) -> Result<Value, Box<dyn Error>> {
 }
 
 /// As [`same_patient`], at the bridge `running`.
-async fn same_patient_at(running: &Running, queue: &Arc<Queue>) -> Result<Value, Box<dyn Error>> {
+pub(super) async fn same_patient_at(
+    running: &Running,
+    queue: &Arc<Queue>,
+) -> Result<Value, Box<dyn Error>> {
     let filter = Filter {
         limit: 50,
         ..Filter::default()

@@ -500,6 +500,8 @@ export const en = {
                 const among = merges === 1 ? '1 of them is a merge' : `${merges} of them are merges`;
                 return merges === 0 ? waiting : messages === 1 ? '1 merge waits' : `${waiting}, ${among}`;
             },
+            death: (deaths: number) =>
+                `${deaths === 1 ? 'One of these messages says' : `${deaths} of these messages say`} that the patient died. That death is not in the patient index yet, so have this answered at once.`,
             merge: 'They are about the same patient number. Dismissing drops this message alone. A merge then stays here, for a decision of its own. Retry and One patient also apply the merge, which puts two patients together.',
             updates: 'They are about the same patient number, and go on once this is retried or dismissed.',
         },

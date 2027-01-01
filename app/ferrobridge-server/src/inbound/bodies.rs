@@ -28,6 +28,8 @@ pub struct Body {
     pub(super) survivor: Option<String>,
     /// Whether that patient is compared with the identity source before the merge is applied.
     pub(super) is_compared: bool,
+    /// Whether it says that its patient died, kept beside the seal while it waits.
+    pub(super) says_death: bool,
 }
 
 impl Body {
@@ -39,6 +41,7 @@ impl Body {
             is_said_the_same: false,
             survivor: None,
             is_compared: false,
+            says_death: false,
         }
     }
 
@@ -50,6 +53,12 @@ impl Body {
             is_said_the_same: is_said,
             ..self
         }
+    }
+
+    /// Returns this body as one that says that its patient died, when `says_death` says so.
+    #[must_use]
+    pub fn of_death(self, says_death: bool) -> Self {
+        Self { says_death, ..self }
     }
 
     /// Returns this body as the one of an event that merges its patient into `survivor`.
@@ -106,7 +115,8 @@ impl InboxStore {
         .execute(&mut *tx)
         .await?;
         let cleared = sqlx::query(
-            "UPDATE inbound_event e SET body = NULL, body_key_id = NULL, survivor = NULL \
+            "UPDATE inbound_event e SET body = NULL, body_key_id = NULL, survivor = NULL, \
+               says_death = false \
              FROM inbound_work w \
              WHERE e.body IS NOT NULL AND w.state = 'parked' \
                AND w.updated_at < now() - $1 * interval '1 millisecond' \
@@ -132,7 +142,8 @@ pub(super) async fn clear_bodies(
 ) -> Result<(), sqlx::Error> {
     // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so an id at or below another was stored no later.
     sqlx::query(
-        "UPDATE inbound_event SET body = NULL, body_key_id = NULL, survivor = NULL \
+        "UPDATE inbound_event SET body = NULL, body_key_id = NULL, survivor = NULL, \
+           says_death = false \
          WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL \
            AND ($4::uuid IS NULL OR id <= $4)",
     )
@@ -141,6 +152,21 @@ pub(super) async fn clear_bodies(
     .bind(&key.entity)
     .bind(through)
     .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Clears the bodies of the updates `events`.
+pub(super) async fn clear_each(
+    connection: impl sqlx::PgExecutor<'_>,
+    events: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE inbound_event SET body = NULL, body_key_id = NULL, says_death = false \
+         WHERE id = ANY($1)",
+    )
+    .bind(events)
+    .execute(connection)
     .await?;
     Ok(())
 }

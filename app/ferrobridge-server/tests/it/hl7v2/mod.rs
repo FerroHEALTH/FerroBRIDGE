@@ -858,6 +858,7 @@ mod merged_into;
 mod merged_numbers;
 mod number;
 mod own_parties;
+mod passing;
 mod patient_index;
 mod patient_order;
 mod plain;

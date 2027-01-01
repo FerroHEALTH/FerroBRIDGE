@@ -58,6 +58,12 @@ impl Digest {
         }
         Self(spelled)
     }
+
+    /// Returns the digest that is `spelled` so already.
+    #[must_use]
+    pub fn spelled(spelled: &str) -> Self {
+        Self(spelled.to_owned())
+    }
 }
 
 impl std::fmt::Display for Digest {

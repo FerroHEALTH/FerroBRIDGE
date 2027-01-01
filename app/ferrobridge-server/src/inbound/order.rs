@@ -13,7 +13,7 @@ use ferrobridge_operator_api::failures::{Lane, Merge};
 use uuid::Uuid;
 
 use super::asks::{BEHIND_DISCARDED, OLDER_THAN_APPLIED};
-use super::bodies::{Body, body_context, clear_bodies};
+use super::bodies::{Body, body_context, clear_bodies, clear_each};
 use super::question::{answered, joining, out_of_doubt};
 use super::store::{BodyError, Claimed, InboxStore, WorkKey};
 use crate::failures::same_patient::OPEN_QUESTIONS;
@@ -36,16 +36,31 @@ pub struct Waiting {
     pub is_held: bool,
     /// Whether it is a merge behind a message that an operator dismissed, which waits for one too.
     pub is_behind_discarded: bool,
+    /// Whether it was applied already, while a person is asked about one before it.
+    pub is_passed: bool,
 }
 
-/// An event that waits as it is stored: its id, its sealed record with the key, whether it is held
-/// and whether it is behind a dismissed one, and when its sender recorded it.
-type WaitingRow = (Uuid, Vec<u8>, String, bool, bool, Option<String>);
+impl Waiting {
+    /// Returns when it arrived.
+    // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so they hold that time.
+    pub(super) fn arrived(&self) -> Option<jiff::Timestamp> {
+        let (seconds, nanoseconds) = self.event.get_timestamp()?.to_unix();
+        let (seconds, nanoseconds) = (seconds.try_into().ok()?, nanoseconds.try_into().ok()?);
+        jiff::Timestamp::new(seconds, nanoseconds).ok()
+    }
+}
+
+/// An event that waits as it is stored: its id, its sealed record with the key, whether it is held,
+/// whether it is behind a dismissed one and whether it passed a question, and when its sender
+/// recorded it.
+type WaitingRow = (Uuid, Vec<u8>, String, bool, bool, bool, Option<String>);
 
 /// What waits of a patient as it is counted: the fields of [`Behind`] but `joining` and what was
 /// applied since, and the id and the stamp of the event that is next.
 type NextRow = (
     Option<String>,
+    i64,
+    i64,
     i64,
     i64,
     bool,
@@ -75,6 +90,10 @@ pub(crate) struct Behind {
     is_compared: bool,
     /// How many events.
     pub(crate) messages: i64,
+    /// How many of them say that the patient died.
+    pub(crate) deaths: i64,
+    /// How many others were applied already, while a person is asked about the one that is next.
+    pub(super) passed: i64,
     /// How many of them are merges.
     pub(crate) merges: i64,
     /// How many merges of other patients into this one wait for the answer about its number.
@@ -111,14 +130,16 @@ pub(crate) async fn behind(
     connection: &mut sqlx::PgConnection,
     key: &WorkKey,
 ) -> Result<Behind, sqlx::Error> {
-    let (next, messages, merges, is_merge, is_held, merge, stamp, is_compared): NextRow = sqlx::query_as(
-        "SELECT max(survivor) FILTER (WHERE place = 1), count(*) FILTER (WHERE place > 1), \
+    let (next, messages, deaths, passed, merges, is_merge, is_held, merge, stamp, is_compared): NextRow = sqlx::query_as(
+        "SELECT max(survivor) FILTER (WHERE place = 1), count(*) FILTER (WHERE place > 1 AND passed_at IS NULL), \
+           count(*) FILTER (WHERE place > 1 AND passed_at IS NULL AND says_death), \
+           count(passed_at) FILTER (WHERE place > 1), \
            count(survivor) FILTER (WHERE place > 1), \
            COALESCE(bool_or(survivor IS NOT NULL) FILTER (WHERE place = 2), false), \
            COALESCE(bool_or(superseded) FILTER (WHERE place = 2), false), \
            (array_agg(id) FILTER (WHERE place = 1))[1], max(stamp) FILTER (WHERE place = 1), \
            COALESCE(bool_or(is_compared) FILTER (WHERE place = 1), false) \
-         FROM (SELECT id, stamp, survivor, superseded, is_compared, row_number() OVER (ORDER BY id) AS place \
+         FROM (SELECT id, stamp, survivor, superseded, is_compared, passed_at, says_death, row_number() OVER (ORDER BY id) AS place \
            FROM inbound_event \
            WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND body IS NOT NULL) AS waiting",
     )
@@ -164,6 +185,8 @@ pub(crate) async fn behind(
         into_changes,
         is_compared,
         messages,
+        deaths,
+        passed,
         merges,
         joining,
         asks: is_merge.then_some(if is_held {
@@ -386,7 +409,8 @@ impl InboxStore {
     pub async fn waiting(&self, key: &WorkKey, generation: i64) -> Result<Vec<Waiting>, BodyError> {
         // NOTE: our own design; event ids are UUIDv7 (RFC 9562 §5.7), so they sort by when they were stored.
         let rows: Vec<WaitingRow> = sqlx::query_as(
-            "SELECT e.id, e.body, e.body_key_id, e.superseded, e.is_behind_discarded, e.stamp \
+            "SELECT e.id, e.body, e.body_key_id, e.superseded, e.is_behind_discarded, \
+               e.passed_at IS NOT NULL, e.stamp \
              FROM inbound_work w \
              JOIN inbound_event e USING (source_id, tenant, entity_key) \
              WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
@@ -402,7 +426,7 @@ impl InboxStore {
         let context = body_context(key.source_id, &key.tenant, &key.entity);
         rows.into_iter()
             .map(
-                |(event, sealed, key_id, is_held, is_behind_discarded, stamp)| {
+                |(event, sealed, key_id, is_held, is_behind_discarded, is_passed, stamp)| {
                     let keys = self.seal().ok_or(BodyError::Unsealed)?;
                     let key_id = KeyId::new(&key_id).map_err(|_invalid| BodyError::KeyId)?;
                     let opened = keys.open(&key_id, &context, &sealed)?;
@@ -413,6 +437,7 @@ impl InboxStore {
                         stamp: stamp.and_then(|stamp| stamp.parse().ok()),
                         is_held,
                         is_behind_discarded,
+                        is_passed,
                     })
                 },
             )
@@ -473,10 +498,7 @@ impl InboxStore {
             note_applied(&mut tx, key, *correction).await?;
         }
         clear_bodies(&mut tx, key, Some(refused)).await?;
-        sqlx::query("UPDATE inbound_event SET body = NULL, body_key_id = NULL WHERE id = ANY($1)")
-            .bind(through)
-            .execute(&mut *tx)
-            .await?;
+        clear_each(&mut *tx, through).await?;
         let failure = crate::failures::inbound_key(key);
         crate::failures::resolved(&mut tx, Lane::Inbound, &[failure], CORRECTED).await?;
         tx.commit().await

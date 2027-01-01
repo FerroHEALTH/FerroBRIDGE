@@ -7,6 +7,8 @@
 use fhir_types::codec::Value;
 
 use super::order::Waiting;
+use crate::identity::death::Death;
+use crate::identity::placed::Digest;
 use crate::identity_source::holder::{Compared, Stated};
 
 /// The member of a merge statement that says whom its sender takes the survivor for.
@@ -15,12 +17,24 @@ const SURVIVOR: &str = "contained";
 /// What the record of a message that states when it was recorded names as its source.
 const TIMED: &str = "#EVN-2";
 
+/// The member of the registration of a refused message that says so, with the visit whose discharge
+/// the message is.
+const ASKED: &str = "text";
+
+/// `Patient.deceasedBoolean`.
+const DECEASED: &str = "deceasedBoolean";
+
+/// `Patient.deceasedDateTime`.
+const DECEASED_AT: &str = "deceasedDateTime";
+
 /// An event that waits, with what it says.
 pub(super) struct Told<'a> {
     /// The event.
     pub(super) one: &'a Waiting,
     /// The record it carries.
     pub(super) patient: Value,
+    /// Whether it was applied already, while a person is asked about one before it.
+    pub(super) is_passed: bool,
 }
 
 impl Told<'_> {
@@ -32,20 +46,31 @@ impl Told<'_> {
         if is_merge(&self.patient) {
             return false;
         }
-        let stated = Stated::of(&self.patient);
-        let is_dead = says_death(&self.patient);
-        let is_again = |next: &Told<'_>| {
-            let is_older =
-                matches!((next.one.stamp, self.one.stamp), (Some(next), Some(this)) if next < this);
-            let is_lost = is_dead && !says_death(&next.patient);
-            let next = Stated::of(&next.patient);
-            !is_older
-                && !is_lost
-                && next.says_no_less_than(&stated)
-                && next.compared(&stated) == Compared::Same
-        };
         let mut later = later.take_while(|next| !is_merge(&next.patient)).peekable();
-        later.peek().is_some() && later.all(is_again)
+        later.peek().is_some() && later.all(|next| self.is_all_said_by(next))
+    }
+
+    /// Whether `next`, an update that came later, says all that this update says, a death among it.
+    fn is_all_said_by(&self, next: &Told<'_>) -> bool {
+        let is_lost = says_death(&self.patient) && !says_death(&next.patient);
+        !is_lost && self.is_of_the_person(next)
+    }
+
+    /// Whether this update and `next`, one that is not older, name one person in one way, and `next`
+    /// states no less of them.
+    pub(super) fn is_of_the_person(&self, next: &Told<'_>) -> bool {
+        let is_older =
+            matches!((next.one.stamp, self.one.stamp), (Some(next), Some(this)) if next < this);
+        let (this, next) = (Stated::of(&self.patient), Stated::of(&next.patient));
+        !is_older && next.says_no_less_than(&this) && next.compared(&this) == Compared::Same
+    }
+
+    /// Whether one of `later` passed a question before this update and says all that this one says,
+    /// so that applying this one now would only take back what the later one brought.
+    pub(super) fn is_overtaken<'b>(&self, mut later: impl Iterator<Item = &'b Told<'b>>) -> bool {
+        !self.is_passed
+            && !is_merge(&self.patient)
+            && later.any(|next| next.is_passed && self.is_all_said_by(next))
     }
 
     /// Whether one of `before`, which came before this update, is a merge that ended the number, and
@@ -66,9 +91,81 @@ impl Told<'_> {
 }
 
 /// Whether `patient`, a FHIR `Patient`, states that they died.
-pub(super) fn says_death(patient: &Value) -> bool {
-    patient.get("deceasedDateTime").is_some()
-        || matches!(patient.get("deceasedBoolean"), Some(Value::Bool(true)))
+pub(crate) fn says_death(patient: &Value) -> bool {
+    patient.get(DECEASED_AT).is_some() || matches!(patient.get(DECEASED), Some(Value::Bool(true)))
+}
+
+/// Whether `patient` states that they died or that they did not.
+pub(super) fn speaks_of_death(patient: &Value) -> bool {
+    says_death(patient) || patient.get(DECEASED).is_some()
+}
+
+/// Returns the death `patient` states, `None` when it states none.
+pub(super) fn death_of(patient: &Value) -> Option<Death> {
+    let time = patient.get(DECEASED_AT).and_then(Value::as_str);
+    says_death(patient).then(|| Death {
+        time: time.map(str::to_owned),
+    })
+}
+
+/// Writes into `patient` the death that `stands`, at its time when one is known. Without one, a
+/// death that a newer message took back leaves the record, and a statement that the patient is not
+/// dead stays.
+pub(crate) fn follow(patient: &mut Value, stands: Option<&Death>) {
+    let Value::Object(patient) = patient else {
+        return;
+    };
+    patient.remove(DECEASED_AT);
+    if stands.is_some() || patient.get(DECEASED) == Some(&Value::Bool(true)) {
+        patient.remove(DECEASED);
+    }
+    match stands {
+        Some(Death { time: Some(time) }) => {
+            patient.insert(String::from(DECEASED_AT), Value::String(time.clone()));
+        }
+        Some(Death { time: None }) => {
+            patient.insert(String::from(DECEASED), Value::Bool(true));
+        }
+        None => {}
+    }
+}
+
+/// Returns `patient` under the name, the birth date and the sex that `named` states.
+pub(super) fn named_as(patient: &Value, named: &Value) -> Value {
+    let mut patient = patient.clone();
+    if let Value::Object(patient) = &mut patient {
+        for name in ["name", "birthDate", "gender"] {
+            if let Some(value) = named.get(name) {
+                patient.insert(String::from(name), value.clone());
+            }
+        }
+    }
+    patient
+}
+
+/// Notes in `patient`, the registration of a message that is refused, that nothing of it was noted
+/// under the number, and the visit whose `discharge` the message is. Nothing of it goes to the
+/// identity source.
+pub(crate) fn note_asked(patient: &mut Value, discharge: Option<&Digest>) {
+    if let Value::Object(patient) = patient {
+        let visit = discharge.map_or_else(String::new, ToString::to_string);
+        patient.insert(String::from(ASKED), Value::String(visit));
+    }
+}
+
+/// The refused message a registration is of.
+pub(super) struct Refused {
+    /// The visit whose discharge it is, `None` when it is none.
+    pub(super) discharge: Option<Digest>,
+}
+
+/// Returns the refused message that `patient` is the registration of, `None` when their message was
+/// not refused.
+pub(super) fn refused_of(patient: &Value) -> Option<Refused> {
+    let visit = patient.get(ASKED).and_then(Value::as_str)?;
+    Some(Refused {
+        discharge: (!visit.is_empty()).then(|| Digest::spelled(visit)),
+    })
 }
 
 /// Returns whether `patient` is the statement that it was merged into another one.

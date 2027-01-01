@@ -32,6 +32,7 @@ use crate::identity::subject::identifiers_of;
 use crate::identity_source::domains::Domains;
 use crate::inbound::bodies::Body;
 use crate::inbound::event::{Change, DedupeKey, Event};
+use crate::inbound::told;
 use crate::sources::document::Tenant;
 
 /// The triggers whose `Patient` is stored as an upsert.
@@ -134,7 +135,8 @@ impl PatientEvent {
         Body::new(written(&self.patient))
             .said_the_same(self.is_said_the_same)
             .into_merge(survivor.map(str::to_owned))
-            .compared(offers_search && crate::inbound::told::named_survivor(&self.patient).tells())
+            .compared(offers_search && told::named_survivor(&self.patient).tells())
+            .of_death(told::says_death(&self.patient))
     }
 
     /// Returns what `message` says of the detail its `fields` hold, and this record
@@ -160,22 +162,7 @@ impl PatientEvent {
     /// known. Without one, a death that a newer message took back leaves the record,
     /// and a statement that the patient is not dead stays.
     pub fn follow(&mut self, stands: Option<&Death>) {
-        let Value::Object(patient) = &mut self.patient else {
-            return;
-        };
-        patient.remove(DECEASED_AT);
-        if stands.is_some() || patient.get(DECEASED) == Some(&Value::Bool(true)) {
-            patient.remove(DECEASED);
-        }
-        match stands {
-            Some(Death { time: Some(time) }) => {
-                patient.insert(String::from(DECEASED_AT), Value::String(time.clone()));
-            }
-            Some(Death { time: None }) => {
-                patient.insert(String::from(DECEASED), Value::Bool(true));
-            }
-            None => {}
-        }
+        told::follow(&mut self.patient, stands);
     }
 }
 
@@ -241,7 +228,7 @@ pub fn events(
     let is_timed = times::states_when_recorded(message);
     let event = |index: usize, tenant: String, entity: String, mut patient: Value| {
         if is_timed {
-            crate::inbound::told::note_timed(&mut patient);
+            told::note_timed(&mut patient);
         }
         PatientEvent {
             event: Event {
@@ -278,7 +265,7 @@ pub fn events(
                     let patient = patients.get(index).ok_or(PID_3)?;
                     let pair = pair((patient, pids.get(index).copied()), mrg, domains)?;
                     let mut merged = merge_statement(pair.system, pair.prior, pair.survivor);
-                    crate::inbound::told::name_survivor(&mut merged, patient);
+                    told::name_survivor(&mut merged, patient);
                     let (system, prior) = (pair.system.to_owned(), pair.prior.to_owned());
                     Ok(event(index, system, prior, merged))
                 })

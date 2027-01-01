@@ -147,7 +147,10 @@ async fn a_merge_into_a_number_in_question_goes_on_with_the_correction()
         let queue = Queue::new(backlog.inbox.pool().clone());
         let entry = queue.one(u64::try_from(id)?).await?.ok_or("the entry")?;
         let entry = serde_json::to_value(entry)?;
-        assert_eq!(json!({"messages": 1, "merges": 1}), entry["behind"]);
+        assert_eq!(
+            json!({"messages": 1, "deaths": 0, "merges": 1}),
+            entry["behind"]
+        );
         mount_holder(&backlog.upstreams.cdr, ("Bram", "1992-03-04"), 1).await;
         backlog.person = CORRECTED;
         backlog.send("A28", "new", None).await?;

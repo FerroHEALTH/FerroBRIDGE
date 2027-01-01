@@ -368,7 +368,7 @@ An open entry about a merge of two patients names both numbers in `merge`, `from
 `needs_confirmation` is `true` when the bridge compares nobody before it applies the merge, since the message does not
 name the patient it goes into by a given name and a birth date, or since the patient index offers no search. `changes`
 counts what came about the number that goes on.
-An open entry of a patient event also says what waits `behind` it: how many `messages`, and how many of them are `merges`,
+An open entry of a patient event also says what waits `behind` it: how many `messages`, how many of them say that the patient died (`deaths`), and how many of them are `merges`,
 with the merges of other patients into this number that wait for the answer
 ([the order of a sender's messages](hl7v2-face.md#the-order-of-a-senders-messages)).
 

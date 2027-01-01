@@ -899,7 +899,17 @@ faster than the bridge applies them, as when an interface engine sends what it k
 - A merge into a number that nobody sent a registration of is refused by the identity source. It is parked at once, as `feed-refused`.
   Send the registration, and retry the merge.
 - A message about a patient that is refused holds the later ones about the same patient number, a merge too, since the refusal can
-  mean that the number is somebody else's. The entry says how many messages wait behind it, and how many of them are merges.
+  mean that the number is somebody else's. The entry says how many messages wait behind it, how many of them are merges, and how many say
+  that the patient died.
+- While a person is asked whose a number is, an update that is beyond doubt of the patient who has it does not wait, a death too. Its given
+  names, family names, whole birth date and sex are those of the one active patient whom the patient index has under the number, and the
+  index states all of them. It waits when one of these is left out, when the birth date is 1 January, when it or the index says that the patient
+  was born with others and the birth order is not the same, when it says the same name and birth date as the refused message, when an update
+  recorded later passed already, and when it came after a merge that waits.
+  - A death that waits needs you at once. The entry says it, and a [notice](configuration.md#notifications) goes out for it when a
+    destination is set, also when one went out for the entry before.
+  - After "one patient", the patient index shows the name, the birth date and the sex of the message that was refused, with everything else
+    from the newest message that did not wait. A death stays. After "another patient" nothing of it changes.
 - When you discard a message, the next one goes on and is judged by itself. A merge behind the discarded message is never applied
   without you: it is parked as `merge-behind-discarded` once it is next.
 - A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right, and with a given name and a birth date
@@ -925,7 +935,8 @@ faster than the bridge applies them, as when an interface engine sends what it k
     came for them sent again under it, and dismiss the entry.
   - Until the entry is closed, a message that differs in the given name, the birth date **or** the sex from the patient who has the
     number is not stored, and neither is one without a given name and a birth date. It is answered `AE` and listed as
-    `number-decided-in-the-patient-index`. A merge and a death of that number wait.
+    `number-decided-in-the-patient-index`. A merge of that number waits, and so does a death that is not beyond doubt of the patient who
+    has it.
   - A refused message that registers or updates another person whole (such as A01, A08, or an A31 that states a death) still has FerroPIX
     asked. What else it says is stored when the source sends it again after the answer. A result, or a message that leaves out a detail
     the patient index holds, asks nobody: have the source register the person whole first, as with an A31.
@@ -935,8 +946,9 @@ faster than the bridge applies them, as when an interface engine sends what it k
   - While a death waits for a data steward, a correction is not taken: an A31 waits behind the death, and an A01 or A08 with one
     difference is answered `AE` and has to be sent again after the answer. When the death cannot wait, have the data steward answer at
     once.
-  - After "one patient" for a refused message that states a death, have that message sent again before any other message of the patient.
-    An A08 without PID-30 that comes first takes the death out of the patient index.
+  - After "one patient" for a refused message that states a death, the bridge knows the death as one of the patient who has the number. A
+    later A08 without PID-30 leaves it in the patient index, and PID-30 `N` or `""` takes it out. Have the refused message sent again all
+    the same: what else it says is stored then.
   - A death that FerroPIX does not keep, under a number of an `authoritative` domain, reads `death-before-its-correction`: send the
     correction first, then the death in a new message.
   - The correction for these last two can be an A01, A08 or A31. An A01 or A08 is answered `AE`, since one thing still differs, and

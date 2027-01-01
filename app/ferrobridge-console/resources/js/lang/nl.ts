@@ -512,6 +512,8 @@ export const nl: ConsoleMessages = {
                 const among = merges === 1 ? '1 daarvan is een samenvoeging' : `${merges} daarvan zijn samenvoegingen`;
                 return merges === 0 ? waiting : messages === 1 ? '1 samenvoeging wacht' : `${waiting}, ${among}`;
             },
+            death: (deaths: number) =>
+                `${deaths === 1 ? 'Een van deze berichten meldt' : `${deaths} van deze berichten melden`} dat de patiënt is overleden. Dat overlijden staat nog niet in de patiëntenindex, dus laat dit meteen beantwoorden.`,
             merge: 'Ze gaan over hetzelfde patiëntnummer. Afwijzen laat alleen dit bericht vallen. Een samenvoeging blijft dan hier staan, voor een eigen besluit. Opnieuw proberen en Eén patiënt passen ook de samenvoeging toe, en die voegt twee patiënten samen.',
             updates: 'Ze gaan over hetzelfde patiëntnummer, en gaan door zodra dit opnieuw is geprobeerd of afgewezen.',
         },

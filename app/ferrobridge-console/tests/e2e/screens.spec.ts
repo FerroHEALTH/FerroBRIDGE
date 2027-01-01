@@ -239,7 +239,15 @@ test('a registration that waits for the answer in the patient index', async ({ p
     ).toBeVisible();
     await expect(page.getByText('The bridge sends it again by itself')).toBeVisible();
     await expect(page.getByRole('button', { name: 'One patient' })).toHaveCount(0);
+    await expect(page.getByText('One of these messages says that the patient died.')).toBeVisible();
     await capture(page, 'failure-waits-for-the-index');
+});
+
+test('two merges into each other', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/failures/3140');
+    await expect(page.getByText('Dismiss the entry of the number that stays first')).toBeVisible();
+    await capture(page, 'failure-merges-into-each-other');
 });
 
 test('a merge that waits for an operator', async ({ page }) => {

@@ -215,7 +215,7 @@ async fn dropped(
     .fetch_optional(&mut **tx)
     .await?;
     clear_bodies(tx, key, next).await?;
-    if behind.messages == 0 {
+    if behind.messages == 0 && behind.passed == 0 {
         return Ok(Settled::Done);
     }
     sqlx::query(

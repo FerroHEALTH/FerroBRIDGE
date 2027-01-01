@@ -189,6 +189,8 @@ impl std::fmt::Debug for Merge {
 pub struct Behind {
     /// How many messages.
     pub messages: u64,
+    /// How many of them say that the patient died, which is then in no record yet.
+    pub deaths: u64,
     /// How many of them merge the patient into another one.
     pub merges: u64,
 }

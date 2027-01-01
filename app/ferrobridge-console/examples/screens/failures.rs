@@ -342,6 +342,21 @@ const ANOTHER: Fixture = (
     None,
 );
 
+/// A merge of a source that says of each of two numbers that it goes into the other one.
+const INTO_EACH_OTHER: Fixture = (
+    3140,
+    failures::Lane::Inbound,
+    "4711014",
+    None,
+    "merges-into-each-other",
+    "the source says of each of the two numbers that it goes into the other one",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:00:00Z",
+    1,
+    failures::State::Parked,
+    None,
+);
+
 /// A refused registration with a merge and a later update behind it.
 const HOLDS_A_MERGE: Fixture = (
     3117,
@@ -775,6 +790,35 @@ async fn mount_lanes(bridge: &MockServer) {
     }
 }
 
+/// Mounts the entries of the intake: each with what waits behind it.
+async fn mount_waiting(bridge: &MockServer) {
+    let mut holds = asked(&HOLDS_A_MERGE, None);
+    holds.behind = Some(Behind {
+        messages: 2,
+        deaths: 0,
+        merges: 1,
+    });
+    let mut kept = asked(&IN_THE_INDEX, None);
+    kept.sent_again_at = Some(String::from("2026-12-18T09:45:00Z"));
+    kept.behind = Some(Behind {
+        messages: 2,
+        deaths: 1,
+        merges: 0,
+    });
+    for (fixture, one) in [
+        (HOLDS_A_MERGE, holds),
+        (IN_THE_INDEX, kept),
+        (HELD_MERGE, held_merge()),
+        (INTO_EACH_OTHER, asked(&INTO_EACH_OTHER, None)),
+    ] {
+        Mock::given(method("GET"))
+            .and(path(format!("/operator/failures/{}", fixture.0)))
+            .respond_with(ResponseTemplate::new(200).set_body_json(one))
+            .mount(bridge)
+            .await;
+    }
+}
+
 /// Mounts the failures queue on `bridge`: each tab, the newest failure and its writes.
 pub(super) async fn mount(bridge: &MockServer) {
     mount_patients(bridge).await;
@@ -801,24 +845,7 @@ pub(super) async fn mount(bridge: &MockServer) {
             .mount(bridge)
             .await;
     }
-    let mut holds = asked(&HOLDS_A_MERGE, None);
-    holds.behind = Some(Behind {
-        messages: 2,
-        merges: 1,
-    });
-    let mut kept = asked(&IN_THE_INDEX, None);
-    kept.sent_again_at = Some(String::from("2026-12-18T09:45:00Z"));
-    for (fixture, one) in [
-        (HOLDS_A_MERGE, holds),
-        (IN_THE_INDEX, kept),
-        (HELD_MERGE, held_merge()),
-    ] {
-        Mock::given(method("GET"))
-            .and(path(format!("/operator/failures/{}", fixture.0)))
-            .respond_with(ResponseTemplate::new(200).set_body_json(one))
-            .mount(bridge)
-            .await;
-    }
+    mount_waiting(bridge).await;
     let ehrs = [
         "7d44c2ae-91b0-4f6e-8a37-0c5d6e7f8a90",
         "15b8e0d3-62c4-4f7a-9e01-3a4b5c6d7e8f",

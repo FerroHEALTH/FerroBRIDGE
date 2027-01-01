@@ -27,6 +27,7 @@ pub mod intake;
 pub mod keeper;
 mod notices;
 pub mod order;
+mod passing;
 pub(crate) mod question;
 pub mod recover;
 pub mod resolve;

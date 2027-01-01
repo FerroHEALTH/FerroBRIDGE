@@ -371,6 +371,7 @@ impl Queue {
         let messages = waiting.messages.saturating_add(waiting.joining);
         let behind = (messages > 0).then(|| Behind {
             messages: messages.cast_unsigned(),
+            deaths: waiting.deaths.cast_unsigned(),
             merges: waiting
                 .merges
                 .saturating_add(waiting.joining)

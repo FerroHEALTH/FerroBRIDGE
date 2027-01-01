@@ -39,7 +39,7 @@ struct Due {
 impl Notifier {
     /// Runs one pass: reads the register, finds what is due, sends it and
     /// records what every destination took.
-    pub(super) async fn pass(&self) {
+    pub async fn pass(&self) {
         let notifications = match self.notifications().await {
             Ok(notifications) => notifications,
             Err(error) => {
@@ -68,6 +68,7 @@ impl Notifier {
         if notifications.has_destination() {
             if Event::Parked.is_on(notifications) {
                 due.extend(parked(&self.pool).await?);
+                due.extend(deaths(&self.pool).await?);
             }
             if Event::RunRefusals.is_on(notifications) {
                 due.extend(runs(&self.pool).await?);
@@ -107,8 +108,11 @@ impl Notifier {
 /// Returns a message for each item parked in the last hour and not yet
 /// reported.
 async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
-    let rows: Vec<(i64, String, String)> = sqlx::query_as(
-        "SELECT f.id, f.lane, f.record FROM failure f \
+    let rows: Vec<(i64, String, String, bool)> = sqlx::query_as(
+        "SELECT f.id, f.lane, f.record, EXISTS (SELECT 1 FROM inbound_event e \
+           WHERE e.source_id = f.inbound_source AND e.tenant = f.inbound_tenant \
+             AND e.entity_key = f.inbound_entity AND e.says_death AND e.passed_at IS NULL) \
+         FROM failure f \
          WHERE f.state = 'parked' AND f.reason_code = ANY($1) \
            AND f.last_seen > now() - interval '1 hour' \
            AND NOT EXISTS (SELECT 1 FROM notification_sent s \
@@ -128,10 +132,58 @@ async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, lane, record)| Due {
+        .map(|(id, lane, record, is_of_death)| {
+            let death = if is_of_death { DEATH_WAITS } else { "" };
+            Due {
+                event: Event::Parked,
+                key: id.to_string(),
+                summary: format!(
+                    "A record of the {lane} lane was parked after its last try.{death}"
+                ),
+                facts: BTreeMap::from([
+                    ("failure", id.to_string()),
+                    ("lane", lane),
+                    ("record", record),
+                ]),
+            }
+        })
+        .collect())
+}
+
+/// What a message adds about an item in which a death waits.
+const DEATH_WAITS: &str = " A message that waits there says that the patient died, and that death is not in the patient index yet.";
+
+/// Returns a message for each death that came in the last hour and waits behind an item that was
+/// parked before it, and that no message told yet.
+///
+/// The message about the item itself tells of the deaths it found, so a death is reported here when
+/// it came after that one was sent, or when that one is too old to be sent at all.
+async fn deaths(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT f.id, f.lane, f.record, e.id::text FROM failure f \
+         JOIN inbound_work w ON w.source_id = f.inbound_source AND w.tenant = f.inbound_tenant \
+           AND w.entity_key = f.inbound_entity \
+         JOIN inbound_event e ON e.source_id = w.source_id AND e.tenant = w.tenant \
+           AND e.entity_key = w.entity_key \
+         WHERE f.state = 'parked' AND w.state = 'parked' \
+           AND e.says_death AND e.passed_at IS NULL \
+           AND e.received_at > now() - interval '1 hour' \
+           AND NOT EXISTS (SELECT 1 FROM notification_sent s WHERE s.event = $1 \
+             AND (s.key = f.id || '/' || e.id OR s.key = f.id::text AND s.sent_at >= e.received_at)) \
+           AND (f.last_seen <= now() - interval '1 hour' OR EXISTS (SELECT 1 \
+             FROM notification_sent s WHERE s.event = $1 AND s.key = f.id::text)) \
+         ORDER BY e.id LIMIT $2",
+    )
+    .bind(Event::Parked.name())
+    .bind(PARKED_MOST)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, lane, record, event)| Due {
             event: Event::Parked,
-            key: id.to_string(),
-            summary: format!("A record of the {lane} lane was parked after its last try."),
+            key: format!("{id}/{event}"),
+            summary: format!("A parked record of the {lane} lane holds up a death.{DEATH_WAITS}"),
             facts: BTreeMap::from([
                 ("failure", id.to_string()),
                 ("lane", lane),

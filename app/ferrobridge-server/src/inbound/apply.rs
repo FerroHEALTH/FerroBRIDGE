@@ -35,6 +35,7 @@ use super::asks::{
 use super::ended;
 use super::event::Change;
 use super::notices::warned;
+use super::passing::Of;
 use super::question::{Merge, Turn};
 use super::store::{Claimed, InboxStore, WorkKey};
 use super::told::{Told, is_merge, is_replaced_by, named_survivor, says_death};
@@ -101,15 +102,15 @@ pub struct Apply {
     /// How an entity is read.
     resolve: Arc<dyn Resolve>,
     /// The identity source fed and asked for the pseudonym.
-    identity: Arc<IdentitySource>,
+    pub(super) identity: Arc<IdentitySource>,
     /// The CDR the EHR is ensured in.
     client: CdrClient,
     /// The identity map.
-    store: Arc<dyn Store>,
+    pub(super) store: Arc<dyn Store>,
     /// The access-record lane each step is recorded in, under `[audit]`.
     access_log: Option<Arc<AccessLog>>,
     /// The inbox whose sealed event bodies carry an MLLP source's patient.
-    inbox: Option<InboxStore>,
+    pub(super) inbox: Option<InboxStore>,
 }
 
 impl Apply {
@@ -194,7 +195,8 @@ impl Apply {
     /// What is refused holds what came after it, so a merge never passes a question about who has
     /// the number. A later update of the same person takes the place of the refused one, since it
     /// corrects it: it is applied first, and then what waited. A message that leaves out the name or
-    /// the birth date the refused one stated corrects nothing, and waits.
+    /// the birth date the refused one stated corrects nothing, and waits, unless it is beyond doubt of
+    /// the patient who has the number ([`Apply::pass`]).
     async fn carried(&self, source: &Source, item: &Claimed) -> Result<(), Failed> {
         let inbox = self
             .inbox
@@ -213,7 +215,11 @@ impl Apply {
         let mut told = waiting
             .iter()
             .map(|one| match serde_json::from_slice(one.body.as_bytes()) {
-                Ok(patient) => Ok(Told { one, patient }),
+                Ok(patient) => Ok(Told {
+                    one,
+                    patient,
+                    is_passed: one.is_passed,
+                }),
                 Err(_unread) => Err(refused("patient-unreadable")),
             })
             .collect::<Result<VecDeque<Told<'_>>, Failed>>()?;
@@ -224,6 +230,11 @@ impl Apply {
             base: None,
             enabled: true,
         };
+        let of = Of {
+            source,
+            tenant: &tenant,
+            item,
+        };
         let mut again = None;
         while let Some(next) = told.pop_front() {
             let one = next.one;
@@ -233,13 +244,11 @@ impl Apply {
             if one.is_behind_discarded {
                 return Err(refused(BEHIND_DISCARDED));
             }
-            if next.is_said_again(told.iter()) {
+            if next.is_said_again(told.iter()) || next.is_overtaken(told.iter()) {
                 again = Some(one.event);
                 continue;
             }
-            let applied = self
-                .upsert_resolved(source, &tenant, (item, Some(one.event)), &next.patient)
-                .await;
+            let applied = self.next(of, &next, &mut told).await;
             self.hold_on(item).await?;
             let stored = match applied {
                 // What the worker gives back is noted there, and a correction is the newest event.
@@ -264,19 +273,13 @@ impl Apply {
                     };
                     let Some((at, by)) = correction.and_then(|at| Some((at, told.remove(at)?)))
                     else {
+                        if why.failure == Failure::Poisoned {
+                            self.pass(of, (&next, &why.reason), &mut told).await?;
+                        }
                         return Err(why);
                     };
                     self.hold_on(item).await?;
-                    let mut through = vec![by.one.event];
-                    let mut place = 0;
-                    told.retain(|between| {
-                        let is_again = place < at && between.is_said_again(std::iter::once(&by));
-                        place = place.saturating_add(1);
-                        if is_again {
-                            through.push(between.one.event);
-                        }
-                        !is_again
-                    });
+                    let through = self.put_right(of, (at, &by), &mut told).await?;
                     inbox.corrected(&item.key, (one.event, &through)).await
                 }
             };
@@ -313,6 +316,7 @@ impl Apply {
             let stated = Stated::of(&next.patient);
             let compared = stated.compared(&earlier);
             if is_merge(&next.patient)
+                || next.is_passed
                 || next.is_said_again(behind)
                 || is_dead && !says_death(&next.patient)
                 || !stated.says_no_less_than(&earlier)
@@ -335,7 +339,7 @@ impl Apply {
 
     /// Creates or updates the `resolved` patient, or forwards the source's
     /// merge once it is its turn, then ensures the patient's one EHR.
-    async fn upsert_resolved(
+    pub(super) async fn upsert_resolved(
         &self,
         source: &Source,
         tenant: &Tenant,
@@ -434,7 +438,7 @@ impl Apply {
     }
 
     /// Holds `item` for another lease, or fails when another worker took it over since.
-    async fn hold_on(&self, item: &Claimed) -> Result<(), Failed> {
+    pub(super) async fn hold_on(&self, item: &Claimed) -> Result<(), Failed> {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(());
         };
@@ -522,7 +526,7 @@ impl Apply {
     }
 
     /// Whether an operator said that the item `key` is about the patient who has its number.
-    async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, Failed> {
+    pub(super) async fn is_said_the_same(&self, key: &WorkKey) -> Result<bool, Failed> {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(false);
         };
@@ -598,7 +602,11 @@ impl Apply {
 
     /// Whether an operator is asked whose the number of the item `key` is, or, for an update,
     /// dismissed that since one was applied.
-    async fn is_asked_about(&self, key: &WorkKey, is_update: bool) -> Result<bool, Failed> {
+    pub(super) async fn is_asked_about(
+        &self,
+        key: &WorkKey,
+        is_update: bool,
+    ) -> Result<bool, Failed> {
         let Some(inbox) = self.inbox.as_ref() else {
             return Ok(false);
         };
@@ -743,7 +751,7 @@ impl Handler for Apply {
 
 /// Returns how a patient `compared` with who has the number, or how a failed question fails the
 /// item.
-fn held_by<T>(compared: Result<T, DemographicsError>) -> Result<T, Failed> {
+pub(super) fn held_by<T>(compared: Result<T, DemographicsError>) -> Result<T, Failed> {
     compared.map_err(|error| match error {
         error if error.transient() => Failed {
             failure: Failure::Transient,
@@ -765,7 +773,7 @@ fn tells_removed(source: &Source) -> bool {
 }
 
 /// Returns the failure, for now, of an intake that could not be written.
-const fn unavailable() -> Failed {
+pub(super) const fn unavailable() -> Failed {
     Failed {
         failure: Failure::Transient,
         reason: Cow::Borrowed("inbox-unavailable"),
@@ -813,7 +821,7 @@ const fn unrecorded() -> Failed {
 }
 
 /// Returns the identifier `entity` has in `tenant`'s domain.
-fn local_of(tenant: &Tenant, entity: &str) -> Result<SourceIdentifier, Failed> {
+pub(super) fn local_of(tenant: &Tenant, entity: &str) -> Result<SourceIdentifier, Failed> {
     SourceIdentifier::new(
         tenant.identifier_system.as_str(),
         SecretString::from(entity),
@@ -822,7 +830,7 @@ fn local_of(tenant: &Tenant, entity: &str) -> Result<SourceIdentifier, Failed> {
 }
 
 /// Returns `patient` as an R4 `Patient`.
-fn typed(patient: &Value) -> Result<fhir_types::r4::patient::Patient, Failed> {
+pub(super) fn typed(patient: &Value) -> Result<fhir_types::r4::patient::Patient, Failed> {
     use fhir_types::codec::Json as _;
     let Value::Object(object) = patient else {
         return Err(refused("patient-unreadable"));

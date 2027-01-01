@@ -58,7 +58,7 @@ export type Asked = { composition: string; ehr: string; says?: Says | null };
 export type Says = 'names-an-allergen' | 'says-there-is-none';
 
 /** The messages that wait behind an open failure (`ferrobridge_operator_api::failures::Behind`). */
-export type Behind = { messages: number; merges: number };
+export type Behind = { messages: number; deaths: number; merges: number };
 
 /** The two numbers of the merge a failure is about (`ferrobridge_operator_api::failures::Merge`). */
 export type Merge = {

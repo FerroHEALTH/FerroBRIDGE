@@ -36,11 +36,12 @@ use crate::hl7v2::{Face, Routed, times};
 use crate::identity::claims::Claim;
 use crate::identity::death::{DeathRecord, Detail};
 use crate::identity::message::MessageKey;
-use crate::identity::placed::{self, Digest, Issuer, Key};
+use crate::identity::placed::{self, Digest, Key};
 use crate::identity::recorded::Recorded;
 use crate::identity::store::StoreError;
 use crate::identity::visit::VisitRecord;
 use crate::inbound::store::Accepted;
+use crate::inbound::told::note_asked;
 
 /// Why a message is not handed on to the patient index.
 const WITHHELD: (&str, &str) = (
@@ -263,7 +264,8 @@ impl Face {
             Some(patient)
                 if trigger != Some(intake::Trigger::Merge) && (speaks || self.inbox.is_some()) =>
             {
-                Some(self.key_of(patient))
+                let number = (patient.tenant.as_str(), patient.event.entity.as_str());
+                Some(DeathRecord::key(self.facade.store(), number))
             }
             _ => None,
         };
@@ -303,7 +305,8 @@ impl Face {
     /// which is stored whole when it comes again after the answer.
     ///
     /// Nothing is noted under the number, since that is of the patient who has it: a death of the one
-    /// would else go with the next message of the other. One that leaves out what the index holds, and
+    /// would else go with the next message of the other. The registration says so, and a death it states
+    /// is noted once the index took it. One that leaves out what the index holds, and
     /// one that registers nobody, asks nobody.
     ///
     /// # Errors
@@ -330,8 +333,12 @@ impl Face {
         let named = (trigger, &domains);
         let mut events =
             intake::events(message, bundle, named, key).map_err(Settled::Unidentified)?;
+        let about = self.about(message, routed, read::trigger(message));
+        let discharge = about.visit.as_ref();
+        let discharge = discharge.filter(|_| about.trigger == Some(read::Trigger::Discharge));
         for (index, patient) in events.iter_mut().enumerate() {
             patient.event.dedupe_key = intake::known_by("hl7v2-asks", key, index);
+            note_asked(&mut patient.patient, discharge);
         }
         let zone = routed.mllp().zone();
         let recorded = times::recorded(message, &Zones::of(message, local(zone.as_ref())));
@@ -496,15 +503,6 @@ impl Face {
             became.push(accepted);
         }
         Ok(became)
-    }
-
-    /// Returns the row of `patient`.
-    fn key_of(&self, patient: &PatientEvent) -> Key {
-        let issuer = Issuer::Universal {
-            id: &patient.tenant,
-            kind: "system",
-        };
-        Key::of::<DeathRecord>(self.facade.store(), issuer, &patient.event.entity)
     }
 
     /// Returns what the bridge knows of the patient of the row `key`, with the claim that

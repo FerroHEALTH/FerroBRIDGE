@@ -12,3 +12,11 @@ ALTER TABLE inbound_event ADD COLUMN is_behind_discarded boolean NOT NULL DEFAUL
 -- When the bridge itself found that the patient changed, for an item that no event of its source
 -- moved since. NULL for an item whose event says when it came, and for one of an earlier release.
 ALTER TABLE inbound_work ADD COLUMN marked_at timestamptz;
+
+-- When this update was applied while a person is asked about one that stands before it, NULL when
+-- it was not. It keeps its record until that one is answered, and is applied again after it.
+ALTER TABLE inbound_event ADD COLUMN passed_at timestamptz;
+
+-- Whether the record says that the patient died, so that the entry and the notification can say
+-- that a death waits. It is cleared with the record. An event of an earlier release does not say so.
+ALTER TABLE inbound_event ADD COLUMN says_death boolean NOT NULL DEFAULT false;
