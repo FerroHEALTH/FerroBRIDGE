@@ -23,6 +23,7 @@ GET /operator/facade/security
 GET /operator/failures
 POST /operator/failures/assign
 POST /operator/failures/dismiss
+POST /operator/failures/one-patient-now
 POST /operator/failures/retry
 POST /operator/failures/same-patient
 GET /operator/failures/{id}

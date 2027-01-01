@@ -113,6 +113,14 @@ export const en = {
             title: `Recorded as one patient for ${count} of the selected failures`,
             description: 'The others are closed, or are open for another reason.',
         }),
+        'failures-one-patient-now': () => ({
+            title: 'Recorded: this number has one patient',
+            description: 'Have the held results of that patient sent again.',
+        }),
+        'failures-one-patient-now-some': (count: number) => ({
+            title: `Recorded for ${count} of the selected failures`,
+            description: 'The others are still open, or nothing is held for them any more.',
+        }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? 'Assigned 1 failure' : `Assigned ${count} failures`,
         }),
@@ -468,6 +476,16 @@ export const en = {
             line: 'The given name and the birth date both differ from the patient index. Say this only when you checked who has the number: what is sent goes into the record of that patient. For a registration, the patient index then shows this name and birth date instead of the ones it has.',
             confirm: 'One patient',
         },
+        otherHasOwnNumber: {
+            title: () => 'Does the other person have a number of their own?',
+            line: 'Say this once their registration and their results come in under that number. Results under this number are then stored as before, also those without a name.',
+            confirm: 'They have their own number',
+        },
+        wasOnePatient: {
+            title: () => 'Were the two one patient?',
+            line: 'Say this only when you checked who has the number. Results under it are then stored as before, also those without a name.',
+            confirm: 'They were one patient',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? 'Assign 1 failure' : `Assign ${count} failures`),
             line: 'Who looks into the selected failures.',
@@ -539,6 +557,14 @@ export const en = {
                 'Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index. One patient: correct the patient index first, and only when that is not possible now, say so here. Then have the message sent again.',
             registration:
                 'Look whose number it is. One patient: say so here, and the bridge registers this name and birth date. Two persons: give the second one a number of their own at the source, and dismiss this. Never write them over the first one in the patient index.',
+        },
+        holdsResults: {
+            title: 'Results under this number can still be held',
+            line: 'A result is stored only when it has the same first given name as the patient who has the number, and nothing else differs. The bridge asked whose the number is, and results of the other person can still come in under it.',
+            own: 'Other has own number',
+            ownLine: 'Two persons: once the other one has a number of their own, choose “Other has own number”. Results without a name are then stored again.',
+            one: 'They were one patient',
+            oneLine: 'One patient all the time: choose “They were one patient”. Results without a name are then stored again.',
         },
         index: {
             again: 'The bridge sends it again by itself',
@@ -649,6 +675,7 @@ export const en = {
             'names-an-allergen': 'It names an allergen',
             'says-there-is-none': 'It says there is no allergy',
             'same-patient': 'Both are one patient',
+            'has-one-patient': 'The number has one patient',
         },
         unassigned: 'Assignment taken away',
         by: (at: string, who: string) => `${at} by ${who}`,
@@ -1142,6 +1169,7 @@ export const en = {
             'failures-note': 'Add note',
             'failures-retry': 'Retry',
             'failures-same-patient': 'One patient',
+            'failures-one-patient-now': 'Number has one patient',
             import: 'Import',
             'notifications-test': 'Test notifications',
             reconcile: 'Reconcile',

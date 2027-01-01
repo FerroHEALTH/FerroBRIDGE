@@ -125,6 +125,14 @@ export const nl: ConsoleMessages = {
             title: `Vastgelegd als één patiënt voor ${count} van de geselecteerde fouten`,
             description: 'De andere zijn gesloten, of staan open om een andere reden.',
         }),
+        'failures-one-patient-now': () => ({
+            title: 'Vastgelegd: dit nummer heeft één patiënt',
+            description: 'Laat de tegengehouden uitslagen van die patiënt opnieuw versturen.',
+        }),
+        'failures-one-patient-now-some': (count: number) => ({
+            title: `Vastgelegd voor ${count} van de geselecteerde fouten`,
+            description: 'De andere staan nog open, of er wordt niets meer voor tegengehouden.',
+        }),
         'failures-assigned': (count: number) => ({
             title: count === 1 ? '1 fout toegewezen' : `${count} fouten toegewezen`,
         }),
@@ -479,6 +487,16 @@ export const nl: ConsoleMessages = {
             line: 'De voornaam en de geboortedatum verschillen allebei van de patiëntenindex. Zeg dit alleen als je hebt nagekeken van wie het nummer is: wat wordt verstuurd komt in het dossier van die patiënt. Bij een registratie toont de patiëntenindex daarna deze naam en geboortedatum in plaats van wat er nu staat.',
             confirm: 'Eén patiënt',
         },
+        otherHasOwnNumber: {
+            title: () => 'Heeft de andere persoon een eigen nummer?',
+            line: 'Zeg dit zodra hun registratie en hun uitslagen onder dat nummer binnenkomen. Uitslagen onder dit nummer worden dan weer opgeslagen als voorheen, ook die zonder naam.',
+            confirm: 'De ander heeft een eigen nummer',
+        },
+        wasOnePatient: {
+            title: () => 'Waren de twee één patiënt?',
+            line: 'Zeg dit alleen als je hebt nagekeken van wie het nummer is. Uitslagen onder dit nummer worden dan weer opgeslagen als voorheen, ook die zonder naam.',
+            confirm: 'Het was één patiënt',
+        },
         assigning: {
             title: (count: number) => (count === 1 ? '1 fout toewijzen' : `${count} fouten toewijzen`),
             line: 'Wie de geselecteerde fouten uitzoekt.',
@@ -551,6 +569,14 @@ export const nl: ConsoleMessages = {
                 'Kijk van wie het nummer is. Twee personen: geef de tweede een eigen nummer, en schrijf die nooit over de eerste heen in de patiëntenindex. Eén patiënt: verbeter eerst de patiëntenindex, en zeg het alleen hier als dat nu niet kan. Laat het bericht daarna opnieuw versturen.',
             registration:
                 'Kijk van wie het nummer is. Eén patiënt: zeg dat hier, dan registreert de bridge deze naam en geboortedatum. Twee personen: geef de tweede bij de bron een eigen nummer, en sluit dit. Schrijf die nooit over de eerste heen in de patiëntenindex.',
+        },
+        holdsResults: {
+            title: 'Uitslagen onder dit nummer kunnen nog worden tegengehouden',
+            line: 'Een uitslag wordt alleen opgeslagen als de eerste voornaam dezelfde is als die van de patiënt met dit nummer, en verder niets verschilt. De bridge vroeg van wie het nummer is, en uitslagen van de andere persoon kunnen er nog onder binnenkomen.',
+            own: 'Ander heeft eigen nummer',
+            ownLine: 'Twee personen: kies “Ander heeft eigen nummer” zodra de ander een eigen nummer heeft. Uitslagen zonder naam worden dan weer opgeslagen.',
+            one: 'Het was één patiënt',
+            oneLine: 'Steeds één patiënt: kies “Het was één patiënt”. Uitslagen zonder naam worden dan weer opgeslagen.',
         },
         index: {
             again: 'De bridge verstuurt het vanzelf opnieuw',
@@ -662,6 +688,7 @@ export const nl: ConsoleMessages = {
             'names-an-allergen': 'Er staat een allergeen',
             'says-there-is-none': 'Er staat dat er geen allergie is',
             'same-patient': 'Beiden zijn één patiënt',
+            'has-one-patient': 'Het nummer heeft één patiënt',
         },
         unassigned: 'Toewijzing ingetrokken',
         by: (at: string, who: string) => `${at} door ${who}`,
@@ -1161,6 +1188,7 @@ export const nl: ConsoleMessages = {
             'failures-note': 'Notitie toevoegen',
             'failures-retry': 'Opnieuw proberen',
             'failures-same-patient': 'Eén patiënt',
+            'failures-one-patient-now': 'Nummer heeft één patiënt',
             import: 'Importeren',
             'notifications-test': 'Meldingen testen',
             reconcile: 'Afstemmen',

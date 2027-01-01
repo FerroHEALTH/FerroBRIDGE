@@ -941,11 +941,10 @@ faster than the bridge applies them, as when an interface engine sends what it k
   - Two persons: the entry becomes `needs-a-number-of-their-own`, and the bridge keeps their registration until you dismiss it or
     `parked_body_retention` is over. The entry then stays open as `number-still-in-question`. It stores nothing of it by itself. Give the second person a number of their own at the source, have what
     came for them sent again under it, their results too, since the bridge has no copy of a result it answered `AE`. Then dismiss the entry.
-    Dismiss it last: once it is closed, a result that shares the given name or the birth date with the patient who has the number goes into
-    the record of that patient.
+    Dismiss it last, and then [say why the number has one patient](#after-a-question-is-dismissed).
   - Until the entry is closed, a message that differs in the given name, the birth date **or** the sex from the patient who has the
-    number is not stored, and neither is one that has the same given names in another order, as a twin can, or one without a given name
-    and a birth date. It is answered `AE` and listed as
+    number is not stored, and neither is one that does not state the same first given name, written out: a device that sends no name, a
+    temporary name, a later given name alone, an initial, or the same names in another order, as a twin can have. It is answered `AE` and listed as
     `number-decided-in-the-patient-index`. A merge of that number waits, and so does a death that is not beyond doubt of the patient who
     has it.
   - A refused message that registers or updates another person whole (such as A01, A08, or an A31 that states a death) still has FerroPIX
@@ -987,11 +986,19 @@ faster than the bridge applies them, as when an interface engine sends what it k
   that the bridge sends again by itself (`waits-for-the-patient-index`) keeps its records until that ends.
 - An entry that asks whose a number is stays open when its message is cleared, as `number-still-in-question`. No later message closes
   it: the bridge cannot tell any more whom it was about. A message that is beyond doubt of the patient who has the number is applied,
-  every other one under the number waits, and a result that differs from that patient in the given name, the birth date or the sex is not stored. Look whose number it is:
+  every other one under the number waits, and a result that does not state the same first given name as that patient, or differs in the birth date or the sex, is not stored. Look whose number it is:
   - Two persons: give the second one a number of their own at the source, have their registration sent again under it, and their held
     results too. Then dismiss the entry.
   - One patient: dismiss the entry, then have the registration sent again.
-  - Dismissing drops the registrations that wait there, so have those sent again as well. A merge that waits there keeps its entry.
+  - Dismissing drops the registrations that wait there, so have those sent again as well. A merge that waits there keeps its entry. When
+    one of them says that the patient died, the history says that this death is in no record.
+- <a id="after-a-question-is-dismissed"></a>After you dismiss an entry that asked whose a number is, results under that number are compared
+  as strictly as before: the other person can still be sent under it. Results without a name stay held, also those of the patient who has the
+  number, and so is a FHIR write that names its patient by the number alone. The dismissed entry says so, and ends it when you choose one of two:
+  - **Other has own number**, once the other person is registered under a number of their own and their results come in under it.
+  - **They were one patient**, when you found that the two were one all the time.
+
+  A question that you dismissed before v0.0.52 holds nothing.
 
 The sender has read `AA` in each case: the message is stored, and a merge that is parked is not lost. Until
 it is applied, the identity source knows two patients.

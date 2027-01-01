@@ -414,6 +414,18 @@ The outcome `answered-in-the-index` says that nothing was recorded: the patient 
 answers it there. When no question stands there, a registration under the number was refused: correct and retry it, or dismiss it, or
 have the source register the person whole, as with an A31.
 
+### `POST /operator/failures/one-patient-now`
+
+Says of each selected entry, dismissed while it asked whose a patient number is, why that number has one patient now. The body names the
+`ids` (one to 200), the `reason` and `because`, one of two:
+
+- `other-has-own-number`: the other person has a number of their own now.
+- `was-one-patient`: the two were one patient all the time.
+
+Results under the number are then compared as they were before the question, and the history keeps who said it and why. An entry of
+which this is still to be said has `holds_results` `true`. An open entry answers `needs-decision`: dismiss it first. One with nothing
+left to say answers `closed`. See [A number of another person](hl7v2-face.md#a-number-of-another-person).
+
 ### `POST /operator/failures/dismiss`
 
 Settles each selected failure without running it again, through its lane:

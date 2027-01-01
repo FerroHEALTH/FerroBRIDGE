@@ -46,7 +46,8 @@ export type EntryKind =
     | 'not-seen'
     | 'names-an-allergen'
     | 'says-there-is-none'
-    | 'same-patient';
+    | 'same-patient'
+    | 'has-one-patient';
 
 /** One step of a failure's history (`ferrobridge_operator_api::failures::Entry`). */
 export type Entry = { at: string; kind: EntryKind; by?: string | null; detail?: string | null };
@@ -84,6 +85,8 @@ export type Failure = FailureSummary & {
     behind?: Behind | null;
     /** When the bridge sends it again by itself, while the patient index keeps it. */
     sent_again_at?: string | null;
+    /** Whether results under its number are held since it was dismissed, until somebody says that it has one patient. */
+    holds_results?: boolean;
 };
 
 /** An operator a failure may be assigned to (`views::failures::Assignee`). */

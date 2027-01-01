@@ -142,7 +142,16 @@ export function SettleDialog({
     onOpenChange,
     onDone,
 }: Readonly<{
-    action: 'retry' | 'dismiss' | 'close' | 'settled' | 'some-unstored' | 'move' | 'same-patient';
+    action:
+        | 'retry'
+        | 'dismiss'
+        | 'close'
+        | 'settled'
+        | 'some-unstored'
+        | 'move'
+        | 'same-patient'
+        | 'other-has-own-number'
+        | 'was-one-patient';
     ids: readonly number[];
     merge?: Merge | null;
     open: boolean;
@@ -160,9 +169,17 @@ export function SettleDialog({
         'some-unstored': t.someUnstored,
         move: t.moving,
         'same-patient': t.samePatient,
+        'other-has-own-number': t.otherHasOwnNumber,
+        'was-one-patient': t.wasOnePatient,
     }[action];
+    // Both say that the number of a dismissed question has one patient now, and why.
+    const because = action === 'other-has-own-number' || action === 'was-one-patient' ? action : null;
     // Closing an entry that a person looked into is a dismissal in the operator API.
-    const route = ['close', 'settled', 'some-unstored'].includes(action) ? 'dismiss' : action;
+    const route = because
+        ? 'one-patient-now'
+        : ['close', 'settled', 'some-unstored'].includes(action)
+          ? 'dismiss'
+          : action;
     const asks = action === 'retry' && shown === undefined && ids.length === 1;
     const read = useMergeOf(asks ? (ids[0] ?? null) : null, open);
     const one = shown ?? (typeof read === 'object' ? read.merge : null);
@@ -189,7 +206,12 @@ export function SettleDialog({
                     action === 'move' ? `/failures/${ids[0]}/move` : `/failures/${route}`,
                     action === 'move'
                         ? { reason: reason.trim() }
-                        : { ids: [...ids], reason: reason.trim(), ...(merge ? { confirmed: merge } : {}) },
+                        : {
+                              ids: [...ids],
+                              reason: reason.trim(),
+                              ...(because ? { because } : {}),
+                              ...(merge ? { confirmed: merge } : {}),
+                          },
                     {
                         onStart: () => setProcessing(true),
                         onFinish: () => setProcessing(false),

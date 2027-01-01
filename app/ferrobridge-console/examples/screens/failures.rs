@@ -387,6 +387,21 @@ const IN_THE_INDEX: Fixture = (
     None,
 );
 
+/// A registration of another person under a number, which an operator dismissed.
+const TOLD_APART: Fixture = (
+    3123,
+    failures::Lane::Inbound,
+    "4711016",
+    None,
+    "needs-a-number-of-their-own",
+    "a data steward said in the patient index that this is another patient than the one who has this patient number, so this person needs a number of their own",
+    "2026-12-18T09:00:00Z",
+    "2026-12-18T09:20:00Z",
+    2,
+    failures::State::Dismissed,
+    None,
+);
+
 /// A merge that waits for an operator.
 const HELD_MERGE: Fixture = (
     3118,
@@ -422,6 +437,7 @@ fn asked(fixture: &Fixture, composition: Option<&str>) -> Failure {
         merge: None,
         behind: None,
         sent_again_at: None,
+        holds_results: false,
     }
 }
 
@@ -508,6 +524,7 @@ fn in_words(fixture: &Fixture, asks: &[(&str, &str, Option<Says>)]) -> Failure {
         merge: None,
         behind: None,
         sent_again_at: None,
+        holds_results: false,
         asks,
     }
 }
@@ -616,6 +633,7 @@ fn failure() -> Failure {
         merge: None,
         behind: None,
         sent_again_at: None,
+        holds_results: false,
     }
 }
 
@@ -815,7 +833,16 @@ async fn mount_waiting(bridge: &MockServer) {
         needs_confirmation: false,
         changes: 0,
     });
+    let mut told_apart = asked(&TOLD_APART, None);
+    told_apart.holds_results = true;
+    told_apart.history.push(Entry {
+        at: String::from("2026-12-18T10:05:00Z"),
+        kind: EntryKind::Dismissed,
+        by: Some(String::from("operator")),
+        detail: Some(String::from("two children born on one day")),
+    });
     for (fixture, one) in [
+        (TOLD_APART, told_apart),
         (HOLDS_A_MERGE, holds),
         (IN_THE_INDEX, kept),
         (HELD_MERGE, held_merge()),

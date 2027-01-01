@@ -437,6 +437,7 @@ pub(crate) fn failure() -> Failure {
         merge: None,
         behind: None,
         sent_again_at: None,
+        holds_results: false,
     }
 }
 
@@ -805,6 +806,7 @@ async fn a_failure_whose_mapping_no_file_names_has_no_mapping_file() {
         merge: None,
         behind: None,
         sent_again_at: None,
+        holds_results: false,
     };
     failure.summary.mapping = Some(String::from("no_such_mapping"));
     mount(
@@ -934,6 +936,7 @@ async fn an_allergy_in_words_names_its_compositions_and_no_word() {
         merge: None,
         behind: None,
         sent_again_at: None,
+        holds_results: false,
     };
     for (at, answer) in [
         (
