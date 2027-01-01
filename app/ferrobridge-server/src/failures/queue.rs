@@ -298,6 +298,14 @@ impl Queue {
         .bind(id)
         .fetch_optional(&self.pool)
         .await?;
+        let holds_results: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM failure f JOIN inbound_work w ON w.source_id = f.inbound_source \
+               AND w.tenant = f.inbound_tenant AND w.entity_key = f.inbound_entity \
+             WHERE f.id = $1 AND w.told_apart_at IS NOT NULL AND f.state IN ('resolved', 'dismissed'))",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
         let history: Vec<(String, String, Option<String>, Option<String>)> =
             sqlx::query_as(concat!(
                 "SELECT to_char(at AT TIME ZONE 'UTC', ",
@@ -343,6 +351,7 @@ impl Queue {
             merge,
             behind,
             sent_again_at,
+            holds_results,
         }))
     }
 

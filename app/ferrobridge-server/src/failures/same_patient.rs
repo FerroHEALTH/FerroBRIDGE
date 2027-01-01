@@ -8,11 +8,12 @@
 //! other one is the refused one made anew cannot be told, so the refused one stays open then. No
 //! specification governs this: our own design.
 
-use ferrobridge_operator_api::failures::{EntryKind, Lane};
+use ferrobridge_operator_api::failures::{Because, EntryKind, Lane};
 use sqlx::{PgConnection, PgPool};
 
 use super::{kind_name, lane_name};
 use crate::identity::store::Asked;
+use crate::inbound::store::WorkKey;
 
 /// What the history of a refused message says once another one was taken by what was said of it.
 const USED: &str = "another message about the same two people was taken by this decision";
@@ -111,7 +112,9 @@ pub(crate) fn is_kept_there(reason: &str) -> bool {
 }
 
 /// Returns who is asked whose the number `value` of the identifier system `system` is, by a
-/// registration of any source that is still open, `None` when nobody is.
+/// registration of any source that is still open, `None` when nobody is. A question that was
+/// dismissed counts until an operator says that the number has one patient ([`has_one_patient`]):
+/// the person it was about can still be sent under it.
 ///
 /// # Errors
 /// Returns [`sqlx::Error`] when the query fails.
@@ -138,7 +141,60 @@ pub(crate) async fn asked_whose(
         DEATH_REFUSED | REFUSED_THERE => Asked::Nobody,
         _ => Asked::InTheIndex,
     });
-    Ok(asked.max())
+    if let Some(asked) = asked.max() {
+        return Ok(Some(asked));
+    }
+    let is_told_apart: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM inbound_work w \
+           WHERE w.entity_key = $2 AND w.told_apart_at IS NOT NULL \
+             AND (w.tenant = $1 OR EXISTS (SELECT FROM inbound_tenant t \
+               WHERE t.source_id = w.source_id AND t.tenant = w.tenant \
+                 AND t.identifier_system = $1)))",
+    )
+    .bind(system)
+    .bind(value)
+    .fetch_one(pool)
+    .await?;
+    Ok(is_told_apart.then_some(Asked::Here))
+}
+
+/// Records on `connection` that `by` said, for `reason`, `because` of what the number of the item
+/// `key` has one patient since its question was dismissed, and returns whether that was still to be
+/// said.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when a statement fails.
+pub(crate) async fn has_one_patient(
+    connection: &mut PgConnection,
+    (key, because): (&WorkKey, Because),
+    (by, reason): (&str, &str),
+) -> Result<bool, sqlx::Error> {
+    let said = sqlx::query(
+        "WITH said AS ( \
+           UPDATE inbound_work w SET told_apart_at = NULL FROM failure f \
+           WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
+             AND w.told_apart_at IS NOT NULL AND f.lane = $4 AND f.record_key = $5 \
+             AND f.state IN ('resolved', 'dismissed') \
+           RETURNING f.id) \
+         INSERT INTO failure_history (failure_id, kind, actor, detail) \
+         SELECT id, $6, $7, $8 FROM said",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .bind(lane_name(Lane::Inbound))
+    .bind(super::inbound_key(key))
+    .bind(kind_name(EntryKind::HasOnePatient))
+    .bind(by)
+    .bind(match because {
+        Because::WasOnePatient => format!("the two are one patient: {reason}"),
+        Because::OtherHasOwnNumber => {
+            format!("the other person has a number of their own now: {reason}")
+        }
+    })
+    .execute(connection)
+    .await?;
+    Ok(said.rows_affected() > 0)
 }
 
 /// Records on `connection` that `by` said, for `reason`, that the open failure `record_key` of

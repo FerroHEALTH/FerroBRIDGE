@@ -43,7 +43,7 @@ pub(crate) const DECIDED_THERE: &str = "whose this patient number is, is answere
 const ANOTHER_PERSON: &str = "the patient index has another person under this patient number: the given name and the birth date are both different. Nothing is stored. Look whose number it is. Two persons: give the second one a number of their own, and never write them over the first one in the patient index, which mixes their records. One patient: correct the patient index first. Then send this again";
 
 /// Why nothing is stored for a patient whose number is in doubt.
-const IN_DOUBT: &str = "the patient index refused a registration under this patient number, and this differs from the patient it has under it in the given name, the birth date or the sex, or names its patient by the number alone, or states neither a name nor a birth date to compare. Nothing is stored. Look at that registration in the failures queue first. Two persons: give the second one a number of their own, and send this again under it. One patient: have the registration taken, then send this again";
+const IN_DOUBT: &str = "the patient index refused a registration under this patient number, and this differs from the patient it has under it in the given name, the birth date or the sex, or does not state the same first given name, or names its patient by the number alone. Nothing is stored. Look at that registration in the failures queue first. Two persons: give the second one a number of their own, and send this again under it. One patient: have the registration taken, then send this again. When the entry of that registration is dismissed already, say there that the number has one patient now, and send this again";
 
 /// Why nothing is stored of what changes a composition whose number is another patient's now.
 pub const NUMBER_PASSED_ON: &str = "what this changes is in the record already, and the patient number it came in under is another patient's now. Nothing of this is stored, since the bridge cannot know for which of the two it is. Look whose the visit, the report or the document in the record is, and whom this is about. The one the number belongs to now: have it sent under a visit number or an order number of its own. The one who had the number before: when the failures queue lists the composition in the lane Patient record, close that entry first, then have this sent again under the number that patient has now. When it is not listed there, correct the record by hand";
@@ -388,16 +388,17 @@ fn unsaid(error: &DemographicsError) -> Refused {
     Refused::new(status, Issue::error(kind).diagnosing(text))
 }
 
-/// Compares `patient` as [`compared`] does while a registration under their number is open, and
-/// always asks: one difference, or nothing to compare, is [`Compared::InDoubt`], and a number of two
-/// active patients [`Compared::TwoPatients`].
+/// Compares `patient` more strictly than [`compared`] does, and always asks: one difference, or
+/// nothing to compare, is [`Compared::InDoubt`], and a number of two active patients
+/// [`Compared::TwoPatients`]. So is another first given name, or none, while it is `asked` whose the
+/// number is.
 ///
 /// # Errors
 ///
 /// Returns the refusals of [`compared`].
 pub(crate) async fn compared_while_open(
     settings: &Settings,
-    patient: &Value,
+    (patient, asked): (&Value, Option<Asked>),
     on_behalf: &OnBehalfOf,
 ) -> Result<Found, Refused> {
     let Ok(Subject::Identified(number)) = settings.subject.patient(patient) else {
@@ -407,7 +408,9 @@ pub(crate) async fn compared_while_open(
     let held = identity.held(&number, on_behalf).await;
     let held = held.map_err(|error| unsaid(&error))?;
     let stated = Stated::of(patient);
-    Ok(identity.judged_while_open((&number, &stated), held).await)
+    Ok(identity
+        .judged_while_open((&number, &stated), held, asked)
+        .await)
 }
 
 /// Returns the number `resource` names its patient by, `None` when it names them otherwise, or by
@@ -534,7 +537,7 @@ impl Ingest<'_> {
         for patient in &patients {
             let asked = asked_whose((self.settings, self.store), patient).await?;
             let found = if asked.is_some() {
-                compared_while_open(self.settings, patient, &self.on_behalf).await?
+                compared_while_open(self.settings, (patient, asked), &self.on_behalf).await?
             } else {
                 compared(self.settings, (patient, &done, None), &self.on_behalf).await?
             };

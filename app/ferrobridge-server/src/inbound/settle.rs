@@ -66,6 +66,8 @@ impl InboxStore {
                change = CASE WHEN $4 = 'pending' THEN 'upsert' ELSE w.change END, \
                question_dismissed_at = CASE WHEN $4 = 'discarded' AND w.park_reason = ANY($11) \
                  THEN clock_timestamp() ELSE w.question_dismissed_at END, \
+               told_apart_at = CASE WHEN $4 = 'discarded' AND w.park_reason = ANY($11) \
+                 THEN clock_timestamp() ELSE w.told_apart_at END, \
                is_in_doubt = w.is_in_doubt OR $4 = 'discarded' AND COALESCE(w.park_reason = ANY($11), false), \
                looks_again_at = NULL, \
                question_cleared_at = CASE WHEN $4 = 'pending' THEN w.question_cleared_at END, \
@@ -219,6 +221,7 @@ async fn dropped(
     .fetch_optional(&mut **tx)
     .await?;
     if !is_cleared {
+        cleared::names_the_death(tx, key, next).await?;
         clear_bodies(tx, key, next).await?;
     }
     if behind.messages == 0 && behind.passed == 0 {

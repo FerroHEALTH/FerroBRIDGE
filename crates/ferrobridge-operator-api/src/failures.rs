@@ -152,6 +152,10 @@ pub struct Failure {
     /// data steward. `None` when nothing is sent again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_again_at: Option<String>,
+    /// Whether it was dismissed while it asked whose its number is, and nobody said since that the
+    /// number has one patient: what does not name that patient surely is held under it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub holds_results: bool,
 }
 
 /// A merge of two patients that waits, by their numbers. Its `Debug` names neither.
@@ -301,6 +305,8 @@ pub enum EntryKind {
     SaysThereIsNone,
     /// An operator said that a number which names another person is of one patient.
     SamePatient,
+    /// An operator said, after the question about a number was dismissed, that it has one patient.
+    HasOnePatient,
 }
 
 /// The body of `POST /operator/failures/retry` and `/same-patient`: the failures an operator
@@ -326,6 +332,29 @@ pub struct Settle {
     pub ids: Vec<u64>,
     /// Why, in the operator's words.
     pub reason: String,
+}
+
+/// The body of `POST /operator/failures/one-patient-now`: why each selected failure, dismissed while
+/// it asked whose a number is, leaves one patient under that number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HasOnePatient {
+    /// The selected failures.
+    pub ids: Vec<u64>,
+    /// Which of the two it is.
+    pub because: Because,
+    /// Why, in the operator's words.
+    pub reason: String,
+}
+
+/// Why a number that was in question has one patient.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Because {
+    /// The two were one patient all the time.
+    WasOnePatient,
+    /// The other person has a number of their own now.
+    OtherHasOwnNumber,
 }
 
 /// The body of `POST /operator/failures/assign`.

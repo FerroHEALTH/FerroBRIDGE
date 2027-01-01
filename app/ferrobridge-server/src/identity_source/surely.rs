@@ -97,6 +97,17 @@ impl Stated {
             .all(|one| all.any(|other| one == other || begins(one, other) || begins(other, one)))
     }
 
+    /// Whether both state a first given name, and it is the same one, written out.
+    ///
+    /// Children born together can share a later name or an initial, and the name that is given for
+    /// want of one is left out of both.
+    pub(super) fn is_first_named_as(&self, other: &Self) -> bool {
+        match (self.given.first(), other.given.first()) {
+            (Some(one), Some(other)) => one == other && one.chars().count() > 1,
+            _ => false,
+        }
+    }
+
     /// Whether this says of `asked` what it does not say of `holder`: the given names or the birth
     /// date of the one, where the other one has different ones.
     fn tells_from(&self, asked: &Self, holder: &Self) -> bool {

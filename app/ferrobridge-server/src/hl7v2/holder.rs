@@ -155,7 +155,7 @@ impl Face {
         (done, ahead): (&[String], Option<Ahead>),
     ) -> Result<Found, Refused> {
         if asked.is_some() {
-            compared_while_open(settings, patient, &OnBehalfOf::System).await
+            compared_while_open(settings, (patient, asked), &OnBehalfOf::System).await
         } else {
             compared(settings, (patient, done, ahead), &OnBehalfOf::System).await
         }
@@ -351,17 +351,18 @@ impl Face {
         tally: &mut Tally,
     ) {
         for patient in patients {
-            let found = match compared_while_open(settings, patient, &OnBehalfOf::System).await {
-                Ok(found) if found.compared == Compared::Same => continue,
-                Ok(found) => found,
+            let store = self.facade.store();
+            let asked = match asked_whose((settings, store), patient).await {
+                Ok(asked) => asked,
                 Err(refused) => {
                     tally.unsure = Some(refused);
                     return;
                 }
             };
-            let store = self.facade.store();
-            let asked = match asked_whose((settings, store), patient).await {
-                Ok(asked) => asked,
+            let of = (*patient, asked);
+            let found = match compared_while_open(settings, of, &OnBehalfOf::System).await {
+                Ok(found) if found.compared == Compared::Same => continue,
+                Ok(found) => found,
                 Err(refused) => {
                     tally.unsure = Some(refused);
                     return;
@@ -455,7 +456,7 @@ impl Face {
             return Ok(());
         }
         let on_behalf = OnBehalfOf::System;
-        let found = compared_while_open(&settings, patient, &on_behalf).await;
+        let found = compared_while_open(&settings, (patient, asked), &on_behalf).await;
         let mut found = found.map_err(Settled::Refused)?;
         if found.compared == Compared::Same {
             return Ok(());
@@ -465,7 +466,7 @@ impl Face {
             if !is_new && asked.is_none() {
                 return Ok(());
             }
-            let again = compared_while_open(&settings, patient, &on_behalf).await;
+            let again = compared_while_open(&settings, (patient, asked), &on_behalf).await;
             found = again.map_err(Settled::Refused)?;
         }
         // Nothing says that they are two persons when nothing is open and nothing can be compared.

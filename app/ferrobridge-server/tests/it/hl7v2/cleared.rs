@@ -26,7 +26,7 @@ const KEPT: Duration = Duration::from_hours(7 * 24);
 const STILL: &str = "number-still-in-question";
 
 /// Has the time of what waits in `ward` run out, and returns how many records are cleared.
-async fn runs_out(ward: &Ward) -> Result<u64, Box<dyn Error>> {
+pub(super) async fn runs_out(ward: &Ward) -> Result<u64, Box<dyn Error>> {
     sqlx::query("UPDATE inbound_work SET looks_again_at = NULL")
         .execute(ward.desk.inbox.pool())
         .await?;

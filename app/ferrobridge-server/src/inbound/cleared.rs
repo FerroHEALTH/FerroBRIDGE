@@ -10,7 +10,7 @@
 
 use std::collections::VecDeque;
 
-use ferrobridge_operator_api::failures::State;
+use ferrobridge_operator_api::failures::{Lane, State};
 use uuid::Uuid;
 
 use super::apply::{Apply, refused, unavailable};
@@ -21,6 +21,10 @@ use super::store::{InboxStore, WorkKey, listed};
 use super::told::Told;
 use super::worker::Failed;
 use crate::failures::same_patient::{CLEARED_ASKS, OPEN_QUESTIONS, STILL_IN_QUESTION};
+use crate::failures::{inbound_key, noted};
+
+/// What the history says of a death that a dismissal drops.
+const DEATH_DROPPED: &str = "dismissed with it: a message that says that the patient died. That death is in no record: have the source send it again under the patient's own number";
 
 /// Lists anew, in `tx`, each open question whose message goes now, `kept` milliseconds after its item
 /// was parked, or went before this release could say so.
@@ -103,6 +107,7 @@ pub(super) async fn dismissed(
     if asked != Some(true) {
         return Ok(false);
     }
+    names_the_death(tx, key, None).await?;
     sqlx::query(
         "UPDATE inbound_event SET body = NULL, body_key_id = NULL, says_death = false \
          WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND survivor IS NULL \
@@ -114,6 +119,36 @@ pub(super) async fn dismissed(
     .execute(&mut **tx)
     .await?;
     Ok(true)
+}
+
+/// Says in the history of the entry of `key` that a dismissal drops a death that waits there, and is
+/// in no record: the one of the event `next` alone, or of every event when that is `None`. One that
+/// was applied beside the question is not dropped.
+///
+/// It runs before the records are cleared.
+///
+/// # Errors
+/// Returns [`sqlx::Error`] when a statement fails.
+pub(super) async fn names_the_death(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    key: &WorkKey,
+    next: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    let deaths: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM inbound_event \
+         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3 AND ($4::uuid IS NULL OR id = $4) \
+           AND says_death AND body IS NOT NULL AND passed_at IS NULL",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .bind(next)
+    .fetch_one(&mut **tx)
+    .await?;
+    if deaths > 0 {
+        noted(tx, (Lane::Inbound, &inbound_key(key)), DEATH_DROPPED).await?;
+    }
+    Ok(())
 }
 
 impl InboxStore {
