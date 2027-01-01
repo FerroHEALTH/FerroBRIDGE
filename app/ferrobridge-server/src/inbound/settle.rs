@@ -7,7 +7,7 @@
 use ferrobridge_operator_api::failures::{Lane, Merge, State};
 use uuid::Uuid;
 
-use super::asks::{self, BEHIND_DISCARDED, OLDER_THAN_APPLIED};
+use super::asks::{self, OLDER_THAN_APPLIED};
 use super::bodies::clear_bodies;
 use super::order::{behind, is_confirmed};
 use super::question::answered;
@@ -227,11 +227,6 @@ async fn dropped(
     .bind(&key.entity)
     .execute(&mut **tx)
     .await?;
-    let asks = behind.is_merge.then_some(if behind.is_held {
-        OLDER_THAN_APPLIED
-    } else {
-        BEHIND_DISCARDED
-    });
     sqlx::query(
         "UPDATE inbound_work SET park_reason = $4, \
            state = CASE WHEN $4::text IS NULL THEN 'pending' ELSE 'parked' END \
@@ -240,10 +235,10 @@ async fn dropped(
     .bind(key.source_id)
     .bind(&key.tenant)
     .bind(&key.entity)
-    .bind(asks)
+    .bind(behind.asks)
     .execute(&mut **tx)
     .await?;
-    let Some((code, reason)) = asks.and_then(asks::of) else {
+    let Some((code, reason)) = behind.asks.and_then(asks::of) else {
         INBOUND.notify(tx, &key.source_id.to_string()).await?;
         return Ok(if behind.merges > 0 {
             Settled::MergeStays

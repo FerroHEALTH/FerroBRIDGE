@@ -205,9 +205,10 @@ async fn a_merge_waits_for_a_registration_of_another_source_under_its_number()
         mount_holder(&backlog.upstreams.cdr, HOLDER, 2).await;
         backlog.send("A40", "new", Some("old")).await?;
         let merge = taken(&backlog).await?;
-        backlog.source = other;
+        let sender = std::mem::replace(&mut backlog.source, other);
         backlog.person = ("Mia", FIRST.1);
         backlog.send("A31", "new", None).await?;
+        backlog.source = sender;
         let registration = taken(&backlog).await?;
         given_back(&backlog, &merge).await?;
         assert!(backlog.workers.step().await?, "the merge is tried");

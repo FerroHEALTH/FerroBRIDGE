@@ -12,6 +12,7 @@
 use ferrobridge_operator_api::failures::{Lane, Merge};
 use uuid::Uuid;
 
+use super::asks::{BEHIND_DISCARDED, OLDER_THAN_APPLIED};
 use super::bodies::{Body, body_context, clear_bodies};
 use super::question::{answered, joining, out_of_doubt};
 use super::store::{BodyError, Claimed, InboxStore, WorkKey};
@@ -54,6 +55,10 @@ type NextRow = (
     bool,
 );
 
+/// Where the merge of an item went when it was last tried: the identifier system and the number,
+/// with the id and the stamp of the event that says it.
+type TriedRow = (Option<String>, Option<String>, Option<Uuid>, Option<String>);
+
 /// What waits of a patient: the event that is next, and what is behind it.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Behind {
@@ -74,10 +79,9 @@ pub(crate) struct Behind {
     pub(crate) merges: i64,
     /// How many merges of other patients into this one wait for the answer about its number.
     pub(crate) joining: i64,
-    /// Whether the first of them is a merge.
-    pub(super) is_merge: bool,
-    /// Whether the first of them is a merge older than what its patient applied.
-    pub(super) is_held: bool,
+    /// Why a person is asked about the first of them once the event that is next is dismissed, `None`
+    /// when it is no merge.
+    pub(super) asks: Option<&'static str>,
 }
 
 impl Behind {
@@ -126,18 +130,17 @@ pub(crate) async fn behind(
     let mut into = next.map(|into| (key.tenant.clone(), into));
     let mut sent = (merge, stamp);
     if merge.is_none() {
-        let tried: Option<(Option<String>, Option<String>, Option<Uuid>, Option<String>)> =
-            sqlx::query_as(
-                "SELECT w.merges_in, w.merges_into, e.id, e.stamp FROM inbound_work w \
+        let tried: Option<TriedRow> = sqlx::query_as(
+            "SELECT w.merges_in, w.merges_into, e.id, e.stamp FROM inbound_work w \
                  LEFT JOIN inbound_event e ON e.id = w.event_id AND w.marked_at IS NULL \
                  WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
                    AND w.state <> 'discarded'",
-            )
-            .bind(key.source_id)
-            .bind(&key.tenant)
-            .bind(&key.entity)
-            .fetch_optional(&mut *connection)
-            .await?;
+        )
+        .bind(key.source_id)
+        .bind(&key.tenant)
+        .bind(&key.entity)
+        .fetch_optional(&mut *connection)
+        .await?;
         if let Some((system, number, event, stamp)) = tried {
             into = system.zip(number);
             sent = (event, stamp);
@@ -163,8 +166,11 @@ pub(crate) async fn behind(
         messages,
         merges,
         joining,
-        is_merge,
-        is_held,
+        asks: is_merge.then_some(if is_held {
+            OLDER_THAN_APPLIED
+        } else {
+            BEHIND_DISCARDED
+        }),
     })
 }
 
