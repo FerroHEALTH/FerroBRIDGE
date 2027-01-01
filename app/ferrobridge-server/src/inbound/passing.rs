@@ -406,7 +406,7 @@ impl Apply {
         next: &Told<'_>,
         refused: &Told<'_>,
     ) -> Result<bool, Failed> {
-        if !refused.has_no_more_numbers_than(next) {
+        if !refused.can_be_replaced_by(next) {
             return Ok(true);
         }
         let number = local_of(of.tenant, of.item.key.entity.as_str())?;

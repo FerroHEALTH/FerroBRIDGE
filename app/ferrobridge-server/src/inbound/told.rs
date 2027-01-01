@@ -60,18 +60,23 @@ impl Told<'_> {
     }
 
     /// Whether this update and `next`, one that is not older, name one person in one way, and `next`
-    /// states every number this one does. Two children born together can share a name, or have none
-    /// yet, so nothing less than the same names, birth date, sex and order of birth is one person.
+    /// states every number this one does. Two children born together can share a name, so nothing less
+    /// than the same names, birth date, sex and order of birth is one person, unless this leaves out
+    /// the name or the birth date.
     pub(super) fn is_of_the_person(&self, next: &Told<'_>) -> bool {
         let is_older =
             matches!((next.one.stamp, self.one.stamp), (Some(next), Some(this)) if next < this);
-        let is_one = Stated::of(&self.patient).is_stated_as(&Stated::of(&next.patient));
-        let is_as = |member: &&str| self.patient.get(member) == next.patient.get(member);
-        !is_older && is_one && BORN_AMONG.iter().all(is_as) && self.has_no_more_numbers_than(next)
+        let is_one = Stated::of(&self.patient).is_said_by(&Stated::of(&next.patient));
+        !is_older && is_one && self.can_be_replaced_by(next)
     }
 
-    /// Whether `next` states a number of every identifier system this update states one of.
-    pub(super) fn has_no_more_numbers_than(&self, next: &Told<'_>) -> bool {
+    /// Whether `next` says the same order of birth, and states a number of every identifier system this
+    /// update states one of: without that the two can be two children born together.
+    pub(super) fn can_be_replaced_by(&self, next: &Told<'_>) -> bool {
+        let is_as = |member: &&str| self.patient.get(member) == next.patient.get(member);
+        if !BORN_AMONG.iter().all(is_as) {
+            return false;
+        }
         let (this, next) = (systems(&self.patient), systems(&next.patient));
         this.iter().all(|system| next.contains(system))
     }

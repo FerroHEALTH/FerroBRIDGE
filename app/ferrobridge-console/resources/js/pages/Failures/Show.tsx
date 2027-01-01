@@ -331,7 +331,9 @@ export default function FailuresShow({
                     </AlertTitle>
                     <AlertDescription>
                         {failure.behind.deaths > 0 ? <p>{t.behind.death(failure.behind.deaths)}</p> : null}
-                        {failure.behind.deaths_gone > 0 ? <p>{t.behind.deathGone(failure.behind.deaths_gone)}</p> : null}
+                        {failure.behind.deaths_gone > 0 ? (
+                            <p>{t.behind.deathGone(failure.behind.deaths_gone)}</p>
+                        ) : null}
                         {failure.behind.messages > 0 ? (
                             <p>{failure.behind.merges > 0 ? t.behind.merge : t.behind.updates}</p>
                         ) : null}

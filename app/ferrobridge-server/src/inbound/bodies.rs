@@ -96,9 +96,8 @@ impl std::fmt::Debug for Body {
 impl InboxStore {
     /// Clears the bodies of the events of items parked longer than `kept`,
     /// returning how many (GDPR Art 5(1)(e)). The history of an item's entry says it when a merge or
-    /// a death was among them, and a death is still counted there
-    /// ([`super::order::Behind::deaths_gone`]). An item that is sent again by itself keeps them
-    /// until that ends.
+    /// a death was among them, and the entry goes on counting that death. An item that is sent again
+    /// by itself keeps them until that ends.
     ///
     /// # Errors
     /// Returns [`sqlx::Error`] when the statement fails.

@@ -327,8 +327,9 @@ impl Ward {
 
     /// Sends the result `count` of `given`, who was born on the day of the twins.
     async fn result(&self, count: u8, given: &str) -> Result<String, Box<dyn Error>> {
-        let result = super::handed_on::result(count, (given, "19920304"))?;
-        self.desk.running.send(&result).await
+        let result = String::from_utf8(super::handed_on::result(count, (given, "19920304"))?)?;
+        let result = result.replace("|LAB|NORTHLAB|", "|ADT|NORTHLAB|");
+        self.desk.running.send(result.as_bytes()).await
     }
 
     /// Has the data steward `answer`, and the bridge send what is kept there again.
@@ -708,6 +709,7 @@ async fn a_twin_answers_nothing_about_the_other_one() -> Result<(), Box<dyn Erro
             assert_eq!(is_sure, ward.behind().await?.is_null(), "{of}");
             let held = ward.result(1, second).await?;
             assert_eq!(Some("AE"), code(&held), "{of}: {held}");
+            assert!(held.contains("Same patient?"), "{of}: {held}");
 
             ward.tell(answer).await?;
             if answer == Answer::Another {

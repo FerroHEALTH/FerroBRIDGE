@@ -53,13 +53,21 @@ impl Stated {
         names
     }
 
+    /// Whether `next`, a message that came later, says all that this says of who the patient is: the
+    /// same, or, when this leaves out the given name or the birth date, no less and nothing else. Then
+    /// it says too little to be known as another one.
+    #[must_use]
+    pub fn is_said_by(&self, next: &Self) -> bool {
+        self.is_stated_as(next)
+            || !self.tells() && next.says_no_less_than(self) && next.can_be(self)
+    }
+
     /// Whether this states the same as `other`: the given names in one order, the birth date and the
     /// sex, or leaves out the same.
     ///
     /// Two children born together can share a name, or have the same names in another order, so
     /// less than all of it can be the other one.
-    #[must_use]
-    pub fn is_stated_as(&self, other: &Self) -> bool {
+    fn is_stated_as(&self, other: &Self) -> bool {
         self.names() == other.names() && self.birth == other.birth && self.sex == other.sex
     }
 
@@ -171,7 +179,7 @@ impl IdentitySource {
 
     /// Asks whether what is `stated` can be of an active patient who has the `number`, and not of the
     /// one a person is `asked` about, on behalf of `on_behalf`. It is of the one asked about when it
-    /// states the same, or a name or a birth date of theirs that the patient who has the number does
+    /// says all that is said of them, or a name or a birth date of theirs that the patient who has the number does
     /// not have. Nobody is where the identity source does not say who has a number.
     ///
     /// # Errors
@@ -182,7 +190,7 @@ impl IdentitySource {
         (stated, asked): (&Stated, &Stated),
         on_behalf: &OnBehalfOf,
     ) -> Result<bool, DemographicsError> {
-        if stated.is_stated_as(asked) {
+        if asked.is_said_by(stated) {
             return Ok(false);
         }
         match self.having(number, on_behalf).await {
@@ -203,6 +211,7 @@ mod tests {
     use fhir_types::r4::patient::Patient;
 
     use super::is_the_one;
+    use crate::identity_source::holder::Stated;
 
     /// What the patient index states of who has the number.
     const HOLDER: &str = r#""name": [{"family": "Jansen", "given": ["Anna", "Maria"]}],
@@ -269,6 +278,54 @@ mod tests {
         assert!(!is_sure(&of_many, &[]));
         let initial = HOLDER.replace(r#""Anna", "Maria""#, r#""A""#);
         assert!(!is_sure(&initial, &[]), "an initial is of many too");
+    }
+
+    #[test]
+    fn only_who_says_the_same_says_it_again() {
+        let stated = |members: &str| Stated::of_typed(&patient(members));
+        let named = |given: &str, born: &str, sex: &str| {
+            stated(&format!(
+                r#""name": [{{"given": [{given}]}}], "birthDate": "{born}", "gender": "{sex}""#
+            ))
+        };
+        let (day, both) = ("1992-03-04", r#""Bo", "Maria""#);
+        let asked = named(both, day, "female");
+        assert!(asked.is_said_by(&asked));
+        for (what, next) in [
+            ("no name shared", named(r#""Anna""#, day, "female")),
+            ("a name shared", named(r#""Anna", "Maria""#, day, "female")),
+            ("another order", named(r#""Maria", "Bo""#, day, "female")),
+            ("a name less", named(r#""Maria""#, day, "female")),
+            ("another sex", named(both, day, "male")),
+            ("no sex", named(both, day, "unknown")),
+            ("another day", named(both, "1992-04-03", "female")),
+        ] {
+            assert!(!asked.is_said_by(&next), "{what}");
+        }
+        let unnamed = stated(r#""birthDate": "1992-03-04", "gender": "female""#);
+        assert!(unnamed.is_said_by(&asked), "it says too little");
+        assert!(!unnamed.is_said_by(&named(both, day, "male")), "another");
+        assert!(!asked.is_said_by(&unnamed), "it says less");
+    }
+
+    #[test]
+    fn an_update_is_of_the_one_asked_about_by_what_the_holder_does_not_have() {
+        let named = |given: &str, born: &str| {
+            let members = format!(r#""name": [{{"given": ["{given}"]}}], "birthDate": "{born}""#);
+            Stated::of_typed(&patient(&members))
+        };
+        let (holder, asked) = (named("Anna", "1992-03-04"), named("Bo", "1951-07-23"));
+        assert!(named("Bo", "1992-03-04").tells_from(&asked, &holder));
+        assert!(named("Anna", "1951-07-23").tells_from(&asked, &holder));
+        assert!(!holder.tells_from(&asked, &holder), "it is the holder");
+        let typo = named("Anna", "1992-04-03");
+        assert!(
+            !typo.tells_from(&asked, &holder),
+            "a typing error of theirs"
+        );
+        let twin = named("Bo", "1992-03-04");
+        assert!(!named("Anna", "1992-04-03").tells_from(&twin, &holder));
+        assert!(named("Bo", "1992-04-03").tells_from(&twin, &holder));
     }
 
     #[test]
