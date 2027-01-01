@@ -224,8 +224,9 @@ async fn a_change_is_told_when_the_answer_to_the_next_version_was_lost()
         record.answered(&dictated("M-1")).await?;
         record.correct(SAID[0], SAID[1]).await?;
 
-        let (answered, _) = way.losing(record.answered(&message)).await?;
-        assert_ne!("AA", answered, "nobody knows whether {code} is stored");
+        // No trial says that an answer is lost.
+        let lost = way.losing(record.serving.send(message.as_bytes())).await?;
+        assert!(!lost.contains("MSA|AA|"), "nobody knows of it: {lost}");
         let (answered, warnings) = record.answered(&message).await?;
         assert_eq!("AA", answered, "{code}: {warnings:?}");
         let is_told = |one: &String| one.contains("somebody else");

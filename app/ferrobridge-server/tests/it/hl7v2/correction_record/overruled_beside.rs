@@ -203,28 +203,35 @@ async fn a_new_remark_of_the_laboratory_stands_beside_the_note_of_a_client()
 }
 
 /// Every final message after the first leaves the note too, and only a correction takes it away.
+/// One with another remark in the place of the first is refused, as in any report.
 #[tokio::test]
-async fn a_second_new_remark_leaves_the_note_of_a_client_as_well() -> Result<(), Box<dyn Error>> {
-    const SECOND: &str = "Second synthetic remark";
+async fn a_second_addition_leaves_the_note_of_a_client_as_well() -> Result<(), Box<dyn Error>> {
     let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
         return Ok(());
     };
     let results: &[(&str, &str, &str)] = &[(POTASSIUM, "5.4", "F")];
-    for (control, minute, comment) in [("ORU-2", 20, REMARK), ("ORU-3", 30, SECOND)] {
+    for (control, minute, comment, flag, code) in [
+        ("ORU-2", 20, REMARK, "", "AA"),
+        ("ORU-3", 30, REMARK, "H", "AA"),
+        ("ORU-5", 32, "Another synthetic remark", "H", "AE"),
+    ] {
         let remarked = Oru {
             control,
             minute,
             comment,
             ..next(results, "F")
         };
-        let (code, ack) = laboratory.send(remarked).await?;
-        assert_eq!("AA", code, "{ack}");
+        let flagged = format!("|mmol/L||{flag}|||F|");
+        let message = remarked.message().replace("|mmol/L|||||F|", &flagged);
+        assert!(message.contains(&flagged), "{message}");
+        let ack = laboratory.answered(&message).await?;
+        assert!(ack.contains(&format!("MSA|{code}|")), "{ack}");
         let stands = laboratory.as_stored().await?;
         assert!(
-            stands.contains(comment) && stands.contains(NOTE),
-            "{stands}"
+            stands.contains(REMARK) && stands.contains(NOTE),
+            "{control}: {stands}"
         );
-        assert!(ack.contains(CHANGED), "the sender is told: {ack}");
+        assert_eq!(code == "AA", ack.contains(CHANGED), "{ack}");
     }
     let corrects = Oru {
         control: "ORU-4",
