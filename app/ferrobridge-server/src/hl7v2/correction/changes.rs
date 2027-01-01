@@ -37,7 +37,8 @@ pub(super) enum Taken {
 }
 
 /// Returns what a message whose results are `planned` does to `report`, which stands
-/// without the results `leaving` that the same message takes back. `said` is what it
+/// without the results `leaving` that the same message takes back. `in_error` are the nodes of
+/// those its composition keeps as entered in error, which are in no message. `said` is what it
 /// says of all its results, which the report `takes` or not.
 ///
 /// A report that a result leaves is changed in a part, which takes that one out. `placed`
@@ -47,7 +48,7 @@ pub(super) enum Taken {
 ///
 /// Returns why nothing is changed.
 pub(super) fn taken(
-    (report, leaving): (&Report, &[Stored]),
+    (report, leaving, in_error): (&Report, &[Stored], &[Vec<String>]),
     said: &Frame,
     takes: bool,
     (planned, placed): (&[Planned<'_, '_>], &[Placed]),
@@ -56,7 +57,11 @@ pub(super) fn taken(
         .iter()
         .any(|(_, _, plan)| *plan == Some(Plan::Older));
     let altered = planned.iter().any(alters);
-    let part_of = |report| part_of(report, (planned, placed));
+    let part_of = |report| {
+        let (mut part, recorded) = part_of(report, (planned, placed));
+        part.nodes.extend_from_slice(in_error);
+        (part, recorded)
+    };
     if older && !altered {
         // An older correction that names another time or specimen says something else.
         return if takes || !planned.iter().any(|(one, _, _)| one.corrects()) {
@@ -77,6 +82,7 @@ pub(super) fn taken(
         block.is_some_and(|block| block.tie == Tie::Closed)
     };
     let covered = leaving.is_empty()
+        && in_error.is_empty()
         && !report.results.iter().any(is_closed)
         && report.results.iter().all(|stored| {
             planned
@@ -355,8 +361,34 @@ mod tests {
         let again = ["E. coli", "ciprofloxacin", "S. aureus"].map(|test| sent(test, "F"));
         let planned =
             planned(&report, &again, &Overwritten::default()).expect("no result is refused alone");
-        let done = taken((&report, &[]), &Frame::default(), true, (&planned, &[]));
+        let done = taken(
+            (&report, &[], &[]),
+            &Frame::default(),
+            true,
+            (&planned, &[]),
+        );
         assert!(matches!(done, Ok(Taken::Whole)));
+        let marked = [vec![String::from("node-of-potassium")]];
+        let done = taken(
+            (&report, &[], &marked),
+            &Frame::default(),
+            true,
+            (&planned, &[]),
+        );
+        assert!(
+            matches!(done, Err(Why::InPart)),
+            "these results have no place of their own"
+        );
+        let done = taken(
+            (&report, &[], &marked),
+            &Frame::default(),
+            false,
+            (&planned, &[]),
+        );
+        assert!(
+            matches!(done, Err(Why::OtherCollection)),
+            "the whole would take the one in error along"
+        );
     }
 
     #[test]
@@ -366,7 +398,12 @@ mod tests {
             let message = [sent("K", potassium), sent("Na", "F")];
             let planned = planned(&report, &message, &Overwritten::default())
                 .expect("no result is refused alone");
-            taken((&report, &[]), &Frame::default(), true, (&planned, &[]))
+            taken(
+                (&report, &[], &[]),
+                &Frame::default(),
+                true,
+                (&planned, &[]),
+            )
         };
         assert!(matches!(judged("R"), Err(Why::StillFinal)));
         assert!(matches!(judged("F"), Ok(Taken::Whole)));

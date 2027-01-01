@@ -13,18 +13,114 @@ use std::sync::Arc;
 use ferrobridge_operator_api::failures::State;
 use ferrobridge_server::failures::queue::{Filter, Queue};
 use ferrobridge_server::identity::ehr::Policy;
+use ferrobridge_testkit::containers::Postgres;
 use serde_json::{Value, json};
 
 use super::observers::OBSERVED;
 use super::overruled_beside::{ALONE, NOTE, annotate};
 use super::withdrawn::{TAKEN, WHOLE};
-use super::{Laboratory, Oru, PANEL, POTASSIUM, SODIUM};
+use super::{CHLORIDE, Laboratory, Oru, PANEL, POTASSIUM, SODIUM};
+use crate::support::{SOURCE_DOMAIN, pseudonym_of};
 
 /// What the sender is told of a withdrawn result that somebody else wrote of.
 const MARKED: &str = "it stands there as entered in error";
 
 /// The status of a result that does not hold, as the composition has it.
 const IN_ERROR: &str = "\"code_string\":\"at0022\"";
+
+/// What the laboratory sends after it took the potassium back, with the values the record has
+/// then: a correction of the other result, a cumulative report, and the same test as a final
+/// result, alone and with the others.
+const NEXT: [(&str, Results, &[&str]); 4] = [
+    ("C", &[(SODIUM, "141", "C")], &["141"]),
+    (
+        "F",
+        &[(SODIUM, "140", "F"), (CHLORIDE, "101", "F")],
+        &["140", "101"],
+    ),
+    ("F", &[(POTASSIUM, "5.6", "F")], &["140", "5.6"]),
+    (
+        "F",
+        &[(POTASSIUM, "5.6", "F"), (SODIUM, "140", "F")],
+        &["5.6", "140"],
+    ),
+];
+
+/// The test, the value and the OBX-11 of each result of a message.
+type Results = &'static [(&'static str, &'static str, &'static str)];
+
+/// The message `control` of the minute `minute`, with `results` under the OBR-25 `status`.
+const fn later(
+    control: &'static str,
+    minute: u8,
+    status: &'static str,
+    results: Results,
+) -> Oru<'static> {
+    Oru {
+        control,
+        minute,
+        status,
+        results,
+        ..OBSERVED
+    }
+}
+
+/// Opens a laboratory whose refused messages are listed in the queue it returns.
+async fn listing() -> Result<Option<(Postgres, Laboratory, Arc<Queue>)>, Box<dyn Error>> {
+    let Some((postgres, store)) = crate::store::sealed_store().await? else {
+        return Ok(None);
+    };
+    let queue = Arc::new(Queue::new(store.pool().clone()));
+    let listing = Some(Arc::clone(&queue));
+    let opened = Laboratory::open_listing(Policy::CreateOnFirstWrite, listing).await?;
+    Ok(opened.map(|laboratory| (postgres, laboratory, queue)))
+}
+
+/// Has `laboratory` send a message that is refused after the one that `queue` holds, and asserts
+/// that the first stays first, as `code`, and waits for a decision.
+async fn assert_first(
+    laboratory: &Laboratory,
+    queue: &Queue,
+    code: &str,
+) -> Result<(), Box<dyn Error>> {
+    let unnumbered = Oru {
+        control: "ORU-9",
+        minute: 30,
+        filler: "",
+        results: &[(POTASSIUM, "4.9", "C")],
+        ..TAKEN
+    };
+    let (answer, ack) = laboratory.send(unnumbered).await?;
+    assert_eq!("AE", answer, "{ack}");
+    let filter = Filter {
+        limit: 50,
+        ..Filter::default()
+    };
+    let listed = queue.page(&filter).await?.failures;
+    let [first, later] = listed.as_slice() else {
+        return Err(format!("two entries: {listed:?}").into());
+    };
+    assert_eq!(code, first.reason_code, "{listed:?}");
+    assert_eq!(State::NeedsDecision, first.state, "{listed:?}");
+    assert!(first.last_seen < later.last_seen, "{listed:?}");
+    Ok(())
+}
+
+/// Asserts that the potassium of `laboratory` stands once as entered in error, with the words of
+/// the client, and that the record has each of `values`.
+async fn assert_kept(laboratory: &Laboratory, values: &[&str]) -> Result<(), Box<dyn Error>> {
+    let rows = laboratory
+        .rows("SELECT c FROM EHR e CONTAINS COMPOSITION c")
+        .await?;
+    let stands: String = rows.iter().map(|row| row[0].to_string()).collect();
+    assert_eq!(1, stands.matches(IN_ERROR).count(), "{values:?}: {stands}");
+    assert_eq!(1, stands.matches(NOTE).count(), "{values:?}: {stands}");
+    for value in values {
+        let value = format!("\"magnitude\":{value}");
+        assert!(stands.contains(&value), "{value}: {stands}");
+    }
+    Ok(())
+}
 
 /// Makes the potassium another one and writes a note beside it, as a client does.
 fn rewrite(result: &mut Value) {
@@ -102,13 +198,7 @@ async fn a_report_somebody_wrote_again_is_never_deleted() -> Result<(), Box<dyn 
 #[tokio::test]
 async fn a_withdrawn_result_that_still_stands_comes_first_in_the_queue()
 -> Result<(), Box<dyn Error>> {
-    let Some((_postgres, store)) = crate::store::sealed_store().await? else {
-        return Ok(());
-    };
-    let queue = Arc::new(Queue::new(store.pool().clone()));
-    let listing = Some(Arc::clone(&queue));
-    let opened = Laboratory::open_listing(Policy::CreateOnFirstWrite, listing).await?;
-    let Some(laboratory) = opened else {
+    let Some((_postgres, laboratory, queue)) = listing().await? else {
         return Ok(());
     };
     laboratory.accepted(PANEL).await?;
@@ -124,26 +214,136 @@ async fn a_withdrawn_result_that_still_stands_comes_first_in_the_queue()
     let before = laboratory.as_stored().await?;
     laboratory.refused(TAKEN, "still stands").await?;
     assert_eq!(before, laboratory.as_stored().await?, "nothing is changed");
+    assert_first(&laboratory, &queue, "withdrawal-changed-since").await
+}
 
-    let unnumbered = Oru {
-        control: "ORU-9",
-        minute: 30,
-        filler: "",
-        results: &[(POTASSIUM, "4.9", "C")],
-        ..TAKEN
+#[tokio::test]
+async fn a_withdrawal_that_a_draft_keeps_out_comes_first_in_the_queue() -> Result<(), Box<dyn Error>>
+{
+    let Some((_postgres, laboratory, queue)) = listing().await? else {
+        return Ok(());
     };
-    let (code, ack) = laboratory.send(unnumbered).await?;
-    assert_eq!("AE", code, "{ack}");
-    let filter = Filter {
-        limit: 50,
-        ..Filter::default()
+    laboratory.accepted(PANEL).await?;
+    laboratory.written_by_hand("553").await?;
+    laboratory
+        .refused(TAKEN, "a draft of this composition is open")
+        .await?;
+    assert_first(&laboratory, &queue, "draft-open").await
+}
+
+/// The next message names every result that is left, and the one in error is in none.
+#[tokio::test]
+async fn a_result_in_error_stays_when_the_laboratory_sends_the_rest_again()
+-> Result<(), Box<dyn Error>> {
+    for (status, results, values) in NEXT {
+        let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
+            return Ok(());
+        };
+        let (code, ack) = laboratory.send(TAKEN).await?;
+        assert_eq!("AA", code, "{ack}");
+        assert_kept(&laboratory, &["140"]).await?;
+        laboratory
+            .accepted(later("ORU-3", 30, status, results))
+            .await?;
+        assert_kept(&laboratory, values).await?;
+        assert_eq!(1, laboratory.reports().await?.len(), "{results:?}");
+    }
+    Ok(())
+}
+
+/// It is found again in the version each message makes.
+#[tokio::test]
+async fn a_result_in_error_stays_through_one_message_after_another() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
+        return Ok(());
     };
-    let listed = queue.page(&filter).await?.failures;
-    let [first, later] = listed.as_slice() else {
-        return Err(format!("two entries: {listed:?}").into());
+    let (code, ack) = laboratory.send(TAKEN).await?;
+    assert_eq!("AA", code, "{ack}");
+    let messages: [(&str, u8, &str, Results, &[&str]); 3] = [
+        ("ORU-3", 30, "C", NEXT[0].1, NEXT[0].2),
+        (
+            "ORU-4",
+            35,
+            "F",
+            &[(SODIUM, "141", "F"), (CHLORIDE, "101", "F")],
+            &["141", "101"],
+        ),
+        ("ORU-5", 40, "F", NEXT[2].1, &["141", "101", "5.6"]),
+    ];
+    for (control, minute, status, results, values) in messages {
+        laboratory
+            .accepted(later(control, minute, status, results))
+            .await?;
+        assert_kept(&laboratory, values).await?;
+    }
+    Ok(())
+}
+
+/// The composition then holds nothing but what does not hold, and it is not deleted.
+#[tokio::test]
+async fn a_result_in_error_stays_when_it_was_the_last_or_the_others_go()
+-> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open_edited(ALONE, annotate).await? else {
+        return Ok(());
     };
-    assert_eq!("withdrawal-changed-since", first.reason_code);
-    assert_eq!(State::NeedsDecision, first.state);
-    assert!(first.last_seen < later.last_seen, "{listed:?}");
+    let (code, ack) = laboratory.send(TAKEN).await?;
+    assert_eq!("AA", code, "{ack}");
+    laboratory
+        .accepted(later("ORU-3", 30, "F", NEXT[2].1))
+        .await?;
+    assert_kept(&laboratory, &["5.6"]).await?;
+
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
+        return Ok(());
+    };
+    let (code, ack) = laboratory.send(TAKEN).await?;
+    assert_eq!("AA", code, "{ack}");
+    let sodium = later("ORU-3", 30, "C", &[(SODIUM, "140", "W")]);
+    let (code, ack) = laboratory.send(sodium).await?;
+    assert_eq!("AA", code, "{ack}");
+    let stands = laboratory.as_stored().await?;
+    assert!(
+        stands.contains(IN_ERROR) && stands.contains(NOTE),
+        "{stands}"
+    );
+    assert!(!stands.contains("\"magnitude\""), "{stands}");
+    Ok(())
+}
+
+/// FHIR R4 `Observation.status` `entered-in-error`: "The observation has been withdrawn following
+/// previous final release". A reader gets that and no value.
+#[tokio::test]
+async fn a_result_in_error_is_read_without_its_value() -> Result<(), Box<dyn Error>> {
+    let Some(laboratory) = Laboratory::open_edited(OBSERVED, annotate).await? else {
+        return Ok(());
+    };
+    let (code, ack) = laboratory.send(TAKEN).await?;
+    assert_eq!("AA", code, "{ack}");
+    let patient = format!(
+        "patient=Patient/{}",
+        pseudonym_of(SOURCE_DOMAIN, PANEL.patient)
+    );
+    for search in [
+        format!("Observation?{patient}"),
+        format!("DiagnosticReport?{patient}&_include=DiagnosticReport:result"),
+    ] {
+        let found = laboratory.read(&search).await?;
+        let entries = found["entry"].as_array().ok_or("entries")?;
+        let results: Vec<&Value> = (entries.iter().map(|entry| &entry["resource"]))
+            .filter(|one| one["resourceType"] == "Observation")
+            .collect();
+        let of = |code: &str| {
+            let mut results = results.iter();
+            let found = results.find(|one| one["code"].to_string().contains(code));
+            found.ok_or_else(|| format!("{search}: no {code}: {found:?}"))
+        };
+        let potassium = of(POTASSIUM)?;
+        assert_eq!("entered-in-error", potassium["status"], "{potassium}");
+        assert!(potassium.to_string().contains(NOTE), "{potassium}");
+        let members = potassium.as_object().ok_or("a resource")?;
+        let judged = |name: &&String| name.starts_with("value") || *name == "interpretation";
+        assert_eq!(None, members.keys().find(judged), "{potassium}");
+        assert_eq!(140.0, of(SODIUM)?["valueQuantity"]["value"], "{search}");
+    }
     Ok(())
 }

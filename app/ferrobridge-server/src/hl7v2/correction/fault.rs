@@ -33,8 +33,13 @@ pub enum Fault {
     Before,
 }
 
-/// The reason codes of a message that takes a result back while the result still stands.
-pub(crate) const STILL_STANDS: [&str; 7] = [
+/// The reason code of a message that changes a composition somebody has a draft of.
+pub(in crate::hl7v2) const DRAFT: &str = "draft-open";
+
+/// The reason codes of a refused message after which a result can still stand that its
+/// laboratory took back. With [`DRAFT`] it can be any other change too, and waits for a person
+/// as well.
+pub(crate) const STILL_STANDS: [&str; 8] = [
     Fault::Shared.reason().0,
     Fault::Unclear.reason().0,
     Fault::Unfound.reason().0,
@@ -42,6 +47,7 @@ pub(crate) const STILL_STANDS: [&str; 7] = [
     Fault::Older.reason().0,
     Fault::OtherPatient.reason().0,
     Fault::InPart.reason().0,
+    DRAFT,
 ];
 
 impl Fault {
@@ -74,7 +80,7 @@ impl Fault {
             ),
             Self::Shared => (
                 "withdrawal-changed-since",
-                "the result was not taken back and still stands, while the laboratory says that it does not hold: somebody else, or an earlier release of the bridge, changed its composition in the CDR since the bridge stored it, and the bridge cannot tell what of it is theirs, or its template has no place to say that the result is withdrawn. Look at what stands there and correct it by hand: once the composition is deleted in the CDR, the same message is taken when it is sent again",
+                "the result was not taken back and still stands, while the laboratory says that it does not hold: somebody else, or an earlier release of the bridge, changed its composition in the CDR since the bridge stored it, and the bridge cannot tell what of it is theirs, or its template has no place to say that the result is withdrawn. Take the result out by hand, or mark it as entered in error, and close this entry: the message need not be sent again. Leave the other results of the report, and delete the composition only when it holds no other result",
             ),
             Self::InPart => (
                 "withdrawal-in-part",

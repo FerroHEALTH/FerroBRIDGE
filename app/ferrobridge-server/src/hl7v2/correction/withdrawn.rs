@@ -363,6 +363,15 @@ impl Settling<'_> {
         Ok(())
     }
 
+    /// Returns the nodes of each result that the composition of `report` keeps as entered in
+    /// error.
+    pub(super) fn in_error_of(&self, report: &Report) -> Vec<Vec<String>> {
+        let rows = self.rows.iter();
+        rows.flat_map(|row| row.record.in_error((&report.kind, &report.id)))
+            .cloned()
+            .collect()
+    }
+
     /// Returns the results `report` holds that the message takes back.
     pub(super) fn leaving_of(&self, report: &Report) -> &[Stored] {
         let of = (report.kind.clone(), report.id.clone());
@@ -607,18 +616,6 @@ impl Settling<'_> {
             None => false,
         };
         let is_repeated = !is_own && self.is_done_before(ingest, (&ehr_id, &container)).await?;
-        let results = units.iter().map(|unit| TakenOut {
-            what: unit.said.what.clone(),
-            at: unit.said.at,
-            by: self.message.clone(),
-        });
-        self.taken.push(TakenBack {
-            row,
-            report: (report.kind.clone(), report.id.clone()),
-            results: results.collect(),
-            closes,
-            is_made: is_repeated || latest.is_none(),
-        });
         // What somebody else wrote of a result stays beside it, which then says it does not hold.
         let ways = match &latest {
             Some(latest) if !is_own && !is_repeated => {
@@ -632,6 +629,13 @@ impl Settling<'_> {
         };
         let leaves: Vec<(&Stored, Keeps)> = leaves.into_iter().zip(ways).collect();
         let marked = marked(&leaves, standing.as_ref().filter(|_| is_repeated));
+        self.taken.push(TakenBack {
+            row,
+            report: (report.kind.clone(), report.id.clone()),
+            results: self.out_of(&units, &marked),
+            closes,
+            is_made: is_repeated || latest.is_none(),
+        });
         let latest_own = latest.as_ref().filter(|_| is_own || !marked.is_empty());
         let at = latest_own.map_or(report.version.as_deref(), |own| Some(own.value()));
         self.tell_out(&units, &marked, at.unwrap_or(container.value()));
@@ -678,6 +682,18 @@ impl Settling<'_> {
         let still_open = changed.is_some() && self.unfinished.contains(&place);
         self.finish(place, reports, is_open || still_open);
         Ok(())
+    }
+
+    /// Returns what is remembered of the results `units` take back, of which `marked` stay as
+    /// entered in error.
+    fn out_of(&self, units: &[&Unit], marked: &BTreeSet<&Digest>) -> Vec<TakenOut> {
+        let out = units.iter().map(|unit| TakenOut {
+            what: unit.said.what.clone(),
+            at: unit.said.at,
+            by: self.message.clone(),
+            in_error: marked.contains(&unit.said.what),
+        });
+        out.collect()
     }
 
     /// Takes the whole composition `emptied` of the report at `place` among `reports`
@@ -749,9 +765,9 @@ impl Settling<'_> {
             .filter(|place| !self.corrected.contains_key(place))
             .filter(|place| self.is_emptied(reports, *place))
             .ok_or(Fault::Unclear)?;
-        let nodes = report.results.iter();
+        let nodes = report.results.iter().map(|stored| stored.nodes.clone());
         let part = Part {
-            nodes: nodes.map(|stored| stored.nodes.clone()).collect(),
+            nodes: nodes.chain(self.in_error_of(report)).collect(),
             changes: taken_out(leaves)?,
             restates: true,
             closing,

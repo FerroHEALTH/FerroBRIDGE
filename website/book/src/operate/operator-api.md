@@ -300,8 +300,8 @@ operator, the run and the run it retries.
 ## `GET /operator/failures`
 
 The failures queue: one entry per record a lane could not map or deliver,
-newest seen first. An open entry that says a result its laboratory withdrew still
-stands in the record comes before all others. An OMOP ETL run adds each composition it refused, and each
+newest seen first. An open entry after which a result that its laboratory withdrew
+can still stand in the record comes before all others. An OMOP ETL run adds each composition it refused, and each
 refusal that names no composition once per mapping and reason, an `etl fhir` each
 resource it refused by its system and `type/id`, a
 change-feed consumer each event it parked, the inbound engine each work
