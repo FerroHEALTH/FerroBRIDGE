@@ -75,7 +75,7 @@ pub(super) struct Held {
 
 /// A patient index that holds one patient as a whole, as the one behind ITI-104 does.
 #[derive(Clone)]
-struct Index(Arc<Mutex<Held>>);
+pub(super) struct Index(Arc<Mutex<Held>>);
 
 /// The given name and the birth date of `patient`, and whether they died.
 fn who(patient: &Value) -> (String, String, bool) {
