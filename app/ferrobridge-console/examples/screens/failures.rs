@@ -805,11 +805,19 @@ async fn mount_waiting(bridge: &MockServer) {
         deaths: 1,
         merges: 0,
     });
+    let mut each_other = asked(&INTO_EACH_OTHER, None);
+    each_other.merge = Some(Merge {
+        from: String::from("4711014"),
+        into: String::from("4711015"),
+        into_applied_since: false,
+        needs_confirmation: false,
+        changes: 0,
+    });
     for (fixture, one) in [
         (HOLDS_A_MERGE, holds),
         (IN_THE_INDEX, kept),
         (HELD_MERGE, held_merge()),
-        (INTO_EACH_OTHER, asked(&INTO_EACH_OTHER, None)),
+        (INTO_EACH_OTHER, each_other),
     ] {
         Mock::given(method("GET"))
             .and(path(format!("/operator/failures/{}", fixture.0)))
