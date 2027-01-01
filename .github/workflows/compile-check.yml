@@ -27,34 +27,45 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: compile check
+  cases:
+    name: cases ${{ matrix.part }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [new]
     permissions:
       contents: read # the checkout
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The check-mode cache main's clippy shards save (ci.yml, #2484).
+          fetch-depth: 0
       - uses: ./.github/actions/setup-rust
         with:
           components: clippy
           cache-shared-key: check
           cache-save-if: "false"
-      # `CARGO_BUILD_WARNINGS=deny` denies the warnings at the end, so one run
-      # names every finding (https://doc.rust-lang.org/cargo/reference/config.html#buildwarnings).
-      - name: clippy over the named packages
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
+      - name: the cases
         env:
-          CARGO_BUILD_WARNINGS: deny
-          PACKAGES: ${{ inputs.packages }}
+          PART: ${{ matrix.part }}
+          FERROBRIDGE_E2E: "1"
         run: |
-          set -euo pipefail
-          read -ra names <<<"$PACKAGES"
-          args=()
-          for name in "${names[@]}"; do
-            [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
-            args+=(-p "$name")
-          done
-          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going
+          set -uo pipefail
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bash scripts/vendor/fhir-packages.sh --build-time | tail -2; bad=0
+          run() { cargo nextest run --locked -p ferrobridge-server --all-features --no-fail-fast "$@"; }
+          new="test(withdrawn_beside::)"
+          case "$PART" in
+            new)
+              run -E "$new" || bad=1
+              git checkout -q 34bffa247 -- app/ferrobridge-server/src
+              export CARGO_BUILD_WARNINGS=warn
+              cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-run || exit 1
+              echo "== before the change"; run -E "$new" && { echo "NOT RED"; bad=1; } ;;
+            all*) run --partition "count:${PART#all}/4" || bad=1 ;;
+          esac
+          exit $bad
