@@ -439,7 +439,7 @@ async fn another_collection_time_is_taken_once_the_result_in_error_is_out()
         ..later("ORU-3", 30, "C", NEXT[0].1)
     };
     laboratory
-        .refused(moved, "take the withdrawn result out of the report by hand")
+        .refused(moved, "a withdrawn result beside which somebody else wrote")
         .await?;
     assert_kept(&laboratory, &["140"]).await?;
 
