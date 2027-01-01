@@ -10,9 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use openehr_term::codes::VersionLifecycleState;
 
-use super::{Stood, doses};
+use super::{Stood, Unsettled, doses};
 use crate::facade::ingest::Ingest;
-use crate::hl7v2::correction::refusal::Unsettled;
 use crate::identity::vaccination::Dose;
 
 /// The vaccinations a message is held against.

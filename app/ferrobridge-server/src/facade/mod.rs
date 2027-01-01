@@ -28,7 +28,7 @@ pub mod context;
 pub mod cors;
 mod detached;
 pub mod document;
-mod draft;
+pub(crate) mod draft;
 pub mod edge;
 pub mod emit;
 pub mod endpoint;

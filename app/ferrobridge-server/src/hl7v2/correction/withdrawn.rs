@@ -20,7 +20,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of, specimens_in};
 use super::fault::Fault;
-use super::inactive::is_as_written;
+use super::inactive::{followed, is_as_written};
 use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
 use super::overwritten::{made_before, node};
 use super::patient::{Patient, awaits, is_its_own};
@@ -622,11 +622,7 @@ impl Settling<'_> {
         };
         let judged = is_its_own((ingest, bundle), (&container, what)).await;
         judged.map_err(Unsettled::Upstream)?;
-        let standing = if what == Touch::Withdrawal {
-            ingest.withdrawable(&ehr_id, &container).await
-        } else {
-            ingest.finished(&ehr_id, &container).await
-        };
+        let standing = followed(ingest, (&ehr_id, &container), what).await;
         let standing = standing.map_err(Unsettled::Upstream)?;
         let latest = standing.as_ref().map(|standing| standing.uid.clone());
         let is_own = match &standing {

@@ -356,7 +356,7 @@ fn an_entry_of_an_inactive_document_is_counted_apart_from_a_draft() -> Result<()
     let entry = parsed(&problem(HYPERTENSION))?;
     let document = consultation(std::slice::from_ref(&entry))?;
     let mut gathered = gather(&[]);
-    gathered.leave_out(&[document.clone()], Why::Draft);
+    gathered.leave_out(std::slice::from_ref(&document), Why::Draft);
     gathered.leave_out(&[document], Why::Inactive);
     assert!(gathered.runs.is_empty(), "neither is mapped");
     let said = lines(&gathered.unplaced);

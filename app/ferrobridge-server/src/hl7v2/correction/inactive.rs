@@ -6,14 +6,15 @@
 //! Its deletion makes nothing current again, so it goes through, unless somebody else wrote in
 //! the report as well.
 
+use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
 use openehr_rm::v1_2::composition::composition::Composition;
 use openehr_term::codes::VersionLifecycleState;
-use serde_json::Value;
 
 use super::overwritten::version_before;
 use super::withdrawn::is_own;
 use crate::cdr::held::Stored;
 use crate::cdr::ids::EhrId;
+use crate::facade::ingest::whose::Touch;
 use crate::facade::ingest::{Ingest, Refused};
 use crate::identity::result::Report;
 
@@ -45,15 +46,32 @@ pub(super) async fn is_as_written(
     }
     let container = before.versioned_object_id();
     let held = ingest.held_at(ehr_id, (&container, Some(&before))).await?;
-    Ok(held.is_some_and(|held| content(&held.composition) == content(&standing.composition)))
+    Ok(held.is_some_and(|held| says_the_same(&held.composition, &standing.composition)))
 }
 
-/// Returns what `composition` says, without its version and without who stored it.
-fn content(composition: &Composition) -> Value {
-    let mut content = openehr_its::json::to_canonical_value(composition);
-    if let Some(members) = content.as_object_mut() {
-        members.remove("uid");
-        members.remove("composer");
+/// Returns the latest version of `container` in `ehr_id` that a message follows with `what`, an
+/// inactive one for the withdrawal of the whole report alone.
+///
+/// # Errors
+///
+/// Returns the refusal of an inactive version that would be changed, of a draft, and of the read.
+pub(super) async fn followed(
+    ingest: &Ingest<'_>,
+    (ehr_id, container): (&EhrId, &HierObjectId),
+    what: Touch,
+) -> Result<Option<Stored>, Refused> {
+    match what {
+        Touch::Withdrawal => ingest.withdrawable(ehr_id, container).await,
+        Touch::Change => ingest.finished(ehr_id, container).await,
     }
-    content
+}
+
+/// Whether both compositions say the same, whoever stored each and in whatever version.
+fn says_the_same(one: &Composition, other: &Composition) -> bool {
+    let named = Composition {
+        uid: other.uid.clone(),
+        composer: other.composer.clone(),
+        ..one.clone()
+    };
+    named == *other
 }

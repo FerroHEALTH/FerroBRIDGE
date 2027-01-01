@@ -106,6 +106,25 @@ async fn a_whole_withdrawal_leaves_what_somebody_else_wrote_in_a_report_marked_i
     Ok(())
 }
 
+/// Only the version right before the mark is asked, so a version somebody else stored in between
+/// leaves it to a person, also when it changed no value.
+#[tokio::test]
+async fn a_whole_withdrawal_leaves_a_report_somebody_else_stored_before_it_was_marked()
+-> Result<(), Box<dyn Error>> {
+    for earlier in ["532", "800"] {
+        let Some(laboratory) = Laboratory::open().await? else {
+            return Ok(());
+        };
+        laboratory.accepted(PANEL).await?;
+        laboratory.written_by_hand(earlier).await?;
+        laboratory.written_by_hand("800").await?;
+        let before = laboratory.as_stored().await?;
+        laboratory.refused(WHOLE, INACTIVE).await?;
+        assert_eq!(before, laboratory.as_stored().await?, "after {earlier}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_report_marked_inactive_goes_out_as_no_report_and_as_no_result()
 -> Result<(), Box<dyn Error>> {
