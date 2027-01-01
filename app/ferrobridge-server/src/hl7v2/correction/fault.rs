@@ -36,6 +36,10 @@ pub enum Fault {
 /// The reason code of a message that changes a composition somebody has a draft of.
 pub(in crate::hl7v2) const DRAFT: &str = "draft-open";
 
+/// The reason code of a change of a composition that somebody marked as no longer valid for use. A
+/// person decides whether it holds again.
+pub(in crate::hl7v2) const INACTIVE: &str = "marked-inactive";
+
 /// The reason codes of a refused message after which a result can still stand that its
 /// laboratory took back. With [`DRAFT`] it can be any other change too, and waits for a person
 /// as well.

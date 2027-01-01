@@ -186,6 +186,10 @@ async fn an_inactive_version_is_left_out_and_counted() -> Result<(), Box<dyn Err
                 && text.contains("no longer valid for use")),
         "{body}"
     );
+    assert!(
+        said(&body).iter().all(|text| !text.contains("draft")),
+        "it is counted apart from a draft: {body}"
+    );
     Ok(())
 }
 

@@ -17,12 +17,13 @@ use openehr_its::rest::generated::query::AdhocQueryExecute;
 use openehr_its::rest::generated::query::ResultSetRow;
 use openehr_mapping_core::composition::CanonicalComposition;
 use openehr_rm::v1_2::composition::composition::Composition;
+use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::Given;
 use crate::cdr::drafts::bound;
 use crate::cdr::drafts::finished_below;
-use crate::cdr::drafts::is_withheld_code;
+use crate::cdr::drafts::is_withheld;
 use crate::cdr::ids::EhrId;
 use crate::cdr::query::PageSize;
 use crate::facade::Facade;
@@ -128,7 +129,7 @@ pub(super) async fn in_ehr(
     left_out: &mut Vec<String>,
 ) -> Result<Vec<Listed>, Refusal> {
     let mut listed = Vec::new();
-    let mut unfinished: usize = 0;
+    let (mut unfinished, mut inactive): (usize, usize) = (0, 0);
     for (template_id, program) in document_programs(facade) {
         let scope = |mut parameters: BTreeMap<String, serde_json::Value>| {
             for (name, value) in [("ehr_id", ehr_id.as_str()), ("template_id", &template_id)] {
@@ -153,10 +154,10 @@ pub(super) async fn in_ehr(
                 .get(STATE)
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(|| malformed(position, "version_state"))?;
-            if is_withheld_code(state) == Some(true) {
-                drafts.push(version_of(row, position)?);
-            } else {
-                listed.push(reader.read(row, position).await?);
+            match VersionLifecycleState::from_code(state).filter(|state| is_withheld(*state)) {
+                Some(VersionLifecycleState::Inactive) => inactive = inactive.saturating_add(1),
+                Some(_) => drafts.push(version_of(row, position)?),
+                None => listed.push(reader.read(row, position).await?),
             }
         }
         let below = finished_below(client, &drafts)
@@ -175,7 +176,12 @@ pub(super) async fn in_ehr(
     }
     if unfinished > 0 {
         left_out.push(format!(
-            "{unfinished} documents are not given: each is a draft its author has not finished (openEHR VERSION.lifecycle_state), with no finished version below it, or marked as no longer valid for use (inactive)"
+            "{unfinished} documents are not given: each is a draft its author has not finished (openEHR VERSION.lifecycle_state), with no finished version below it"
+        ));
+    }
+    if inactive > 0 {
+        left_out.push(format!(
+            "{inactive} documents are not given: each is marked as no longer valid for use (openEHR VERSION.lifecycle_state inactive). One can still hold something true, so look in the record itself"
         ));
     }
     Ok(listed)

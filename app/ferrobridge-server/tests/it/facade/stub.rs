@@ -120,14 +120,21 @@ pub(crate) fn asks_for_drafts(request: &wiremock::Request) -> bool {
 
 /// Mounts the query of the drafts answering `drafts`, version uids of
 /// `incomplete` versions, ahead of every other query.
+pub(crate) async fn mount_drafts(cdr: &MockServer, drafts: &[&str], priority: u8) {
+    let drafts: Vec<(&str, &str)> = drafts.iter().map(|draft| (*draft, INCOMPLETE)).collect();
+    mount_latest(cdr, &drafts, priority).await;
+}
+
+/// Mounts the query of the versions that are not given out as they stand answering `latest`, each
+/// with its lifecycle state, ahead of every other query.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
 )]
-pub(crate) async fn mount_drafts(cdr: &MockServer, drafts: &[&str], priority: u8) {
-    let rows: Vec<serde_json::Value> = drafts
+pub(crate) async fn mount_latest(cdr: &MockServer, latest: &[(&str, &str)], priority: u8) {
+    let rows: Vec<serde_json::Value> = latest
         .iter()
-        .map(|draft| serde_json::json!([draft, INCOMPLETE]))
+        .map(|(version, state)| serde_json::json!([version, state]))
         .collect();
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))

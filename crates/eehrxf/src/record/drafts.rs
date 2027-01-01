@@ -16,20 +16,17 @@ use serde_json::Value;
 use super::{EXCLUSION, Gathered, Unplaced, Why, gather, stated};
 
 impl Gathered {
-    /// Names every entry of `drafts`, compositions their authors have not
-    /// finished, as not listed: none of it is mapped, and each section says how
-    /// many it leaves out.
-    pub fn leave_out(&mut self, drafts: &[Value]) {
-        self.unplaced.extend(
-            drafts
-                .iter()
-                .flat_map(held_in)
-                .map(|(slice, archetype)| Unplaced {
-                    slice,
-                    archetype,
-                    why: Why::Draft,
-                }),
-        );
+    /// Names every entry of `compositions`, which are not given out for the
+    /// reason `why`, such as a draft, as not listed: none of it is mapped, and
+    /// each section says how many it leaves out.
+    pub fn leave_out(&mut self, compositions: &[Value], why: Why) {
+        let held = compositions.iter().flat_map(held_in);
+        self.unplaced
+            .extend(held.map(|(slice, archetype)| Unplaced {
+                slice,
+                archetype,
+                why,
+            }));
     }
 
     /// Counts each of `documents`, a finished composition and the later draft

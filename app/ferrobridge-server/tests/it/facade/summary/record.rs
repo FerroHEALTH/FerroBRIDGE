@@ -30,6 +30,7 @@ use crate::facade::call;
 use crate::facade::stub::COMPLETE;
 use crate::facade::stub::INCOMPLETE;
 use crate::facade::stub::mount_drafts;
+use crate::facade::stub::mount_latest;
 use crate::facade::stub::mount_version_read;
 use crate::facade::stub::mount_versions;
 
@@ -214,7 +215,7 @@ async fn an_inactive_document_is_named_and_not_listed() -> Result<(), Box<dyn Er
     };
     mount_terminology(&term).await;
     mount_record(&harness.cdr, &[]).await;
-    mount_drafts(&harness.cdr, &[inactive], 1).await;
+    mount_latest(&harness.cdr, &[(inactive, "800")], 1).await;
     mount_versions(&harness.cdr, &[(below, COMPLETE), (inactive, "800")]).await;
     for uid in [below, inactive] {
         let mut allergy = consultation(&[entry(ALLERGY)?])?;
@@ -229,7 +230,14 @@ async fn an_inactive_document_is_named_and_not_listed() -> Result<(), Box<dyn Er
     assert_eq!(StatusCode::OK, status, "{body}");
     assert!(of_kind(&body, "AllergyIntolerance").is_empty(), "{body}");
     let allergies = narrative(&body, "48765-2")?;
-    assert!(allergies.contains("no longer valid for use"), "{allergies}");
+    for said in [
+        "1 entry is in a document marked as no longer valid for use",
+        "look in the record itself",
+    ] {
+        assert!(allergies.contains(said), "{said}: {allergies}");
+    }
+    assert!(!allergies.contains("draft"), "{allergies}");
+    assert!(!body.to_string().contains("nilknown"), "{body}");
     Ok(())
 }
 

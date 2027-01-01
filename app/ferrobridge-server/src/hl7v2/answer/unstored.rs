@@ -24,7 +24,10 @@ pub(super) const DRAFT_OPEN: &str = "somebody has a draft of this composition op
 
 /// What a person has to do about a change of a composition that somebody marked as no longer
 /// valid for use.
-pub(super) const MARKED_INACTIVE: &str = "somebody marked this composition as no longer valid for use in the record (inactive), and the message would make it current again: look at what the message changes. When the composition holds after all, store its content as complete and send the message again; else close this entry";
+///
+/// A result that the message corrects or takes back stays below the mark, so the entry says what to
+/// do before it is closed.
+pub(super) const MARKED_INACTIVE: &str = "nothing of the message is stored: somebody marked this composition as no longer valid for use in the record (inactive), and the message would store a new complete version, which makes it current again. When the composition holds after all, store its content as complete and send the message again. Else, before you close this entry, put right in the record what the message corrects or takes back, or delete the composition in the CDR: what stands there is given out again when somebody makes the composition complete";
 
 /// What a person has to know of a message whose withdrawal another writer was ahead of.
 pub(super) const CHANGED_MEANWHILE: &str = "nothing of the message is stored and nothing is withdrawn: somebody else changed the composition it withdraws while it was read: look at what stands there, and let the sender send the message again or correct the record by hand";

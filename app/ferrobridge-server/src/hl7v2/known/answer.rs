@@ -244,6 +244,9 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::Twice => {
             "this message says the same vaccination twice, and this one has no order number of its own (ORC-3): it is stored once, so send a number for each if they are two"
         }
+        Note::Inactive => {
+            "this vaccination was not stored again: it stands in the record in a composition that somebody marked as no longer valid for use (inactive), so it is given out nowhere: look in the record whether it holds, and store that composition as complete when it does"
+        }
         Note::Awaited => {
             "this vaccination was not stored again: it stands in the record of another person, under a patient number that is this patient's now, until somebody looked whose it is (failures queue, lane Patient record)"
         }

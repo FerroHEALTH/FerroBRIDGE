@@ -2188,6 +2188,7 @@ The bridge remembers what it stored, for each patient:
 | What comes again | What happens |
 |---|---|
 | The same number and the same content | `AA`. Nothing is stored again. Of a list, only what is new is stored |
+| The same vaccination, and somebody marked the one that stands as no longer valid for use (`inactive`) | `AA` with a warning at its RXA: it is not stored again, and nothing gives it out. Look in the record whether it holds, and store that composition as `complete` when it does |
 | The same document number, and a completion status (TXA-17) that is a step towards the signature, or another one before it from a newer message | `AA`. The composition gets a new version with the text of the new message ([below](#a-letter-that-is-signed-later)) |
 | Such a next version of a letter that somebody else changed in the record since | `AA`. What the letter says takes the place of what the other one wrote, and the version before still holds that. What somebody added beside the letter, such as a link to another record, stays in the new version, also when that one is signed. The sender gets a warning at TXA-12, and the failures queue lists it as `changed-document-replaced` with the version that held the change. Where nobody can tell who wrote what stood, the entry is `changed-document-unclear`. When the answer to the message was lost and it comes again, the `AA` to the second one says so |
 | The same document number and another availability (TXA-19): cancelled (`CA`), obsolete (`OB`), unavailable (`UN`) or available again (`AV`) | `AA`. A cancelled letter leaves the record, and one of the others gets a new version ([below](#a-letter-that-is-cancelled-or-withheld)) |
@@ -3101,7 +3102,9 @@ Failures. To hear of it, turn on the event `withdrawal_refused` in the
 [`notifications`](operator-api.md#settings-registers) register: one notice goes out for each such entry
 while it is open. The entries are `draft-open`, `withdrawal-changed-since`, `withdrawal-unclear`,
 `withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`
-and `withdrawal-in-part`. A letter that its sender cancelled and that still stands has no notice.
+and `withdrawal-in-part`. The entry `marked-inactive` has no notice and no first place: nothing of that
+composition is given out while it is marked. A withdrawal of everything in it goes through, and the
+composition is deleted, unless somebody else changed the report before. A letter that its sender cancelled and that still stands has no notice.
 
 A comment under the withdrawn result
 (NTE), such as why it is wrong, is not stored, and the `AA` names its place.
@@ -3128,7 +3131,7 @@ A withdrawal that is not made is refused with `AE`, nothing of the message is st
 | `awaits-a-decision` | A person has to decide first in whose record the composition belongs. Decide about it in the failures queue, then send the message again |
 | `number-of-another-patient-now` | What the message changes came in under a patient number that is another patient's now. Nothing is stored. Look whose the visit or the report in the record is, and whom the message is about. The patient who has the number now: the sender uses a visit number or an order number of its own. The one who had it before: close the entry of the composition in the lane **Patient record** first, have the message sent again under the number they have now, and only then close this entry. When no such entry is there, correct the record by hand ([a number that was given to the next patient](undone-merge.md#a-number-that-was-given-to-the-next-patient)) |
 | `draft-open` | Somebody is still writing in the composition. Send the message again when they are done. The message can withdraw a result that stands until then, so the entry comes before all others, as one that needs a decision |
-| `marked-inactive` | Somebody marked the composition as no longer valid for use, and the message would make it current again. Look at what the message changes. When the composition holds after all, store its content as `complete` and send the message again. Else close the entry |
+| `marked-inactive` | Somebody marked the composition as no longer valid for use, and the message would store a new `complete` version, which makes it current again. Nothing is stored. When the composition holds after all, store its content as `complete` and send the message again. Else put right what the message corrects or takes back **before you close the entry**: take the result out in the record, or delete the composition in the CDR. Otherwise the wrong value is given out again when somebody makes the composition `complete` |
 | `withdrawal-older` | The message is dated before the one that set the result. Ask the laboratory whether it holds |
 | `withdrawal-other-patient` | The result is in the record of another patient. Ask the laboratory whose it is |
 | `withdrawal-unnumbered` | The order has no filler number. Correct the record by hand |

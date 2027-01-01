@@ -340,6 +340,13 @@ async fn the_rows_of_a_composition_marked_inactive_are_removed_and_it_is_counted
             .any(|reason| reason.contains("no longer valid for use")),
         "{report}"
     );
+    assert!(
+        report
+            .left_out
+            .keys()
+            .all(|reason| !reason.contains("draft")),
+        "it is counted apart from a draft: {report}"
+    );
     Ok(())
 }
 

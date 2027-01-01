@@ -136,6 +136,25 @@ impl Ingest<'_> {
         ehr_id: &EhrId,
         container: &HierObjectId,
     ) -> Result<Option<Stored>, Refused> {
+        let latest = self.withdrawable(ehr_id, container).await?;
+        if let Some(stored) = &latest {
+            draft::changeable(stored.state)?;
+        }
+        Ok(latest)
+    }
+
+    /// Returns the latest version of the composition `container`, which the deletion of the whole
+    /// composition follows, `None` for a deleted one.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `409` for a draft, a `404` for a composition the EHR does not hold, and the CDR's
+    /// refusal of the read.
+    pub async fn withdrawable(
+        &self,
+        ehr_id: &EhrId,
+        container: &HierObjectId,
+    ) -> Result<Option<Stored>, Refused> {
         match self
             .client
             .composition_version(ehr_id, container, None)
@@ -143,7 +162,7 @@ impl Ingest<'_> {
             .map_err(|error| cdr_refusal(&error))?
         {
             Held::Extant(stored) => {
-                draft::changeable(stored.state)?;
+                draft::withdrawable(stored.state)?;
                 Ok(Some(*stored))
             }
             Held::Deleted => Ok(None),

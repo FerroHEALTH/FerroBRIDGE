@@ -291,6 +291,9 @@ async fn an_inactive_version_is_given_as_nothing_and_says_why() -> Result<(), Bo
             "{body}"
         );
     }
+    // The version below it is still read by its number, as history.
+    let (status, body) = get(&harness, &format!("/fhir/Condition/{id}/_history/1")).await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
     Ok(())
 }
 

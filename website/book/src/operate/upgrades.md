@@ -69,6 +69,10 @@ attaches, or set `FERROBRIDGE_VERSION` to the new version, and run
 right record*.** After the upgrade FerroBRIDGE moves nothing that an earlier release stored, and the entries lose
 the button at the first check ([how to find them](#numbers-that-were-given-to-the-next-patient-0052)).
 
+**Before you upgrade to 0.0.52, count the documents that are marked `inactive` in the CDR.** They go out as nothing
+after it, and one that was closed at a discharge can hold an allergy the patient still has
+([the query, and what to do](#documents-marked-inactive-0052)).
+
 **From 0.0.51 on, an `AE` can mean that a part of the message is stored.** An HL7 v2 message with an
 allergy the CDR refuses, or has no template for, was answered `AA` with a warning. So was one whose
 change was refused, or that waits for an earlier message. It is `AE` now, so that a person at the
@@ -117,6 +121,8 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Documents marked inactive](#documents-marked-inactive-0052): count them **before** the upgrade, and take back by hand what the
+  outgoing feed sent of them.
 - [Allergies that are missing in a record](#allergies-that-are-missing-in-a-record-0052): entries of the failures queue that
   0.0.52 does not close by itself.
 - [Numbers that were given to the next patient](#numbers-that-were-given-to-the-next-patient-0052): decide
@@ -183,6 +189,55 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   answers `404`.
 - [Laboratory reports with panels](#laboratory-reports-with-panels-0047): 0.0.47 reads them back, and
   finds an antibiotic result only in its report.
+
+### Documents marked inactive (0.0.52)
+
+Count them **before** the upgrade. From 0.0.52 on a composition whose latest version is `inactive` (code `800`) goes
+out as nothing: it leaves the read, the search, the patient summary, the document list and the next OMOP load at once
+([what each way out says](../integrate/fhir-facade.md#drafts)). Earlier releases gave it out as current.
+
+**Who is hit:** a site with an application that marks a document `inactive` when it closes it, for instance at discharge.
+openEHR calls that the most common use of the state. Such a document can hold an allergy or a medicine that the patient
+still has, and it would be missing from every summary. Ask the supplier of each application that writes in the CDR whether
+it sets `inactive`, when, and on which documents.
+
+1. Count, in the CDR:
+
+   ```sql
+   SELECT COUNT(v/uid/value) AS inactive
+   FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c
+   WHERE v/lifecycle_state/defining_code/code_string = '800'
+   ```
+
+   Zero: you have nothing to do.
+2. List them, and look at allergies and medicines first:
+
+   ```sql
+   SELECT e/ehr_id/value AS ehr_id, v/uid/value AS version_uid, c/archetype_details/template_id/value AS template_id
+   FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c
+   WHERE v/lifecycle_state/defining_code/code_string = '800'
+   ORDER BY v/uid/value
+   ```
+
+3. What still holds for the patient: have it stored as `complete` before the upgrade, or in a document that stays
+   open.
+4. Tell the laboratories and your interface engine: a correction of a report that is `inactive` is answered `AE` and waits
+   under Failures as `marked-inactive` ([what to do](hl7v2-face.md)).
+
+**The outgoing feed does not take back what was inactive before the upgrade.** It acts on a new version alone, and the
+earlier release sent that version as current. So a receiver keeps it as current until you act:
+
+1. Find what was sent. In the state store, with the part before the first `::` of each `version_uid`:
+
+   ```sql
+   SELECT versioned_object_id, refs FROM outbound_delivered WHERE versioned_object_id IN ('…');
+   ```
+
+   `refs` are the resources the receiver holds.
+2. Have each of these stored once more as `inactive`, in the application or the CDR, after the upgrade. The feed then sends the
+   `DELETE`. Or remove the resources at the receiver by hand.
+
+The incremental OMOP load acts on new versions alone too. A batch `etl run` takes the rows out, under `[etl] deletions`.
 
 ### FerroPIX decides whose a number is (0.0.52)
 

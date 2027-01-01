@@ -68,13 +68,6 @@ pub fn is_withheld(state: VersionLifecycleState) -> bool {
     WITHHELD.contains(&state)
 }
 
-/// Returns whether the version a query row names in the state `code` is not given out as it
-/// stands, or `None` for a code openEHR does not define.
-#[must_use]
-pub fn is_withheld_code(code: &str) -> Option<bool> {
-    VersionLifecycleState::from_code(code).map(is_withheld)
-}
-
 /// The path of the code of a version's lifecycle state, below its variable.
 pub const STATE_PATH: [&str; 3] = ["lifecycle_state", "defining_code", "code_string"];
 
@@ -193,7 +186,8 @@ impl CdrClient {
 }
 
 /// The latest versions of one EHR that are not given out as they stand.
-const DRAFTS: &str = "SELECT v/uid/value AS version_uid \
+const DRAFTS: &str = "SELECT v/uid/value AS version_uid, \
+v/lifecycle_state/defining_code/code_string AS version_state \
 FROM EHR e CONTAINS VERSION v[LATEST_VERSION] CONTAINS COMPOSITION c \
 WHERE e/ehr_id/value = $ehr_id \
 AND v/lifecycle_state/defining_code/code_string MATCHES {'553', '801', '800'} \
@@ -251,16 +245,17 @@ impl CdrClient {
     }
 }
 
-/// Returns every draft and every inactive one among the latest versions of the EHR `ehr_id`.
+/// Returns every draft and every inactive one among the latest versions of the EHR `ehr_id`, each with
+/// its state.
 ///
 /// # Errors
 ///
 /// Returns [`DraftError`] when the CDR does not answer, or answers a row that
-/// names no version.
+/// names no version or no state.
 pub async fn drafts_in(
     client: &CdrClient,
     ehr_id: &EhrId,
-) -> Result<Vec<ObjectVersionId>, DraftError> {
+) -> Result<Vec<(ObjectVersionId, VersionLifecycleState)>, DraftError> {
     let parameters = BTreeMap::from([(
         String::from("ehr_id"),
         serde_json::Value::String(ehr_id.as_str().to_owned()),
@@ -268,7 +263,7 @@ pub async fn drafts_in(
     every(client, DRAFTS.to_owned(), parameters)
         .await?
         .iter()
-        .map(version_in)
+        .map(|row| Ok((version_in(row)?, state_in(row)?)))
         .collect()
 }
 
@@ -282,12 +277,12 @@ pub async fn drafts_in(
 ///
 /// Returns [`DraftError`] when the CDR does not answer, or answers a row that
 /// names no version.
-pub async fn finished_below(
+pub async fn finished_below<'a>(
     client: &CdrClient,
-    drafts: &[ObjectVersionId],
+    drafts: impl IntoIterator<Item = &'a ObjectVersionId>,
 ) -> Result<BTreeMap<String, ObjectVersionId>, DraftError> {
     let later: Vec<(&ObjectVersionId, u64)> = drafts
-        .iter()
+        .into_iter()
         .filter_map(|draft| Some((draft, trunk(draft)?)))
         .filter(|(_, number)| *number > 1)
         .collect();
@@ -358,13 +353,7 @@ async fn versions_of(
     let mut held: BTreeMap<String, Trunk> = BTreeMap::new();
     for row in &every(client, text, parameters).await? {
         let version = version_in(row)?;
-        let state = row
-            .get(1)
-            .and_then(serde_json::Value::as_str)
-            .and_then(VersionLifecycleState::from_code)
-            .ok_or(DraftError::Row {
-                column: "lifecycle state",
-            })?;
+        let state = state_in(row)?;
         if let Some(number) = trunk(&version) {
             held.entry(version.object_id_str().to_owned())
                 .or_default()
@@ -408,6 +397,16 @@ fn version_in(row: &ResultSetRow) -> Result<ObjectVersionId, DraftError> {
         })
 }
 
+/// Returns the lifecycle state the second column of `row` names.
+fn state_in(row: &ResultSetRow) -> Result<VersionLifecycleState, DraftError> {
+    row.get(1)
+        .and_then(serde_json::Value::as_str)
+        .and_then(VersionLifecycleState::from_code)
+        .ok_or(DraftError::Row {
+            column: "lifecycle state",
+        })
+}
+
 /// Returns the AQL value list that names `values`, each bound as the
 /// parameter `<prefix>_<n>`, with the parameters (QUERY AQL 1.1.0 §3.8.1.2 and
 /// §3.5).
@@ -425,7 +424,7 @@ pub fn bound(prefix: &str, values: &[String]) -> (String, BTreeMap<String, serde
 
 #[cfg(test)]
 mod tests {
-    use super::{DRAFTS, Trunk, WITHHELD, is_draft, is_withheld_code, nearest, trunk};
+    use super::{DRAFTS, Trunk, WITHHELD, is_draft, is_withheld, nearest, trunk};
     use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
     use openehr_term::codes::VersionLifecycleState;
 
@@ -472,7 +471,8 @@ mod tests {
             ("801", Some(true)),
             ("999", None),
         ] {
-            assert_eq!(withheld, is_withheld_code(code), "{code}");
+            let state = VersionLifecycleState::from_code(code);
+            assert_eq!(withheld, state.map(is_withheld), "{code}");
         }
     }
 

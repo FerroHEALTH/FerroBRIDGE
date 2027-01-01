@@ -20,6 +20,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 
 use super::bundle::{Entry, frame, listed, of_kind, report_of, specimens_in};
 use super::fault::Fault;
+use super::inactive::is_as_written;
 use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
 use super::overwritten::{made_before, node};
 use super::patient::{Patient, awaits, is_its_own};
@@ -29,6 +30,7 @@ use super::refusal::{Refusal, Unsettled, Why};
 use super::stored::{REPORT, Settling};
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
+use crate::facade::draft::changeable;
 use crate::facade::ingest::blocks::Place;
 use crate::facade::ingest::nodes::{Change, Correction, Keeps, Part};
 use crate::facade::ingest::whose::Touch;
@@ -620,16 +622,24 @@ impl Settling<'_> {
         };
         let judged = is_its_own((ingest, bundle), (&container, what)).await;
         judged.map_err(Unsettled::Upstream)?;
-        let standing = ingest.finished(&ehr_id, &container).await;
+        let standing = if what == Touch::Withdrawal {
+            ingest.withdrawable(&ehr_id, &container).await
+        } else {
+            ingest.finished(&ehr_id, &container).await
+        };
         let standing = standing.map_err(Unsettled::Upstream)?;
         let latest = standing.as_ref().map(|standing| standing.uid.clone());
-        let is_own = match &latest {
-            Some(latest) => is_own(ingest, (&ehr_id, report), latest)
+        let is_own = match &standing {
+            Some(standing) => is_as_written(ingest, (&ehr_id, report), standing)
                 .await
                 .map_err(Unsettled::Upstream)?,
             None => false,
         };
         let is_repeated = !is_own && self.is_done_before(ingest, (&ehr_id, &container)).await?;
+        if let Some(standing) = standing.as_ref().filter(|_| !is_own && !is_repeated) {
+            // A result that stays in error stays in a new version, which would be current.
+            changeable(standing.state).map_err(Unsettled::Upstream)?;
+        }
         // What somebody else wrote of a result stays beside it, which then says it does not hold.
         let ways = match &latest {
             Some(latest) if !is_own && !is_repeated => {

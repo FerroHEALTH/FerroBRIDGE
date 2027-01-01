@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use super::observers::OBSERVED;
 use super::overruled_beside::{ALONE, NOTE, annotate};
 use super::withdrawn::{TAKEN, WHOLE};
-use super::{CHLORIDE, CORRECTED, Laboratory, Oru, PANEL, POTASSIUM, SODIUM};
+use super::{CHLORIDE, Laboratory, Oru, PANEL, POTASSIUM, SODIUM};
 use crate::support::{SOURCE_DOMAIN, pseudonym_of};
 
 /// What the sender is told of a withdrawn result that somebody else wrote of.
@@ -66,7 +66,8 @@ const fn later(
 }
 
 /// Opens a laboratory whose refused messages are listed in the queue it returns.
-async fn listing() -> Result<Option<(Postgres, Laboratory, Arc<Queue>)>, Box<dyn Error>> {
+pub(super) async fn listing() -> Result<Option<(Postgres, Laboratory, Arc<Queue>)>, Box<dyn Error>>
+{
     let Some((postgres, store)) = crate::store::sealed_store().await? else {
         return Ok(None);
     };
@@ -245,46 +246,6 @@ async fn a_withdrawal_that_a_draft_keeps_out_comes_first_in_the_queue() -> Resul
         .refused(TAKEN, "a draft of this composition is open")
         .await?;
     assert_first(&laboratory, &queue, "draft-open").await
-}
-
-/// The laboratory's message is no decision that the report holds again (#3905).
-#[tokio::test]
-async fn a_report_marked_inactive_is_not_made_current_by_the_laboratory()
--> Result<(), Box<dyn Error>> {
-    let Some((_postgres, laboratory, queue)) = listing().await? else {
-        return Ok(());
-    };
-    laboratory.accepted(PANEL).await?;
-    laboratory.written_by_hand("800").await?;
-    let before = laboratory.as_stored().await?;
-    let corrected = Oru {
-        control: "ORU-4",
-        ..CORRECTED
-    };
-    for message in [corrected, TAKEN, WHOLE] {
-        laboratory
-            .refused(message, "marked as no longer valid for use")
-            .await?;
-        assert_eq!(before, laboratory.as_stored().await?, "nothing is changed");
-    }
-    let listed = queue
-        .page(&Filter {
-            limit: 50,
-            ..Filter::default()
-        })
-        .await?;
-    let codes: Vec<&str> = (listed.failures.iter())
-        .map(|one| one.reason_code.as_str())
-        .collect();
-    assert!(
-        !codes.is_empty() && codes.iter().all(|code| *code == "marked-inactive"),
-        "{codes:?}"
-    );
-
-    laboratory.written_by_hand("532").await?;
-    let (code, ack) = laboratory.send(corrected).await?;
-    assert_eq!("AA", code, "{ack}");
-    Ok(())
 }
 
 /// Asserts that the result in error stays when the message `NEXT[place]` follows its withdrawal. That

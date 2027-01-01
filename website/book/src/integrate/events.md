@@ -39,7 +39,9 @@ A message says that a version was committed, and a [draft](fhir-facade.md#drafts
 is a version too. A consumer that must not act on a draft reads
 `lifecycle_state` from
 `GET /ehr/{ehr_id}/versioned_composition/{vo_id}/version`, or reads the resource
-through the facade, which gives the finished version.
+through the facade, which gives the finished version. A version marked `inactive` (code `800`) is one
+too: its content is no longer valid for use, and the facade answers `404` with the reason
+([what goes out of it](fhir-facade.md#drafts)).
 
 ## Routing keys and queues
 

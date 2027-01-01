@@ -31,6 +31,7 @@ pub mod doses;
 mod numbers;
 mod one_letter;
 pub mod open;
+mod standing;
 pub(in crate::hl7v2) mod underway;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,6 +51,7 @@ use self::cancelled::Cancelled;
 use self::doses::{Doubt, Known, Said, Sign, judge};
 use self::numbers::Numbers;
 use self::open::{Changed, Open};
+use self::standing::Standing;
 use self::underway::Of;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
@@ -236,6 +238,8 @@ pub enum Note {
     Changed(Why),
     /// The message says the vaccination twice, without an order number of its own.
     Twice,
+    /// The vaccination stands in a composition marked as no longer valid for use.
+    Inactive,
     /// The vaccination stands in the record of another person, where a merge that
     /// was undone left it, until somebody moves it.
     Awaited,
@@ -522,6 +526,7 @@ impl<'f> Settling<'f> {
         let away = left_away(facade, ingest, (bundle, run), (&ehrs, &said)).await?;
         let of_another = of_another(ingest, bundle, &mut held).await?;
         let (mut here, mut away) = (Standing::of(held), Standing::of(away));
+        here.read_inactive(ingest).await?;
         let of_another = Standing::of(of_another);
         for (one, entry) in said.iter().zip(&entries) {
             self.hold((one, &said), *entry, (&mut here, &of_another, &mut away));
@@ -581,6 +586,9 @@ impl<'f> Settling<'f> {
         if known == Known::Held || twice {
             self.passed.insert(position);
             self.numbers.take(here, one);
+            if here.is_inactive(&one.dose) {
+                self.notes.push((rxa.clone(), Note::Inactive));
+            }
             if doses::is_counted(&one.dose) {
                 self.notes.push((rxa.with_field(3), Note::Counted));
             }
@@ -855,23 +863,6 @@ struct Stood {
     dose: Dose,
     /// Where it stands.
     update: Update,
-}
-
-/// The vaccinations a message is held against.
-#[derive(Debug)]
-struct Standing {
-    /// Each by its logical id, as the rows have it.
-    stood: BTreeMap<String, Stood>,
-    /// What tells them apart, with the numbers the message brought so far.
-    doses: Vec<Dose>,
-}
-
-impl Standing {
-    /// Returns `stood` before the message brought a number.
-    fn of(stood: BTreeMap<String, Stood>) -> Self {
-        let doses = stood.values().map(|one| one.dose.clone()).collect();
-        Self { stood, doses }
-    }
 }
 
 /// Returns the vaccinations of the row `key` names that stand in `ehrs` and

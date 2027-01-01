@@ -508,7 +508,15 @@ async fn a_document_only_a_draft_holds_is_left_out_and_named() -> Result<(), Box
     let stored = composition(&harness, "ferrobridge_mhd.context");
     harness.cdr.reset().await;
     crate::support::mount_pseudonym(&harness.cdr, settings().subject.namespace()).await;
-    left_out(&harness, (&id, &stored), super::stub::INCOMPLETE).await
+    left_out(
+        &harness,
+        (&id, &stored),
+        (
+            super::stub::INCOMPLETE,
+            "a draft its author has not finished",
+        ),
+    )
+    .await
 }
 
 /// An inactive one is no longer valid for use (openEHR RM development Common, §Abandoned and
@@ -528,11 +536,16 @@ async fn an_inactive_document_is_left_out_and_named() -> Result<(), Box<dyn Erro
     let stored = composition(&harness, "ferrobridge_mhd.context");
     harness.cdr.reset().await;
     crate::support::mount_pseudonym(&harness.cdr, settings().subject.namespace()).await;
-    left_out(&harness, (&id, &stored), super::drafts::INACTIVE).await
+    left_out(
+        &harness,
+        (&id, &stored),
+        (super::drafts::INACTIVE, "marked as no longer valid for use"),
+    )
+    .await
 }
 
 /// Asserts that the document `id`, whose only version holds `stored` in the lifecycle `state`, is
-/// left out of each list and counted, and that a read of it is refused.
+/// left out of each list and counted for the reason `why` alone, and that a read of it is refused.
 #[expect(
     clippy::disallowed_types,
     reason = "the test's fixtures and wire assertions are JSON"
@@ -540,7 +553,7 @@ async fn an_inactive_document_is_left_out_and_named() -> Result<(), Box<dyn Erro
 async fn left_out(
     harness: &Harness,
     (id, stored): (&str, &serde_json::Value),
-    state: &str,
+    (state, why): (&str, &str),
 ) -> Result<(), Box<dyn Error>> {
     let drafted = serde_json::json!([
         EHR_ID, VERSION_ONE, CONTRIBUTION, "2026-09-15T09:00:00Z", SYSTEM_ID,
@@ -559,8 +572,10 @@ async fn left_out(
         let (status, body) = get(harness, &format!("/fhir/{kind}?patient={SUBJECT}")).await?;
         assert_eq!(StatusCode::OK, status, "{body}");
         assert!(matched(&body).is_empty(), "{body}");
+        let body = body.to_string();
+        assert_eq!(1, body.matches("documents are not given").count(), "{body}");
         assert!(
-            body.to_string().contains("1 documents are not given"),
+            body.contains(&format!("1 documents are not given: each is {why}")),
             "{body}"
         );
     }

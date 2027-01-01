@@ -19,12 +19,15 @@
 //!
 //! An `inactive` version goes out as no type. Its content is "informationally
 //! valid" and "no longer valid for use" (openEHR RM development Common,
-//! §Abandoned and Inactive States). R4 has no status that says so:
-//! `entered-in-error` calls it "originally created/issued in error"
-//! (<https://hl7.org/fhir/R4/valueset-composition-status.html>), and
-//! `superseded` names a `DocumentReference` "superseded by another reference"
-//! (<https://hl7.org/fhir/R4/valueset-document-reference-status.html>). No
-//! specification maps the openEHR lifecycle state: our own design.
+//! 6.3.1.2). No R4 status of a type given out as clinical content says so, while
+//! R5 has `deprecated` for a `Composition`: `entered-in-error` calls it
+//! "originally created/issued in error"
+//! (<https://hl7.org/fhir/R4/valueset-composition-status.html>). `retired` of a
+//! `List` comes near it (<https://hl7.org/fhir/R4/valueset-list-status.html>),
+//! and `superseded` names a `DocumentReference` "superseded by another
+//! reference" (<https://hl7.org/fhir/R4/valueset-document-reference-status.html>).
+//! That it is left out is our own design: no specification maps the openEHR
+//! lifecycle state.
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -122,7 +125,21 @@ pub(crate) fn unfinished(named: &str, state: VersionLifecycleState) -> Refused {
 pub(crate) const BEING_WRITTEN: &str = "a draft of this composition is open: its author has not finished the latest version, and this change would complete it. Finish the draft, or store the last finished version again as complete; deleting it takes the whole composition away";
 
 /// What a change of a composition that is marked as no longer valid for use is refused with.
-pub(crate) const MARKED_INACTIVE: &str = "this composition is marked as no longer valid for use (openEHR VERSION.lifecycle_state inactive), and this change would make it current again. Store its content as complete first when it holds after all";
+pub(crate) const MARKED_INACTIVE: &str = "this composition is marked as no longer valid for use (openEHR VERSION.lifecycle_state inactive), and this change would store a new complete version, which makes it current again. Store its content as complete first when it holds after all";
+
+/// Lets a deletion of a whole composition through whose latest version is in `state`.
+///
+/// # Errors
+///
+/// Returns the refusal of one over a draft, whose author is still writing.
+// NOTE: openEHR RM development Common, 6.3.1.2: an inactive item "may be deleted at any time, if it
+// is determined to be of no potential future use".
+pub(crate) fn withdrawable(state: VersionLifecycleState) -> Result<(), Refused> {
+    if is_draft(state) {
+        return Err(conflict(BEING_WRITTEN, Cause::BeingWritten));
+    }
+    Ok(())
+}
 
 /// Lets a change through over a composition whose latest version is in `state`.
 ///
@@ -134,15 +151,17 @@ pub(crate) const MARKED_INACTIVE: &str = "this composition is marked as no longe
 // NOTE: openEHR RM development Common, §Abandoned and Inactive States: an inactive version may be
 // reactivated to `complete`; that a change does not do it is our own design.
 pub(crate) fn changeable(state: VersionLifecycleState) -> Result<(), Refused> {
-    let (why, cause) = if is_draft(state) {
-        (BEING_WRITTEN, Cause::BeingWritten)
-    } else if state == VersionLifecycleState::Inactive {
-        (MARKED_INACTIVE, Cause::MarkedInactive)
-    } else {
-        return Ok(());
-    };
+    withdrawable(state)?;
+    if state == VersionLifecycleState::Inactive {
+        return Err(conflict(MARKED_INACTIVE, Cause::MarkedInactive));
+    }
+    Ok(())
+}
+
+/// Returns the refusal of a change for `why`.
+fn conflict(why: &'static str, cause: Cause) -> Refused {
     let issue = Issue::error(IssueType::Conflict).diagnosing(why);
-    Err(Refused::new(StatusCode::CONFLICT, issue).with_cause(cause))
+    Refused::new(StatusCode::CONFLICT, issue).with_cause(cause)
 }
 
 /// Returns the refusal a version that could not be read renders as.

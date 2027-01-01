@@ -51,8 +51,10 @@ pub(super) struct Met {
     /// The drafts with no finished version below them that are given as
     /// such.
     preliminary: BTreeSet<String>,
-    /// The others with none, and the inactive versions.
+    /// The others with none.
     held_back: BTreeSet<String>,
+    /// The versions marked as no longer valid for use.
+    inactive: BTreeSet<String>,
     /// Whether a declaration met more than [`MOST`].
     more: bool,
 }
@@ -76,8 +78,14 @@ impl Met {
         }
         if !self.held_back.is_empty() {
             issues.push(Issue::information(IssueType::Suppressed).diagnosing(format!(
-                "{} compositions this search reads are drafts with no finished version, or marked as no longer valid for use (openEHR inactive): nothing in them is given as {resource_type}",
+                "{} compositions this search reads are drafts with no finished version: nothing in them is given as {resource_type}",
                 self.held_back.len()
+            )));
+        }
+        if !self.inactive.is_empty() {
+            issues.push(Issue::information(IssueType::Suppressed).diagnosing(format!(
+                "{} compositions this search reads are marked as no longer valid for use (openEHR VERSION.lifecycle_state inactive): nothing in them is given as {resource_type}. They can still hold something true, so look in the record itself",
+                self.inactive.len()
             )));
         }
         if self.more {
@@ -208,6 +216,8 @@ pub(super) async fn below<'a>(
                 versions.push(uid.clone());
                 unfinished.insert(uid.clone());
                 met.preliminary.insert(uid);
+            } else if *state == VersionLifecycleState::Inactive {
+                met.inactive.insert(uid);
             } else {
                 met.held_back.insert(uid);
             }

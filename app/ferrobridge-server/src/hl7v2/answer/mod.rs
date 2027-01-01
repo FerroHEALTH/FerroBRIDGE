@@ -27,7 +27,7 @@ use crate::facade::status::is_no_answer;
 use crate::failures::same_patient::DECIDED_IN_THE_INDEX;
 use crate::hl7v2::answer::authority::Unsettled;
 use crate::hl7v2::correction::disputed::Disputed;
-use crate::hl7v2::correction::fault::DRAFT;
+use crate::hl7v2::correction::fault::{DRAFT, INACTIVE};
 use crate::hl7v2::holder::{ANOTHER_PERSON, IN_DOUBT};
 use crate::hl7v2::intake::PID_30;
 use crate::hl7v2::number::{self, Why};
@@ -414,7 +414,7 @@ fn reason_of_refusal(refused: &Refused) -> Option<(&'static str, &'static str)> 
         }
         Cause::ChangedSince => Some(("changed-while-stored", unstored::CHANGED_WHILE_STORED)),
         Cause::BeingWritten => Some((DRAFT, unstored::DRAFT_OPEN)),
-        Cause::MarkedInactive => Some(("marked-inactive", unstored::MARKED_INACTIVE)),
+        Cause::MarkedInactive => Some((INACTIVE, unstored::MARKED_INACTIVE)),
         Cause::NothingMapped
         | Cause::ConsumedInPart
         | Cause::TemplateHeld

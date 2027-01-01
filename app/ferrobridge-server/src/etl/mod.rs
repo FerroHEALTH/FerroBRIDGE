@@ -526,7 +526,7 @@ struct Batch<'a, M> {
 /// which of them have none.
 async fn below_drafts<M>(
     batch: &Batch<'_, M>,
-    met: Vec<ObjectVersionId>,
+    met: Vec<drafts::Withheld>,
 ) -> Result<drafts::Below, RunError> {
     let parameters = batch
         .since
@@ -554,8 +554,8 @@ async fn below_drafts<M>(
 struct Met {
     /// The versioned compositions the query answered.
     seen: BTreeSet<String>,
-    /// The versions it answered that are drafts.
-    drafts: Vec<ObjectVersionId>,
+    /// The versions it answered that are drafts or inactive.
+    drafts: Vec<drafts::Withheld>,
     /// The derived visits, when the run derives them.
     visited: Option<Visited>,
     /// The compositions whose person had no `PERSON` row when they were read, by EHR.

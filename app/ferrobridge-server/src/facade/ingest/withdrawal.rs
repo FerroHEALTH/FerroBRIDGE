@@ -220,7 +220,8 @@ impl Ingest<'_> {
 
     /// Returns the latest version of each composition `containers` name, each
     /// once, leaving out one the CDR reports deleted. A draft refuses the
-    /// withdrawal: its author is still writing.
+    /// withdrawal: its author is still writing. An inactive one does not, since its deletion
+    /// makes nothing current again.
     pub(super) async fn standing_versions(
         &self,
         ehr_id: &EhrId,
@@ -236,7 +237,7 @@ impl Ingest<'_> {
             }
             // What came in under the number of another person would go with it.
             self.decided(container).await?;
-            let Some(standing) = self.finished(ehr_id, container).await? else {
+            let Some(standing) = self.withdrawable(ehr_id, container).await? else {
                 continue;
             };
             let version = standing.uid;
