@@ -227,17 +227,20 @@ it sets `inactive`, when, and on which documents.
 **The outgoing feed does not take back what was inactive before the upgrade.** It acts on a new version alone, and the
 earlier release sent that version as current. So a receiver keeps it as current until you act:
 
-1. Find what was sent. In the state store, with the part before the first `::` of each `version_uid`:
+1. Do step 3 of the list above first. What still holds for the patient must be stored as `complete`, or you remove a true
+   allergy at the receiver.
+2. Find what was sent. In the state store, with the part before the first `::` of each `version_uid`:
 
    ```sql
    SELECT versioned_object_id, refs FROM outbound_delivered WHERE versioned_object_id IN ('…');
    ```
 
    `refs` are the resources the receiver holds.
-2. Remove those resources at the receiver by hand. Or have each document stored as `complete` and then as `inactive` again,
-   in the application or the CDR, after the upgrade: the feed then sends the `DELETE`. In between, the document goes out as
-   current everywhere. FerroEHR refuses a second `inactive` version right after the first with `422`. A laboratory that
-   later takes back a whole report you stored this way is answered `AE`.
+3. Remove those resources at the receiver by hand.
+4. Only for a receiver where nobody can delete: have each document stored as `complete` and then as `inactive` again, in
+   the application or the CDR, after the upgrade. The feed then sends the `DELETE`. Never do this for a document with
+   something wrong in it: in between, every reader gets it as current. FerroEHR refuses a second `inactive` version right
+   after the first with `422`. A laboratory that later takes back a whole report you stored this way is answered `AE`.
 
 The incremental OMOP load acts on new versions alone too. A batch `etl run` takes the rows out, under `[etl] deletions`.
 
