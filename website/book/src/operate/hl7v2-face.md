@@ -914,7 +914,8 @@ faster than the bridge applies them, as when an interface engine sends what it k
     the birth date and the sex of the refused one stay: have the source send the right message once more. A death stays in each case. After
     "another patient" nothing of it changes.
   - A message that can be of the patient who has the number never closes the question about the other person. Two children born on one day,
-    who share a name or not, and a father and a son of one name are asked about until you answer.
+    who share a name or not, and a father and a son of one name are asked about until you answer. Only a refused message that leaves out
+    the given name or the birth date is put right by one that states both and differs from it in nothing.
 - When you discard a message, the next one goes on and is judged by itself. A merge behind the discarded message is never applied
   without you: it is parked as `merge-behind-discarded` once it is next.
 - A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right, and with a given name and a birth date

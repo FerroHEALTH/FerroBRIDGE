@@ -325,11 +325,16 @@ impl Ward {
         Err("no entry of the intake".into())
     }
 
-    /// Sends the result `count` of `given`, who was born on the day of the twins.
+    /// Sends the result `count` of `given`, who was born on the day of the twins, to a face that maps
+    /// results.
     async fn result(&self, count: u8, given: &str) -> Result<String, Box<dyn Error>> {
         let result = String::from_utf8(super::handed_on::result(count, (given, "19920304"))?)?;
         let result = result.replace("|LAB|NORTHLAB|", "|ADT|NORTHLAB|");
-        self.desk.running.send(result.as_bytes()).await
+        let result = result.replace("|19920304|M", "|19920304|F");
+        let face = self.desk.replica().await?;
+        let ack = face.send(result.as_bytes()).await;
+        face.stop().await?;
+        ack
     }
 
     /// Has the data steward `answer`, and the bridge send what is kept there again.
@@ -710,6 +715,7 @@ async fn a_twin_answers_nothing_about_the_other_one() -> Result<(), Box<dyn Erro
             let held = ward.result(1, second).await?;
             assert_eq!(Some("AE"), code(&held), "{of}: {held}");
             assert!(held.contains("Same patient?"), "{of}: {held}");
+            assert_eq!(0, ward.desk.running.contributions().await, "{of}");
 
             ward.tell(answer).await?;
             if answer == Answer::Another {
@@ -718,6 +724,13 @@ async fn a_twin_answers_nothing_about_the_other_one() -> Result<(), Box<dyn Erro
                 assert!(ward.kept().await? > 0, "{of}: their record is kept");
                 let held = ward.result(2, second).await?;
                 assert_eq!(Some("AE"), code(&held), "{of}: {held}");
+                assert!(held.contains("Same patient?"), "{of}: {held}");
+                assert_eq!(0, ward.desk.running.contributions().await, "{of}");
+            } else {
+                assert!(ward.index.was_sent(second, false), "{of}: it is stored");
+                let sent_again = ward.result(1, second).await?;
+                assert_eq!(Some("AA"), code(&sent_again), "{of}: {sent_again}");
+                assert_eq!(1, ward.desk.running.contributions().await, "{of}");
             }
             assert!(
                 !ward.index.was_sent(second, true),
