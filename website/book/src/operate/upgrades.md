@@ -121,6 +121,8 @@ than it did then, nothing more is stored: the answer is `AE`, and the queue list
   a file that does not convert to ADL 2.
 - [`If-None-Exist` on a person](#if-none-exist-on-a-person-0046): 0.0.46 looks at the header, or
   refuses it.
+- [Questions about a number that closed by themselves](#questions-about-a-number-that-closed-by-themselves-0052): look
+  through them, since a message of one twin could close the question about the other.
 - [Documents marked inactive](#documents-marked-inactive-0052): count them **before** the upgrade, and take back by hand what the
   outgoing feed sent of them.
 - [Allergies that are missing in a record](#allergies-that-are-missing-in-a-record-0052): entries of the failures queue that
@@ -243,6 +245,28 @@ earlier release sent that version as current. So a receiver keeps it as current 
    after the first with `422`. A laboratory that later takes back a whole report you stored this way is answered `AE`.
 
 The incremental OMOP load acts on new versions alone too. A batch `etl run` takes the rows out, under `[etl] deletions`.
+
+### Questions about a number that closed by themselves (0.0.52)
+
+In 0.0.50 and 0.0.51 a message of the patient who has a number could close the question about somebody else under it, such as a
+twin or another person with the same given name. The bridge then deleted what it held of that person, and stored their
+results in the record of the patient who has the number. 0.0.52 no longer does so, and changes nothing of what is stored.
+
+1. Open the failures queue, choose the lane `inbound` and the tab *Resolved*. Take each entry whose history says "a later
+   message about the same patient corrected it".
+   Take also each one that was open longer than `[inbound] parked_body_retention` (7 days unless set) and whose history then says
+   "applied": its message was cleared, and the next message of the patient who has the number closed it.
+2. Compare it with the source. A real correction has the same sentence, and needs nothing.
+3. For another person: have their registration sent again under a number of their own. Look in the record of the patient who
+   has the number for what came in for that person since the entry began, and correct both records together with a clinician.
+
+After the upgrade an entry that is still open and whose message was cleared reads `number-still-in-question`. Look whose number it
+is, have sent again what the entry says, and dismiss it. Nothing else closes it.
+
+From 0.0.52 on, results under a number are still compared strictly after you dismiss the question whose it is (#3908). Open the dismissed
+entry again once the other person has a number of their own, and choose *Other has own number*, or *They were one patient* when the two were
+one all the time. Until then results without a name are held, those of the first patient too. A question that you dismissed in an earlier
+release holds nothing: make sure that the second person has a number of their own.
 
 ### FerroPIX decides whose a number is (0.0.52)
 
