@@ -525,32 +525,43 @@ async fn an_answer_here_never_takes_the_death_out() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-/// A father and a son of one name: the father dies, and his message comes under the number of the
-/// son. A message of the son says nothing about the father, whether it is beyond doubt of the son or
-/// leaves out the sex and waits. The question stays, and so does the death it tells of.
+/// A father and a son of one name, and a message of the father under the number of the son. What
+/// comes of the son says nothing about the father, whether it is beyond doubt of the son, says that
+/// the son died too, or leaves out the sex and waits. The question about the father stays.
 #[tokio::test]
 async fn a_son_of_the_same_name_answers_nothing_about_his_father() -> Result<(), Box<dyn Error>> {
     const FATHER: (&str, &str) = ("Sam", "19510723|M");
-    for (son, waiting) in [
-        (SAM, Value::Null),
+    let waits = json!({"messages": 1, "deaths": 0, "merges": 0});
+    for (son, died, asked, waiting) in [
+        (SAM, "", "waits-for-the-patient-index", Value::Null),
+        (SAM, "|Y", "death-waits-for-the-patient-index", Value::Null),
         (
-            ("Sam", "19800214"),
-            json!({"messages": 1, "deaths": 0, "merges": 0}),
+            ("Sam", "19800214|"),
+            "",
+            "waits-for-the-patient-index",
+            waits,
         ),
     ] {
         let Some(ward) = Ward::open(true).await? else {
             return Ok(());
         };
-        ward.takes("A31", 10, FATHER, "|Y").await?;
-        assert_eq!(vec!["waits-for-the-patient-index"], ward.parked().await?);
-        ward.takes("A31", 20, son, "").await?;
-        let asked = vec!["waits-for-the-patient-index"];
-        assert_eq!(asked, ward.parked().await?, "{son:?}: still asked");
-        assert_eq!(waiting, ward.behind().await?, "{son:?}: what waits");
-        assert_eq!((String::from("Sam"), false), ward.index.holds(), "{son:?}");
+        let of = format!("{son:?}, {died}");
+        for (minute, person) in [(10, FATHER), (20, son)] {
+            // What the face answers while it asks is another case's.
+            let message = adt("A31", minute, person, died);
+            let ack = ward.desk.running.send(message.as_bytes()).await?;
+            assert!(ack.contains("MSA|A"), "{of}: {ack}");
+            ward.work().await?;
+            assert_eq!(vec![asked], ward.parked().await?, "{of}: {minute}");
+        }
+        let is_dead = !died.is_empty();
+        let born = ward.index.with(|held| held.patient["birthDate"].clone());
+        assert_eq!(json!("1980-02-14"), born, "{of}: the son is there");
+        assert_eq!((String::from("Sam"), is_dead), ward.index.holds(), "{of}");
+        assert_eq!(waiting, ward.behind().await?, "{of}: what waits");
 
         ward.answers(Answer::Another).await?;
-        ward.ends_with("Sam", false, &format!("{son:?}")).await?;
+        ward.ends_with("Sam", is_dead, &of).await?;
         ward.desk.running.stop().await?;
     }
     Ok(())
