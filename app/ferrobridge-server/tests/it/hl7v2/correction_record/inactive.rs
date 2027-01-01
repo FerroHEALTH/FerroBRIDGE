@@ -111,17 +111,15 @@ async fn a_whole_withdrawal_leaves_what_somebody_else_wrote_in_a_report_marked_i
 #[tokio::test]
 async fn a_whole_withdrawal_leaves_a_report_somebody_else_stored_before_it_was_marked()
 -> Result<(), Box<dyn Error>> {
-    for earlier in ["532", "800"] {
-        let Some(laboratory) = Laboratory::open().await? else {
-            return Ok(());
-        };
-        laboratory.accepted(PANEL).await?;
-        laboratory.written_by_hand(earlier).await?;
-        laboratory.written_by_hand("800").await?;
-        let before = laboratory.as_stored().await?;
-        laboratory.refused(WHOLE, INACTIVE).await?;
-        assert_eq!(before, laboratory.as_stored().await?, "after {earlier}");
-    }
+    let Some(laboratory) = Laboratory::open().await? else {
+        return Ok(());
+    };
+    laboratory.accepted(PANEL).await?;
+    laboratory.written_by_hand("532").await?;
+    laboratory.written_by_hand("800").await?;
+    let before = laboratory.as_stored().await?;
+    laboratory.refused(WHOLE, INACTIVE).await?;
+    assert_eq!(before, laboratory.as_stored().await?, "nothing is changed");
     Ok(())
 }
 
@@ -170,7 +168,8 @@ async fn a_report_marked_inactive_goes_out_as_no_report_and_as_no_result()
 }
 
 /// The queries of the upgrade page count and list the compositions that are marked, and one that is
-/// stored once more as inactive gets a new version, which is what has the outgoing feed act.
+/// stored as complete and then as inactive again is listed with its new version, which is what has
+/// the outgoing feed act.
 #[tokio::test]
 async fn the_queries_of_the_upgrade_page_find_a_report_marked_inactive()
 -> Result<(), Box<dyn Error>> {
@@ -196,7 +195,7 @@ async fn the_queries_of_the_upgrade_page_find_a_report_marked_inactive()
     laboratory.accepted(PANEL).await?;
     assert_eq!(vec![json!([0])], laboratory.rows(count).await?);
     assert_eq!(Vec::<Value>::new(), laboratory.rows(list).await?);
-    for version in ["::2", "::3"] {
+    for version in ["::2", "::4"] {
         laboratory.written_by_hand("800").await?;
         assert_eq!(vec![json!([1])], laboratory.rows(count).await?);
         let listed = laboratory.rows(list).await?;
@@ -205,6 +204,8 @@ async fn the_queries_of_the_upgrade_page_find_a_report_marked_inactive()
         };
         let uid = row[1].as_str().ok_or("a version")?;
         assert!(uid.ends_with(version), "{uid}");
+        laboratory.written_by_hand("532").await?;
+        assert_eq!(vec![json!([0])], laboratory.rows(count).await?);
     }
     Ok(())
 }

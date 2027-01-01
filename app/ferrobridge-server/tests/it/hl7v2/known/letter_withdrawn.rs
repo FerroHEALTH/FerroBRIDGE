@@ -509,9 +509,7 @@ async fn a_cancelled_letter_that_is_marked_inactive_leaves_the_record() -> Resul
     };
     let (code, errors) = record.answered(&letter("M-1", "LA", "AV")).await?;
     assert_eq!("AA", code, "{errors:?}");
-    record
-        .stored_as(("Seen today.", "Seen today."), "800")
-        .await?;
+    record.stored_as((SAID[0], SAID[0]), "800").await?;
     assert_eq!(StatusCode::NOT_FOUND, record.given(NUMBER).await?);
     let (code, errors) = record.answered(&later(&letter("M-2", "LA", "CA"))).await?;
     assert_eq!("AA", code, "{errors:?}");

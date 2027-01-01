@@ -525,10 +525,11 @@ async fn a_version_marked_inactive_is_retracted_and_goes_out_again_once_complete
     Ok(())
 }
 
-/// The upgrade page says to store a document once more as inactive when an earlier release sent its
-/// inactive version as a current one.
+/// The upgrade page says to store a document as complete and then as inactive again when an earlier
+/// release sent its inactive version as a current one.
 #[tokio::test]
-async fn a_version_stored_once_more_as_inactive_is_retracted() -> Result<(), Box<dyn Error>> {
+async fn a_version_stored_as_complete_and_as_inactive_again_is_retracted()
+-> Result<(), Box<dyn Error>> {
     let harness = harness().await;
     let id = create_one(&harness).await?;
     let composition = harness.composition();
@@ -542,24 +543,30 @@ async fn a_version_stored_once_more_as_inactive_is_retracted() -> Result<(), Box
     assert!(!lane.recorded().await?.is_empty(), "the receiver holds it");
     lane.harness.cdr.reset().await;
     let third = VERSION_TWO.replace("::2", "::3");
+    let fourth = VERSION_TWO.replace("::2", "::4");
+    mount_read(&lane.harness.cdr, &third, &composition).await;
+    lane.outbound.process(&event(2, "251", false)?).await?;
+    lane.commit().await?;
+    lane.harness.cdr.reset().await;
     let inactive = super::drafts::INACTIVE;
-    super::drafts::mount_draft(&lane.harness, &third, inactive, &composition).await;
+    super::drafts::mount_draft(&lane.harness, &fourth, inactive, &composition).await;
     mount_versions(
         &lane.harness.cdr,
         &[
             (VERSION_ONE, COMPLETE),
             (VERSION_TWO, inactive),
-            (&third, inactive),
+            (&third, COMPLETE),
+            (&fourth, inactive),
         ],
     )
     .await;
-    lane.outbound.process(&event(2, "251", false)?).await?;
+    lane.outbound.process(&event(3, "251", false)?).await?;
     lane.commit().await?;
     assert!(lane.recorded().await?.is_empty(), "the record forgets it");
     let received = bundles(&lane.endpoint).await;
     let sent: Vec<_> = received.iter().map(requests).collect();
-    let of = |method: &str| vec![(method.to_owned(), format!("Condition/{id}"))];
-    assert_eq!(vec![of("PUT"), of("DELETE")], sent);
+    let retracted = vec![("DELETE".to_owned(), format!("Condition/{id}"))];
+    assert_eq!(Some(&retracted), sent.last(), "{sent:?}");
     Ok(())
 }
 

@@ -234,8 +234,10 @@ earlier release sent that version as current. So a receiver keeps it as current 
    ```
 
    `refs` are the resources the receiver holds.
-2. Have each of these stored once more as `inactive`, in the application or the CDR, after the upgrade. The feed then sends the
-   `DELETE`. Or remove the resources at the receiver by hand.
+2. Remove those resources at the receiver by hand. Or have each document stored as `complete` and then as `inactive` again,
+   in the application or the CDR, after the upgrade: the feed then sends the `DELETE`. In between, the document goes out as
+   current everywhere. FerroEHR refuses a second `inactive` version right after the first with `422`. A laboratory that
+   later takes back a whole report you stored this way is answered `AE`.
 
 The incremental OMOP load acts on new versions alone too. A batch `etl run` takes the rows out, under `[etl] deletions`.
 

@@ -9,8 +9,16 @@ use serde_json::{Value, json};
 
 use super::{ADMITTED, Adt, Hospital, accepted};
 
-/// Stores the visit of `hospital` again by hand with half an addition, in the lifecycle `state`.
-async fn saved(hospital: &Hospital, state: &str) -> Result<(), Box<dyn Error>> {
+/// What a clinician adds to the visit.
+const ADDED: &str = "half an addit";
+
+/// Stores the visit of `hospital` again by hand in the lifecycle `state`, at the `location` when
+/// there is one.
+async fn saved(
+    hospital: &Hospital,
+    state: &str,
+    location: Option<&str>,
+) -> Result<(), Box<dyn Error>> {
     let (_, opened) = hospital.visit().await?;
     let uid = opened["uid"]["value"].as_str().ok_or("a uid")?;
     let container = uid.split("::").next().ok_or("a container")?;
@@ -27,7 +35,9 @@ async fn saved(hospital: &Hospital, state: &str) -> Result<(), Box<dyn Error>> {
     let ehr = ehrs["rows"][0][0].as_str().ok_or("an EHR")?;
     let mut draft = opened.clone();
     draft.as_object_mut().ok_or("an object")?.remove("uid");
-    draft["context"]["location"] = json!("half an addit");
+    if let Some(location) = location {
+        draft["context"]["location"] = json!(location);
+    }
     let saved = http
         .put(format!("{base}/ehr/{ehr}/composition/{container}"))
         .header("If-Match", format!("\"{uid}\""))
@@ -53,7 +63,7 @@ async fn a_message_about_a_visit_somebody_is_writing_changes_nothing() -> Result
         return Ok(());
     };
     accepted(&hospital.send(ADMITTED).await?);
-    saved(&hospital, "553").await?;
+    saved(&hospital, "553", Some(ADDED)).await?;
 
     for (event, control, recorded) in [
         ("A08", "ADT-2", "1000"),
@@ -73,7 +83,7 @@ async fn a_message_about_a_visit_somebody_is_writing_changes_nothing() -> Result
     }
     let (version, standing) = hospital.visit().await?;
     assert_eq!("2", version, "the draft is the latest version still");
-    assert_eq!(json!("half an addit"), standing["context"]["location"]);
+    assert_eq!(json!(ADDED), standing["context"]["location"]);
     hospital.serving.stop().await
 }
 
@@ -87,7 +97,7 @@ async fn a_visit_marked_inactive_is_deleted_by_its_cancel_and_changed_by_nothing
         return Ok(());
     };
     accepted(&hospital.send(ADMITTED).await?);
-    saved(&hospital, "800").await?;
+    saved(&hospital, "800", None).await?;
     let of = |event, control, recorded| Adt {
         event,
         control,
@@ -109,5 +119,28 @@ async fn a_visit_marked_inactive_is_deleted_by_its_cancel_and_changed_by_nothing
         .json()
         .await?;
     assert_eq!(json!([]), held["rows"], "{held}");
+    hospital.serving.stop().await
+}
+
+/// What a clinician wrote would go with the visit, so its cancel is left to a person.
+#[tokio::test]
+async fn a_visit_that_somebody_changed_and_marked_inactive_outlives_its_cancel()
+-> Result<(), Box<dyn Error>> {
+    let Some(hospital) = Hospital::open().await? else {
+        return Ok(());
+    };
+    accepted(&hospital.send(ADMITTED).await?);
+    saved(&hospital, "800", Some(ADDED)).await?;
+    let cancel = Adt {
+        event: "A11",
+        control: "ADT-2",
+        recorded: "1020",
+        ..ADMITTED
+    };
+    let (code, ack) = hospital.send(cancel).await?;
+    assert_eq!("AE", code, "{ack}");
+    let (version, standing) = hospital.visit().await?;
+    assert_eq!("2", version, "nothing is changed");
+    assert_eq!(json!(ADDED), standing["context"]["location"]);
     hospital.serving.stop().await
 }

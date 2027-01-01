@@ -744,12 +744,12 @@ under Failures with the reason `marked-inactive`. A composition in the wrong rec
 while it is `inactive`. When the content holds after all, store it again as a `complete` version,
 and send the change again.
 
-A message that takes the whole composition back goes through: the composition is deleted, so the
-value cannot go out again later. For a laboratory report the bridge looks at two versions first: the
-inactive one has to say the same as the one right before it, and that one has to be the bridge's own.
-Otherwise the message is answered `AE` too, because the deletion could take along what somebody else
-wrote. So it is when somebody stored the report in between, without a change or as `inactive` a second
-time. A visit and a letter are deleted without that look.
+A message that takes back a whole laboratory report, a visit or a letter goes through: the composition
+is deleted, so the value cannot go out again later. For a report and a visit the bridge looks at two
+versions first: the inactive one has to say the same as the one right before it, and that one has to be
+the bridge's own. Otherwise the message is answered `AE`, because the deletion could take along what
+somebody else wrote. So it is when somebody stored the report in between, also without a change. A letter
+is deleted without that look, and the sender is told when somebody else had changed it.
 
 Which version each way out gives is FerroBRIDGE's own design.
 
