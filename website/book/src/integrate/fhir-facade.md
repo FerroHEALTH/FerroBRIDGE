@@ -711,7 +711,17 @@ With a draft, one query more finds the versions below the drafts, and one for
 each declaration reads those that are given. A search that meets more than 500
 drafts says so; name a patient to have each one looked at.
 
-An `inactive` version was finished once and is no draft, so it goes out as it is.
+**An `inactive` composition goes out as nothing.** openEHR uses the state for content that
+is no longer valid for use (RM development, Common, 6.3.1.2). The older
+versions below it are not given in its place: a read, and a vread of that version,
+answer `404` with the issue code `suppressed` and the reason, a search, a summary, a list of
+documents and the OMOP load count it among what they leave out, and an outgoing feed
+takes back what it sent, as after a deletion. Once a later version is `complete`
+again, that version goes out. R4 has no status that fits: `entered-in-error` says that
+the document was made in error, and `superseded` that another one took its place. A
+step (`ACTION`) in an inactive composition still counts for the status of the plan it
+belongs to, because it was done.
+
 Which version each way out gives is FerroBRIDGE's own design.
 
 ## Provenance

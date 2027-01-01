@@ -44,6 +44,9 @@ use super::stub::version_mock;
 /// The lifecycle state of a draft that was given up.
 const ABANDONED: &str = "801";
 
+/// The lifecycle state of a version whose content is no longer valid for use.
+pub(super) const INACTIVE: &str = "800";
+
 /// The third version of the composition.
 const VERSION_THREE: &str = "8849182c-82ad-4088-a07f-48ead4180515::ferrobridge.test::3";
 
@@ -245,13 +248,48 @@ async fn a_version_in_a_state_openehr_does_not_define_is_no_answer() -> Result<(
 }
 
 #[tokio::test]
-async fn an_inactive_version_is_no_draft() -> Result<(), Box<dyn Error>> {
-    // RM Common, the version lifecycle: `inactive` is reached from `complete`.
+async fn an_inactive_version_is_given_as_nothing_and_says_why() -> Result<(), Box<dyn Error>> {
+    // openEHR RM development Common, §Abandoned and Inactive States: "no longer valid for use".
     let harness = harness().await;
     let id = create_one(&harness).await?;
-    mount_draft(&harness, VERSION_ONE, "800", &harness.composition()).await;
+    mount_draft(&harness, VERSION_TWO, INACTIVE, &harness.composition()).await;
+    mount_version_read(&harness.cdr, VERSION_ONE, &harness.composition()).await;
+    mount_versions(
+        &harness.cdr,
+        &[(VERSION_ONE, COMPLETE), (VERSION_TWO, INACTIVE)],
+    )
+    .await;
+    mount_history(&harness.cdr, &[VERSION_ONE, VERSION_TWO], COMMITTED).await;
+    for path in [
+        format!("/fhir/Condition/{id}"),
+        format!("/fhir/Condition/{id}/_history/2"),
+    ] {
+        let (status, body) = get(&harness, &path).await?;
+        assert_eq!(StatusCode::NOT_FOUND, status, "{path}: {body}");
+        let issue = first_issue(&body);
+        assert_eq!(Some("suppressed"), issue["code"].as_str(), "{path}: {body}");
+        assert!(
+            issue["diagnostics"]
+                .as_str()
+                .is_some_and(|text| text.contains("no longer valid for use")),
+            "{path}: {body}"
+        );
+        assert!(
+            !body.to_string().contains("Synthetic problem one"),
+            "{body}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_version_that_is_complete_again_after_an_inactive_one_is_given()
+-> Result<(), Box<dyn Error>> {
+    let harness = harness().await;
+    let id = create_one(&harness).await?;
+    mount_draft(&harness, VERSION_THREE, COMPLETE, &harness.composition()).await;
     let (status, body) = get(&harness, &format!("/fhir/Condition/{id}")).await?;
     assert_eq!(StatusCode::OK, status, "{body}");
-    assert_eq!(Some(id.as_str()), body["id"].as_str(), "{body}");
+    assert_eq!(Some("3"), body["meta"]["versionId"].as_str(), "{body}");
     Ok(())
 }

@@ -31,6 +31,7 @@ use super::result_set;
 use super::row;
 use super::searching;
 use super::stated_row;
+use crate::facade::drafts::INACTIVE;
 
 /// Answers the query that names versions with `rows`.
 #[expect(
@@ -155,6 +156,36 @@ async fn the_finished_version_answers_only_the_criteria_it_meets() -> Result<(),
     let text = asked["q"].as_str().unwrap_or_default();
     assert!(text.contains("e/ehr_id/value ="), "{text}");
     assert!(!text.contains("n0"), "{text}");
+    Ok(())
+}
+
+/// Neither an inactive version nor the complete one below it is given.
+#[tokio::test]
+async fn an_inactive_version_is_left_out_and_counted() -> Result<(), Box<dyn Error>> {
+    let harness = searching().await;
+    let other = format!("{OTHER_CONTAINER}::ferrobridge.test::1");
+    let inactive = stated_row(VERSION_TWO, &harness.composition(), INACTIVE);
+    mount_versions(
+        &harness.cdr,
+        &[(VERSION_ONE, COMPLETE), (VERSION_TWO, INACTIVE)],
+    )
+    .await;
+    mount_rows(
+        &harness.cdr,
+        &[inactive, row(&other, &harness.composition())],
+    )
+    .await;
+    let (status, body) = get(&harness, "Condition?patient=p-1").await?;
+    assert_eq!(StatusCode::OK, status, "{body}");
+    assert_eq!(1, matches(&body).len(), "{body}");
+    assert_eq!(Some(1), body["total"].as_u64(), "{body}");
+    assert!(
+        said(&body)
+            .iter()
+            .any(|text| text.starts_with("1 compositions")
+                && text.contains("no longer valid for use")),
+        "{body}"
+    );
     Ok(())
 }
 

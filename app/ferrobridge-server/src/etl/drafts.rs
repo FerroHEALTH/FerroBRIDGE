@@ -18,15 +18,14 @@ use crate::aql::state::STATE_COLUMN;
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::DraftError;
 use crate::cdr::drafts::finished_below;
-use crate::cdr::drafts::is_draft_code;
+use crate::cdr::drafts::is_withheld_code;
 use crate::cdr::query::PageSize;
 use crate::config::DeletionPolicy;
 use crate::etl::RunError;
 use crate::etl::report::RunReport;
 
-/// The reason a draft is counted under among what a load left out.
-pub(crate) const REASON: &str =
-    "a draft its author has not finished, with no finished version below it";
+/// The reason a draft and an inactive version are counted under among what a load left out.
+pub(crate) const REASON: &str = "a draft its author has not finished, with no finished version below it, or a version marked as no longer valid for use (openEHR inactive)";
 
 /// How many versions one query names.
 // NOTE: no specification governs this: our own design; a bound keeps one `MATCHES` list of a size
@@ -36,7 +35,7 @@ const NAMED: usize = 100;
 /// One row of a checked query.
 type Row = Vec<serde_json::Value>;
 
-/// Returns the version `row` of `query` comes from when it is a draft.
+/// Returns the version `row` of `query` comes from when it is a draft or inactive.
 ///
 /// # Errors
 ///
@@ -50,7 +49,7 @@ pub(super) fn draft_of(
         .column(STATE_COLUMN)
         .and_then(|column| row.get(column))
         .and_then(serde_json::Value::as_str)
-        .and_then(is_draft_code)
+        .and_then(is_withheld_code)
         .ok_or(DraftError::Row {
             column: "lifecycle state",
         })?;

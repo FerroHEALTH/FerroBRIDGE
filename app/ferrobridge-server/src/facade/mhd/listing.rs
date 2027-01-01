@@ -22,7 +22,7 @@ use crate::cdr::CdrClient;
 use crate::cdr::drafts::Given;
 use crate::cdr::drafts::bound;
 use crate::cdr::drafts::finished_below;
-use crate::cdr::drafts::is_draft_code;
+use crate::cdr::drafts::is_withheld_code;
 use crate::cdr::ids::EhrId;
 use crate::cdr::query::PageSize;
 use crate::facade::Facade;
@@ -54,13 +54,14 @@ WHERE e/ehr_id/value = $ehr_id AND c/archetype_details/template_id/value = $temp
 AND v/uid/value MATCHES ";
 
 /// Every version of a composition of one template one CONTRIBUTION committed
-/// that is no draft, in whichever EHR.
+/// that is no draft and not inactive, in whichever EHR.
 const BY_CONTRIBUTION: &str = "SELECT e/ehr_id/value, v/uid/value AS version_uid, v/contribution/id/value, \
 v/commit_audit/time_committed/value, v/commit_audit/system_id, c \
 FROM EHR e CONTAINS VERSION v[ALL_VERSIONS] CONTAINS COMPOSITION c \
 WHERE v/contribution/id/value = $contribution AND c/archetype_details/template_id/value = $template_id \
 AND v/lifecycle_state/defining_code/code_string != '553' \
 AND v/lifecycle_state/defining_code/code_string != '801' \
+AND v/lifecycle_state/defining_code/code_string != '800' \
 ORDER BY v/uid/value";
 
 /// The position of the lifecycle state in a row of [`BY_EHR`].
@@ -152,7 +153,7 @@ pub(super) async fn in_ehr(
                 .get(STATE)
                 .and_then(serde_json::Value::as_str)
                 .ok_or_else(|| malformed(position, "version_state"))?;
-            if is_draft_code(state) == Some(true) {
+            if is_withheld_code(state) == Some(true) {
                 drafts.push(version_of(row, position)?);
             } else {
                 listed.push(reader.read(row, position).await?);
@@ -174,7 +175,7 @@ pub(super) async fn in_ehr(
     }
     if unfinished > 0 {
         left_out.push(format!(
-            "{unfinished} documents are not given: each is a draft its author has not finished (openEHR VERSION.lifecycle_state), with no finished version below it"
+            "{unfinished} documents are not given: each is a draft its author has not finished (openEHR VERSION.lifecycle_state), with no finished version below it, or marked as no longer valid for use (inactive)"
         ));
     }
     Ok(listed)
@@ -338,7 +339,7 @@ mod tests {
 
     #[test]
     fn a_listing_of_a_contribution_leaves_every_draft_out() {
-        for state in crate::cdr::drafts::DRAFT {
+        for state in crate::cdr::drafts::WITHHELD {
             let clause = format!("code_string != '{}'", state.code());
             assert!(BY_CONTRIBUTION.contains(&clause), "{BY_CONTRIBUTION}");
         }

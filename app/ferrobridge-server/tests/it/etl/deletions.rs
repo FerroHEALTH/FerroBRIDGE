@@ -308,6 +308,41 @@ async fn a_draft_is_never_loaded_and_the_finished_version_below_it_is() -> Resul
     Ok(())
 }
 
+/// openEHR RM development Common, §Abandoned and Inactive States; what a load does with an inactive
+/// version is our own design (#3867).
+#[tokio::test]
+async fn the_rows_of_a_composition_marked_inactive_are_removed_and_it_is_counted()
+-> Result<(), Box<dyn Error>> {
+    if !containers::e2e_enabled() {
+        return Ok(());
+    }
+    let mut harness = loaded_then_third_missing().await?;
+    assert_ne!(0, third_rows(&harness).await?);
+    let (one, two) = (
+        format!("{}::ferrobridge.test::1", COMPOSITIONS_UIDS[2]),
+        format!("{}::ferrobridge.test::2", COMPOSITIONS_UIDS[2]),
+    );
+    let mut inactive = draft_row(2);
+    inactive[4] = "800".into();
+    query_answers(
+        &harness.cdr,
+        vec![composition_row(0), composition_row(1), inactive],
+    )
+    .await;
+    versions(&harness.cdr, &[(&one, "532"), (&two, "800")]).await;
+    let report = run_under(&mut harness, DeletionPolicy::Remove, "run-2").await??;
+    assert_eq!(1, report.deletions.removed.len(), "{report}");
+    assert_eq!(0, third_rows(&harness).await?);
+    assert!(
+        report
+            .left_out
+            .keys()
+            .any(|reason| reason.contains("no longer valid for use")),
+        "{report}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn the_rows_of_a_draft_an_earlier_run_loaded_are_removed() -> Result<(), Box<dyn Error>> {
     if !containers::e2e_enabled() {

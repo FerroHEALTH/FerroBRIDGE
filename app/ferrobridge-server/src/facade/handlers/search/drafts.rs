@@ -24,7 +24,7 @@ use openehr_term::codes::VersionLifecycleState;
 
 use crate::cdr::CdrClient;
 use crate::cdr::drafts::finished_below;
-use crate::cdr::drafts::is_draft;
+use crate::cdr::drafts::is_withheld;
 use crate::facade::draft;
 use crate::facade::handlers::search::Plan;
 use crate::facade::handlers::search::malformed_row;
@@ -51,7 +51,7 @@ pub(super) struct Met {
     /// The drafts with no finished version below them that are given as
     /// such.
     preliminary: BTreeSet<String>,
-    /// The others with none.
+    /// The others with none, and the inactive versions.
     held_back: BTreeSet<String>,
     /// Whether a declaration met more than [`MOST`].
     more: bool,
@@ -76,7 +76,7 @@ impl Met {
         }
         if !self.held_back.is_empty() {
             issues.push(Issue::information(IssueType::Suppressed).diagnosing(format!(
-                "{} compositions this search reads are drafts with no finished version: nothing in them is given as {resource_type}",
+                "{} compositions this search reads are drafts with no finished version, or marked as no longer valid for use (openEHR inactive): nothing in them is given as {resource_type}",
                 self.held_back.len()
             )));
         }
@@ -125,7 +125,7 @@ pub(super) fn apart(
             .get(aql::drafts::STATE)
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| malformed_row(position, "version_state"))?;
-        match VersionLifecycleState::from_code(code).filter(|state| is_draft(*state)) {
+        match VersionLifecycleState::from_code(code).filter(|state| is_withheld(*state)) {
             Some(state) => drafts.push((named_by(&row, position)?.1, state)),
             None => finished.push((position, row)),
         }

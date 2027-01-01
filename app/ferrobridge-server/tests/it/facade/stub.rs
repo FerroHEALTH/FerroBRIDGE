@@ -112,7 +112,7 @@ pub(crate) fn asks_for_drafts(request: &wiremock::Request) -> bool {
         .ok()
         .and_then(|body| {
             body["q"].as_str().map(|text| {
-                text.contains(" AS draft_uid") || text.contains("MATCHES {'553', '801'}")
+                text.contains(" AS draft_uid") || text.contains("MATCHES {'553', '801', '800'}")
             })
         })
         .unwrap_or(false)

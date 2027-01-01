@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Cadasto B.V.
 // SPDX-License-Identifier: BUSL-1.1
 
-//! How a draft leaves the facade when no finished version stands below it.
+//! How a draft leaves the facade when no finished version stands below it, and that an inactive
+//! version does not.
 //!
 //! [`crate::cdr::drafts`] says which version is given. An `incomplete` draft
 //! with nothing finished below it goes out only as a type whose R4 `status` has
@@ -14,8 +15,16 @@
 //! (<https://hl7.org/fhir/R4/valueset-request-status.html>,
 //! <https://hl7.org/fhir/R4/valueset-medicationrequest-status.html>). Any other
 //! type has no word for it, so the resource is held back and named, and so is
-//! every resource of an `abandoned` draft. No specification maps the openEHR
-//! lifecycle state: our own design.
+//! every resource of an `abandoned` draft.
+//!
+//! An `inactive` version goes out as no type. Its content is "informationally
+//! valid" and "no longer valid for use" (openEHR RM development Common,
+//! §Abandoned and Inactive States). R4 has no status that says so:
+//! `entered-in-error` calls it "originally created/issued in error"
+//! (<https://hl7.org/fhir/R4/valueset-composition-status.html>), and
+//! `superseded` names a `DocumentReference` "superseded by another reference"
+//! (<https://hl7.org/fhir/R4/valueset-document-reference-status.html>). No
+//! specification maps the openEHR lifecycle state: our own design.
 
 use fhir_types::codec::Object;
 use fhir_types::codec::Value;
@@ -64,10 +73,11 @@ pub(crate) fn has_code(resource_type: &str) -> bool {
 /// Whether a version in `state` goes out as a `resource_type`: a finished one
 /// does, and a draft its author is still writing when the type
 /// [`has_code`]. An `abandoned` one was given up, so nobody will finish it and
-/// such a code would promise that somebody does.
+/// such a code would promise that somebody does. The content of an `inactive` one is no longer
+/// valid for use.
 pub(crate) fn goes_out(resource_type: &str, state: VersionLifecycleState) -> bool {
     match state {
-        VersionLifecycleState::Abandoned => false,
+        VersionLifecycleState::Abandoned | VersionLifecycleState::Inactive => false,
         VersionLifecycleState::Incomplete => has_code(resource_type),
         _ => true,
     }
@@ -92,13 +102,18 @@ pub(crate) fn mark(body: &mut Object, resource_type: &str) {
     }
 }
 
-/// Returns the refusal of the resource `named`, which only a draft holds.
-pub(crate) fn unfinished(named: &str) -> Refused {
+/// Returns the refusal of the resource `named`, which only a draft or an inactive version holds,
+/// in `state`.
+pub(crate) fn unfinished(named: &str, state: VersionLifecycleState) -> Refused {
+    let why = if state == VersionLifecycleState::Inactive {
+        "is marked as no longer valid for use (openEHR VERSION.lifecycle_state inactive)"
+    } else {
+        "is a draft its author has not finished (openEHR VERSION.lifecycle_state incomplete or abandoned), and no finished version stands below it"
+    };
     Refused::new(
         StatusCode::NOT_FOUND,
-        Issue::error(IssueType::Suppressed).diagnosing(format!(
-            "{named} is not given: its composition is a draft its author has not finished (openEHR VERSION.lifecycle_state incomplete or abandoned), and no finished version stands below it"
-        )),
+        Issue::error(IssueType::Suppressed)
+            .diagnosing(format!("{named} is not given: its composition {why}")),
     )
 }
 
@@ -190,15 +205,16 @@ mod tests {
     }
 
     #[test]
-    fn a_draft_that_was_given_up_goes_out_as_nothing() {
+    fn a_draft_that_was_given_up_and_an_inactive_version_go_out_as_nothing() {
         // openEHR RM Common, the version lifecycle: `abandoned` is a draft that
         // "may lose relevance before it is ever completed".
         for resource_type in ["Composition", "DiagnosticReport", "Observation"] {
             assert!(goes_out(resource_type, VersionLifecycleState::Incomplete));
             assert!(!goes_out(resource_type, VersionLifecycleState::Abandoned));
-            assert!(goes_out(resource_type, VersionLifecycleState::Inactive));
+            assert!(!goes_out(resource_type, VersionLifecycleState::Inactive));
         }
         assert!(!goes_out("Condition", VersionLifecycleState::Incomplete));
+        assert!(!goes_out("Condition", VersionLifecycleState::Inactive));
         assert!(goes_out("Condition", VersionLifecycleState::Complete));
     }
 

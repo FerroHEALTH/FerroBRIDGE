@@ -340,7 +340,9 @@ fn an_entry_only_a_draft_holds_is_named_and_not_listed() -> Result<(), Box<dyn E
         named(&gathered)
     );
     assert_eq!(
-        vec!["2 entries are in a draft its author has not finished, and not in this summary."],
+        vec![
+            "2 entries are in a draft its author has not finished or a document marked as no longer valid for use, and not in this summary."
+        ],
         lines(&gathered.unplaced)
     );
     Ok(())

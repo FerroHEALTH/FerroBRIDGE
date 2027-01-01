@@ -512,9 +512,43 @@ async fn a_document_only_a_draft_holds_is_left_out_and_named() -> Result<(), Box
     let stored = composition(&harness, "ferrobridge_mhd.context");
     harness.cdr.reset().await;
     crate::support::mount_pseudonym(&harness.cdr, settings().subject.namespace()).await;
+    left_out(&harness, (&id, &stored), super::stub::INCOMPLETE).await
+}
+
+/// An inactive one is no longer valid for use (openEHR RM development Common, §Abandoned and
+/// Inactive States, #3867).
+#[tokio::test]
+async fn an_inactive_document_is_left_out_and_named() -> Result<(), Box<dyn Error>> {
+    let harness = responder().await?;
+    let (_, bundle) = get(
+        &harness,
+        &format!("/fhir/DocumentReference?patient={SUBJECT}"),
+    )
+    .await?;
+    let id = matched(&bundle)[0]["id"]
+        .as_str()
+        .ok_or("the description has an id")?
+        .to_owned();
+    let stored = composition(&harness, "ferrobridge_mhd.context");
+    harness.cdr.reset().await;
+    crate::support::mount_pseudonym(&harness.cdr, settings().subject.namespace()).await;
+    left_out(&harness, (&id, &stored), super::drafts::INACTIVE).await
+}
+
+/// Asserts that the document `id`, whose only version holds `stored` in the lifecycle `state`, is
+/// left out of each list and counted, and that a read of it is refused.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test's fixtures and wire assertions are JSON"
+)]
+async fn left_out(
+    harness: &Harness,
+    (id, stored): (&str, &serde_json::Value),
+    state: &str,
+) -> Result<(), Box<dyn Error>> {
     let drafted = serde_json::json!([
         EHR_ID, VERSION_ONE, CONTRIBUTION, "2026-09-15T09:00:00Z", SYSTEM_ID,
-        {"_type": "COMPOSITION"}, super::stub::INCOMPLETE
+        {"_type": "COMPOSITION"}, state
     ]);
     Mock::given(matchers::method("POST"))
         .and(matchers::path("/query/aql"))
@@ -524,9 +558,9 @@ async fn a_document_only_a_draft_holds_is_left_out_and_named() -> Result<(), Box
         )
         .mount(&harness.cdr)
         .await;
-    super::drafts::mount_draft(&harness, VERSION_ONE, super::stub::INCOMPLETE, &stored).await;
+    super::drafts::mount_draft(harness, VERSION_ONE, state, stored).await;
     for kind in ["DocumentReference", "List"] {
-        let (status, body) = get(&harness, &format!("/fhir/{kind}?patient={SUBJECT}")).await?;
+        let (status, body) = get(harness, &format!("/fhir/{kind}?patient={SUBJECT}")).await?;
         assert_eq!(StatusCode::OK, status, "{body}");
         assert!(matched(&body).is_empty(), "{body}");
         assert!(
@@ -536,7 +570,7 @@ async fn a_document_only_a_draft_holds_is_left_out_and_named() -> Result<(), Box
     }
     let sent = harness.received("POST", "/query/aql").await;
     assert_eq!(2, sent, "one query for each of the two searches");
-    let (status, body) = get(&harness, &format!("/fhir/DocumentReference/{id}")).await?;
+    let (status, body) = get(harness, &format!("/fhir/DocumentReference/{id}")).await?;
     assert_eq!(StatusCode::NOT_FOUND, status, "{body}");
     assert_eq!("suppressed", body["issue"][0]["code"], "{body}");
     Ok(())

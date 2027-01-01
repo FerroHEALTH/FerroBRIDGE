@@ -197,7 +197,9 @@ pub enum Why {
     /// so it is none the patient underwent.
     Planned,
     /// It stands in a draft its author has not finished, with no finished
-    /// version below it (RM Release-1.1.0 Common, §Version Lifecycle).
+    /// version below it (RM Release-1.1.0 Common, §Version Lifecycle), or in a
+    /// version marked `inactive` (RM development Common, §Abandoned and
+    /// Inactive States).
     Draft,
     /// It is a problem the record marks as refuted, so it is none of the
     /// patient's.
@@ -543,7 +545,7 @@ pub fn lines(unplaced: &[Unplaced]) -> Vec<String> {
     let drafts = count(&[Why::Draft]);
     if drafts > 0 {
         lines.push(format!(
-            "{} in a draft its author has not finished, and not in this summary.",
+            "{} in a draft its author has not finished or a document marked as no longer valid for use, and not in this summary.",
             counted(drafts, "entry is", "entries are")
         ));
     }
