@@ -562,9 +562,11 @@ export const en = {
             title: 'Results under this number can still be held',
             line: 'A result is stored only when it has the same first given name as the patient who has the number, and nothing else differs. The bridge asked whose the number is, and results of the other person can still come in under it.',
             own: 'Other has own number',
-            ownLine: 'Two persons: once the other one has a number of their own, choose “Other has own number”. Results without a name are then stored again.',
+            ownLine:
+                'Two persons: once the other one has a number of their own, choose “Other has own number”. Results without a name are then stored again.',
             one: 'They were one patient',
-            oneLine: 'One patient all the time: choose “They were one patient”. Results without a name are then stored again.',
+            oneLine:
+                'One patient all the time: choose “They were one patient”. Results without a name are then stored again.',
         },
         index: {
             again: 'The bridge sends it again by itself',

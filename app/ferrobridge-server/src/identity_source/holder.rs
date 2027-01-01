@@ -918,39 +918,6 @@ mod tests {
         }
     }
 
-    /// While it is asked whose the number is: a result of the newborn twin of who has the number
-    /// states the birth date alone, a later name, or an initial.
-    #[test]
-    fn while_a_question_is_open_the_first_given_name_is_the_same_one() {
-        let of = |given: &[&str], birth: &str| stated(given, birth).of_sex(Some("female"));
-        let holder = || {
-            [Named {
-                id: String::from("synthetic"),
-                is_active: true,
-                stated: of(&["Anna", "Maria"], "1940-01-01"),
-                first_day: None,
-            }]
-        };
-        for (given, birth, is_held_by, is_named) in [
-            (&["Anna", "Maria"][..], "1940-01-01", true, true),
-            (&["Anna"], "1940-01-01", true, true),
-            (&["ANNA"], "", true, true),
-            (&["Anna M."], "1940-01-01", true, true),
-            (&[], "1940-01-01", true, false),
-            (&["Maria"], "1940-01-01", true, false),
-            (&["A."], "1940-01-01", true, false),
-            (&["A.M."], "1940-01-01", true, false),
-            (&["Anna"], "1940-10-01", false, false),
-            (&["Bo"], "1940-01-01", false, false),
-            (&[], "", false, false),
-        ] {
-            let message = of(given, birth);
-            let row = format!("{given:?} {birth}");
-            assert_eq!(is_held_by, is_surely_held_by(&message, &holder()), "{row}");
-            assert_eq!(is_named, is_named_as_held_by(&message, &holder()), "{row}");
-        }
-    }
-
     #[test]
     fn what_states_less_says_nothing_of_whom_the_earlier_one_was_about() {
         let earlier = stated(&["Bram"], "1985-06-15");

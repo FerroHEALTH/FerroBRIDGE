@@ -574,9 +574,11 @@ export const nl: ConsoleMessages = {
             title: 'Uitslagen onder dit nummer kunnen nog worden tegengehouden',
             line: 'Een uitslag wordt alleen opgeslagen als de eerste voornaam dezelfde is als die van de patiënt met dit nummer, en verder niets verschilt. De bridge vroeg van wie het nummer is, en uitslagen van de andere persoon kunnen er nog onder binnenkomen.',
             own: 'Ander heeft eigen nummer',
-            ownLine: 'Twee personen: kies “Ander heeft eigen nummer” zodra de ander een eigen nummer heeft. Uitslagen zonder naam worden dan weer opgeslagen.',
+            ownLine:
+                'Twee personen: kies “Ander heeft eigen nummer” zodra de ander een eigen nummer heeft. Uitslagen zonder naam worden dan weer opgeslagen.',
             one: 'Het was één patiënt',
-            oneLine: 'Steeds één patiënt: kies “Het was één patiënt”. Uitslagen zonder naam worden dan weer opgeslagen.',
+            oneLine:
+                'Steeds één patiënt: kies “Het was één patiënt”. Uitslagen zonder naam worden dan weer opgeslagen.',
         },
         index: {
             again: 'De bridge verstuurt het vanzelf opnieuw',
