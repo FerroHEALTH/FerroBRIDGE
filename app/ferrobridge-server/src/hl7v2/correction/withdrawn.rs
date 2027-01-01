@@ -364,12 +364,26 @@ impl Settling<'_> {
     }
 
     /// Returns the nodes of each result that the composition of `report` keeps as entered in
-    /// error.
-    pub(super) fn in_error_of(&self, report: &Report) -> Vec<Vec<String>> {
+    /// error, those that `standing`, its last version, still has: a person can have taken the
+    /// result out.
+    pub(super) fn in_error_of(
+        &self,
+        report: &Report,
+        standing: Option<&crate::cdr::held::Stored>,
+    ) -> Vec<Vec<String>> {
         let rows = self.rows.iter();
-        rows.flat_map(|row| row.record.in_error((&report.kind, &report.id)))
-            .cloned()
-            .collect()
+        let mut kept = rows
+            .flat_map(|row| row.record.in_error((&report.kind, &report.id)))
+            .peekable();
+        let Some(standing) = standing.filter(|_| kept.peek().is_some()) else {
+            return Vec::new();
+        };
+        let stands = openehr_its::json::to_canonical_value(&standing.composition);
+        let left = kept.map(|nodes| {
+            let left = nodes.iter().filter(|uid| node(&stands, uid).is_some());
+            left.cloned().collect::<Vec<String>>()
+        });
+        left.filter(|nodes| !nodes.is_empty()).collect()
     }
 
     /// Returns the results `report` holds that the message takes back.
@@ -766,8 +780,9 @@ impl Settling<'_> {
             .filter(|place| self.is_emptied(reports, *place))
             .ok_or(Fault::Unclear)?;
         let nodes = report.results.iter().map(|stored| stored.nodes.clone());
+        let in_error = self.in_error_of(report, update.standing.as_deref());
         let part = Part {
-            nodes: nodes.chain(self.in_error_of(report)).collect(),
+            nodes: nodes.chain(in_error).collect(),
             changes: taken_out(leaves)?,
             restates: true,
             closing,
