@@ -203,10 +203,10 @@ test('a message that is not stored says to have it sent again before its entry i
 
 test('a selection with a message that is not stored asks whether it is settled', async ({ page }) => {
     await signIn(page);
-    await page.goto('/failures');
+    await page.goto('/failures?lane=hl7v2');
     const bar = page.locator('[data-slot="data-table-selection"]');
     await page.getByRole('checkbox', { name: 'Select F-3122' }).click();
-    await page.getByRole('checkbox', { name: 'Select F-3118' }).click();
+    await page.getByRole('checkbox', { name: 'Select F-3099' }).click();
     await bar.getByRole('button', { name: 'Dismiss' }).click();
     const dialog = page.getByRole('alertdialog');
     await expect(dialog.getByRole('heading', { name: 'Are these 2 settled?' })).toBeVisible();

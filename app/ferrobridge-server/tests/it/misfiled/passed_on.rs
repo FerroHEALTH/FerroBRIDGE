@@ -86,7 +86,10 @@ async fn half_way(case: &Case) -> Result<(String, String, u64, String), Box<dyn 
     let stored = case.undone().await?;
     let (id, key) = case.entry(MISFILED).await?;
     case.stub.world().refuses_deletions = 1;
-    assert!(case.misfiled.carry(&key, DECIDED).await.is_err());
+    assert!(
+        case.misfiled.carry(&key, DECIDED).await.is_err(),
+        "the CDR refuses the deletion"
+    );
     let copies = case.stub.standing(B.1);
     assert_eq!(1, copies.len(), "it stands in both");
     let copy = copies.first().ok_or("the copy")?.clone();
@@ -142,9 +145,12 @@ async fn is_held(
         "composition {stored} in EHR {} and composition {copy} in EHR {}",
         A.1, B.1
     );
-    assert_eq!(Some(both.as_str()), named);
+    assert_eq!(Some(both.as_str()), named, "the history names both");
     let mut connection = case.queue.pool().acquire().await?;
-    assert!(is_half_way(&mut connection, key).await?);
+    assert!(
+        is_half_way(&mut connection, key).await?,
+        "the move can still be ended"
+    );
     Ok(())
 }
 
