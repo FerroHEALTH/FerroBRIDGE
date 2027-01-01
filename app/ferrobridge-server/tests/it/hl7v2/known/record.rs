@@ -272,12 +272,12 @@ impl Record {
         Ok(body)
     }
 
-    /// Corrects the vaccination that holds `from` by hand, so that it says `to`.
+    /// Corrects the composition that holds `from` by hand, so that it says `to`.
     pub(super) async fn correct(&self, from: &str, to: &str) -> Result<(), Box<dyn Error>> {
         self.stored_as((from, to), "532").await
     }
 
-    /// Stores the vaccination that holds `from` again by hand, so that it says `to`, in the
+    /// Stores the composition that holds `from` again by hand, so that it says `to`, in the
     /// lifecycle `state`.
     pub(super) async fn stored_as(
         &self,
@@ -289,7 +289,7 @@ impl Record {
         let row = rows
             .iter()
             .find(|row| row[2].to_string().contains(from))
-            .ok_or("the vaccination stands")?;
+            .ok_or("the composition stands")?;
         let ehr = row[0].as_str().ok_or("an EHR")?;
         let version = row[1].as_str().ok_or("a version")?;
         let container = version.split("::").next().ok_or("a container")?;

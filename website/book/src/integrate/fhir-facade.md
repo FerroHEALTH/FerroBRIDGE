@@ -677,7 +677,7 @@ A composition whose author is still writing its first version goes out like this
 
 **Nothing changes a composition while a draft is on top.** The bridge commits
 finished versions, so a change would finish the draft in its author's place. An
-update, a transaction with one and a withdrawal answer `409`. An HL7 v2 message
+update and a transaction with one answer `409`. An HL7 v2 message
 that changes or cancels a stored composition is answered `AE`, and it stands under
 Failures with the reason `draft-open`. A composition in the wrong record is not
 moved while its draft is open.

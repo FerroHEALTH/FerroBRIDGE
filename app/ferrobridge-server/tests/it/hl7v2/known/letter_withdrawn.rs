@@ -498,3 +498,23 @@ async fn a_letter_that_comes_after_its_cancel_is_left_to_a_person() -> Result<()
     assert_eq!(record.held().await?, NONE);
     record.serving.stop().await
 }
+
+/// Its deletion makes nothing current again: openEHR RM development Common, 6.3.1.2, an inactive
+/// item "may be deleted at any time" (#3867).
+#[tokio::test]
+async fn a_cancelled_letter_that_is_marked_inactive_leaves_the_record() -> Result<(), Box<dyn Error>>
+{
+    let Some(record) = Record::open(DOCUMENTS).await? else {
+        return Ok(());
+    };
+    let (code, errors) = record.answered(&letter("M-1", "LA", "AV")).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    record
+        .stored_as(("Seen today.", "Seen today."), "800")
+        .await?;
+    assert_eq!(StatusCode::NOT_FOUND, record.given(NUMBER).await?);
+    let (code, errors) = record.answered(&later(&letter("M-2", "LA", "CA"))).await?;
+    assert_eq!("AA", code, "{errors:?}");
+    assert_eq!(record.held().await?, NONE);
+    record.serving.stop().await
+}
