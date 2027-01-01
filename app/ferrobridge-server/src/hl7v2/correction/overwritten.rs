@@ -436,11 +436,13 @@ impl Settling<'_> {
         let mut stands = openehr_its::json::to_canonical_value(&latest.composition);
         let made = made_before(ingest, key, (&ehr_id, &container)).await?;
         if let Some(before) = made.as_ref().and_then(version_before) {
-            let held = Self::composition_at(ingest, &ehr_id, before.value()).await?;
-            if let Some(held) = held {
+            let held = ingest.held_at(&ehr_id, (&container, Some(&before))).await;
+            if let Some(held) = held.map_err(Unsettled::Upstream)? {
                 before.value().clone_into(&mut version);
                 found.version.clone_from(&version);
-                stands = openehr_its::json::to_canonical_value(&held);
+                stands = openehr_its::json::to_canonical_value(&held.composition);
+                // The message is judged as the first time, so it makes the change it made then.
+                found.standing = Some(Arc::new(held));
             }
             if report.version.as_ref() == Some(&version) {
                 return Ok(found);

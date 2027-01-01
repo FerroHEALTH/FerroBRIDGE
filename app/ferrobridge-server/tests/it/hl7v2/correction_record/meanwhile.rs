@@ -7,6 +7,7 @@
 //! the version the message was judged on, so a change in between is judged as well or refuses
 //! the message. What is done then is said nowhere: our own design.
 
+use std::cell::Cell;
 use std::error::Error;
 use std::sync::Arc;
 
@@ -211,6 +212,7 @@ async fn a_withdrawal_beside_a_correction_says_that_somebody_changed_the_result(
         return Ok(());
     };
     let both = [(POTASSIUM, "4.9", "C"), (SODIUM, "140", "D")];
+    let taken = Cell::new(0);
     let judged = laboratory
         .at_each_request(&way, (&both, "C"), |ended, place| {
             let Ended { code, ack, .. } = ended;
@@ -218,6 +220,7 @@ async fn a_withdrawal_beside_a_correction_says_that_somebody_changed_the_result(
             let is_done = (stands - 4.9).abs() < 0.01 && ended.results == 1;
             let is_judged = code == "AA" && ack.contains(CHANGED) && is_done;
             let is_left = (stands - 4.5).abs() < 0.01 && ended.results == 2;
+            taken.set(taken.get() + usize::from(is_judged));
             assert!(
                 is_judged || (code == "AE" && is_left),
                 "at request {place}, {stands} stands: {ack}"
@@ -225,6 +228,7 @@ async fn a_withdrawal_beside_a_correction_says_that_somebody_changed_the_result(
         })
         .await?;
     assert!(judged > 1, "a change falls between two requests: {judged}");
+    assert!(taken.get() > 0, "none was taken of {judged}");
     Ok(())
 }
 
