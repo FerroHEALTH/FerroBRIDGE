@@ -412,7 +412,7 @@ impl Ward {
 }
 
 /// Who is notified.
-struct Told {
+pub(super) struct Told {
     /// What looks for what is to be told.
     notifier: Notifier,
     /// Where it goes.
@@ -440,7 +440,7 @@ impl Told {
     }
 
     /// Looks once more, and returns all that was told so far.
-    async fn summaries(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub(super) async fn summaries(&self) -> Result<Vec<String>, Box<dyn Error>> {
         self.notifier.pass().await;
         let sent = self.hook.received_requests().await.ok_or("the requests")?;
         let summary = |body: &[u8]| -> Result<String, Box<dyn Error>> {

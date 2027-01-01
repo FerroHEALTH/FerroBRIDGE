@@ -20,7 +20,6 @@ use ferrobridge_operator_api::registers::Notifications;
 use sqlx::PgPool;
 
 use super::{DOWN_IN_A_ROW, Event, Message, Notifier, REFUSALS_IN_AN_HOUR};
-use crate::failures::same_patient::STILL_IN_QUESTION;
 
 /// The most parked items one pass reports.
 const PARKED_MOST: i64 = 50;
@@ -118,7 +117,7 @@ async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
            WHERE e.source_id = f.inbound_source AND e.tenant = f.inbound_tenant \
              AND e.entity_key = f.inbound_entity AND e.says_death AND e.passed_at IS NULL) \
          FROM failure f \
-         WHERE (f.state = 'parked' OR f.state = 'needs-decision' AND f.reason_code = $4) \
+         WHERE (f.state = 'parked' OR f.state = 'needs-decision' AND f.inbound_source IS NOT NULL) \
            AND f.reason_code = ANY($1) \
            AND f.last_seen > now() - interval '1 hour' \
            AND NOT EXISTS (SELECT 1 FROM notification_sent s \
@@ -134,7 +133,6 @@ async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
     )
     .bind(Event::Parked.name())
     .bind(PARKED_MOST)
-    .bind(STILL_IN_QUESTION)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -172,8 +170,7 @@ async fn deaths(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
            AND w.entity_key = f.inbound_entity \
          JOIN inbound_event e ON e.source_id = w.source_id AND e.tenant = w.tenant \
            AND e.entity_key = w.entity_key \
-         WHERE (f.state = 'parked' OR f.state = 'needs-decision' AND f.reason_code = $3) \
-           AND w.state = 'parked' \
+         WHERE f.state IN ('parked', 'needs-decision') AND w.state = 'parked' \
            AND e.says_death AND e.passed_at IS NULL \
            AND e.received_at > now() - interval '1 hour' \
            AND NOT EXISTS (SELECT 1 FROM notification_sent s WHERE s.event = $1 \
@@ -184,7 +181,6 @@ async fn deaths(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
     )
     .bind(Event::Parked.name())
     .bind(PARKED_MOST)
-    .bind(STILL_IN_QUESTION)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -213,8 +209,8 @@ async fn going(pool: &PgPool, kept: Duration) -> Result<Vec<Due>, sqlx::Error> {
         "SELECT f.id, f.lane, f.record FROM failure f \
          JOIN inbound_work w ON w.source_id = f.inbound_source AND w.tenant = f.inbound_tenant \
            AND w.entity_key = f.inbound_entity \
-         WHERE (f.state = 'parked' OR f.state = 'needs-decision' AND f.reason_code = $4) \
-           AND w.state = 'parked' AND w.looks_again_at IS NULL \
+         WHERE f.state IN ('parked', 'needs-decision') AND w.state = 'parked' \
+           AND w.looks_again_at IS NULL \
            AND w.updated_at < now() - $2 * interval '1 millisecond' \
            AND EXISTS (SELECT 1 FROM inbound_event e WHERE e.source_id = w.source_id \
              AND e.tenant = w.tenant AND e.entity_key = w.entity_key \
@@ -226,7 +222,6 @@ async fn going(pool: &PgPool, kept: Duration) -> Result<Vec<Due>, sqlx::Error> {
     .bind(Event::Parked.name())
     .bind(crate::store::claim::millis(told_after))
     .bind(PARKED_MOST)
-    .bind(STILL_IN_QUESTION)
     .fetch_all(pool)
     .await?;
     Ok(rows

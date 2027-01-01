@@ -358,27 +358,18 @@ impl Apply {
         let asked = Stated::of(&refused.patient);
         let mut since = None;
         for next in later.iter_mut() {
-            if is_merge(&next.patient) || next.one.is_held || next.one.is_behind_discarded {
+            if next.lets_nothing_by() {
                 break;
             }
-            let is_older =
-                matches!((next.one.stamp, since), (Some(this), Some(since)) if this < since);
             if next.is_passed {
                 since = since.max(next.one.stamp);
                 continue;
             }
-            if is_older || Stated::of(&next.patient).can_be(&asked) {
+            if next.is_older_than(since) || Stated::of(&next.patient).can_be(&asked) {
                 continue;
             }
-            if !self.is_surely_the_holder(of, &next.patient).await? {
+            if !self.is_applied_beside(of, next).await? {
                 continue;
-            }
-            self.hold_on(of.item).await?;
-            let passes = (next.one.event, &next.patient);
-            match self.taken(of, passes, (&[], false)).await {
-                Ok(()) => {}
-                Err(why) if why.failure == Failure::Transient => return Err(why),
-                Err(_refused) => continue,
             }
             let stored = inbox.let_pass(&of.item.key, next.one.event).await;
             stored.map_err(|_unwritten| unavailable())?;
@@ -388,12 +379,30 @@ impl Apply {
         Ok(())
     }
 
-    /// Whether `patient` is beyond doubt the one patient who has the number of the item.
-    pub(super) async fn is_surely_the_holder(
+    /// Applies `next` beside an open question when it is beyond doubt of the patient who has the
+    /// number, and returns whether it was applied: one that the index refuses is not.
+    ///
+    /// # Errors
+    /// Returns the failure of something that may answer later.
+    pub(super) async fn is_applied_beside(
         &self,
         of: Of<'_>,
-        patient: &Value,
+        next: &Told<'_>,
     ) -> Result<bool, Failed> {
+        if !self.is_surely_the_holder(of, &next.patient).await? {
+            return Ok(false);
+        }
+        self.hold_on(of.item).await?;
+        let passes = (next.one.event, &next.patient);
+        match self.taken(of, passes, (&[], false)).await {
+            Ok(()) => Ok(true),
+            Err(why) if why.failure == Failure::Transient => Err(why),
+            Err(_refused) => Ok(false),
+        }
+    }
+
+    /// Whether `patient` is beyond doubt the one patient who has the number of the item.
+    async fn is_surely_the_holder(&self, of: Of<'_>, patient: &Value) -> Result<bool, Failed> {
         let entity = of.item.key.entity.as_str();
         let number = local_of(of.tenant, entity)?;
         let patient = typed(&minimised(patient, of.tenant, entity))?;

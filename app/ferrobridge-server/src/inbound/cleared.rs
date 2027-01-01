@@ -18,10 +18,9 @@ use super::bodies::clear_each;
 use super::order::note_applied;
 use super::passing::Of;
 use super::store::{InboxStore, WorkKey, listed};
-use super::told::{Told, is_merge};
+use super::told::Told;
 use super::worker::Failed;
 use crate::failures::same_patient::{CLEARED_ASKS, OPEN_QUESTIONS, STILL_IN_QUESTION};
-use crate::retry::Failure;
 
 /// Lists anew, in `tx`, each open question whose message goes now, `kept` milliseconds after its item
 /// was parked, or went before this release could say so.
@@ -147,20 +146,11 @@ impl Apply {
         };
         let mut since = None;
         for next in told {
-            if is_merge(&next.patient) || next.one.is_held || next.one.is_behind_discarded {
+            if next.lets_nothing_by() {
                 break;
             }
-            let is_older =
-                matches!((next.one.stamp, since), (Some(this), Some(since)) if this < since);
-            if is_older || !self.is_surely_the_holder(of, &next.patient).await? {
+            if next.is_older_than(since) || !self.is_applied_beside(of, next).await? {
                 continue;
-            }
-            self.hold_on(of.item).await?;
-            let passes = (next.one.event, &next.patient);
-            match self.taken(of, passes, (&[], false)).await {
-                Ok(()) => {}
-                Err(why) if why.failure == Failure::Transient => return Err(why),
-                Err(_refused) => continue,
             }
             let noted = inbox.went_by(&of.item.key, next.one.event).await;
             noted.map_err(|_unwritten| unavailable())?;

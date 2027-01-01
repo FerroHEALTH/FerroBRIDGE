@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde_json::json;
 
 use super::another_person::code;
-use super::passing::{Asks, BO, SAM, Ward, adt};
+use super::passing::{Asks, BO, SAM, Told, Ward, adt};
 
 /// How long the intake keeps a record that waits.
 const KEPT: Duration = Duration::from_hours(7 * 24);
@@ -112,8 +112,8 @@ async fn a_twin_never_closes_the_question_whose_message_is_cleared() -> Result<(
 }
 
 /// The bridge asks by itself, and its message is cleared, by this release or an earlier one. The
-/// death of the patient who has the number goes to the index, one in doubt waits and is counted, and
-/// clearing that one too leaves the question open. A retry finds nothing to send and asks the same.
+/// death of the patient who has the number goes to the index, one in doubt waits, is counted and
+/// notified, and clearing that one too leaves the question open. A retry finds nothing to send and asks the same.
 #[tokio::test]
 async fn a_question_of_the_bridge_outlives_its_message_too() -> Result<(), Box<dyn Error>> {
     for is_of_an_earlier_release in [false, true] {
@@ -144,6 +144,9 @@ async fn a_question_of_the_bridge_outlives_its_message_too() -> Result<(), Box<d
         ward.work().await?;
         still_asks(&ward, "a death in doubt came").await?;
         assert_eq!((String::from("Sam"), false), ward.index.holds());
+        let told = Told::open(&ward, Some(KEPT)).await?.summaries().await?;
+        let of_death = told.iter().filter(|one| one.contains("the patient died"));
+        assert_eq!(1, of_death.count(), "it is notified: {told:?}");
         let waits = json!({"messages": 1, "deaths": 1, "deaths_gone": 0, "merges": 0});
         assert_eq!(waits, ward.behind().await?);
 

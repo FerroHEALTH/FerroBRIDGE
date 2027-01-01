@@ -41,6 +41,16 @@ pub(super) struct Told<'a> {
 }
 
 impl Told<'_> {
+    /// Whether what came after it waits for it: a merge, or an event that a person decides about.
+    pub(super) fn lets_nothing_by(&self) -> bool {
+        is_merge(&self.patient) || self.one.is_held || self.one.is_behind_discarded
+    }
+
+    /// Whether it was recorded before `since`, when both times are known.
+    pub(super) fn is_older_than(&self, since: Option<jiff::Timestamp>) -> bool {
+        matches!((self.one.stamp, since), (Some(this), Some(since)) if this < since)
+    }
+
     /// Returns whether the updates among `later`, up to the next merge, say all that this update
     /// says: there is one, and each names the same person in the same way, states no less, a death
     /// among it, and is not older. A corrected name or birth date is applied by itself, since the next message is
