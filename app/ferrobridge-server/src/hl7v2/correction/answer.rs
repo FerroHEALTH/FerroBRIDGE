@@ -177,7 +177,7 @@ pub(in crate::hl7v2) const fn of_result(why: Why) -> (&'static str, &'static str
         ),
         Why::OtherCollection => (
             "correction-other-collection",
-            "this change was not made; the old value still stands: the message names another specimen, collection time or conclusion than the report that holds the result, and cannot take the place of that whole report: it holds only a part of it, or the report keeps a withdrawn result beside which somebody else wrote. Ask the laboratory for the whole report in the first case, and correct the record by hand in the other",
+            "this change was not made; the old value still stands: the message names another specimen, collection time or conclusion than the report that holds the result, and cannot take the place of that whole report: it holds only a part of it, or the report keeps a withdrawn result beside which somebody else wrote: ask the laboratory for the whole report in the first case, and correct the record by hand in the other",
         ),
         Why::OtherMeasurement => (
             "correction-other-measurement",
