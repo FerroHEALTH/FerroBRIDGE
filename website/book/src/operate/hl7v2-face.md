@@ -3088,7 +3088,7 @@ each OBX, so that a person can tell whoever acted on it.
 
 A withdrawn result that somebody else changed in the record stays there as entered in error, without
 its value and its flag and with the comments beside it: openEHR laboratory analyte result, result
-status `at0022`, which FHIR reads as `Observation.status` `entered-in-error`. So does the last result of
+status `at0022`. So does the last result of
 a report in which somebody else wrote: such a report is never deleted. The version before still
 holds all of it. The `AA` and the entry `result-taken-back` say so, since what the other one wrote
 can rest on a result that does not hold.
