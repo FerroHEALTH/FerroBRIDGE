@@ -7,9 +7,24 @@
 /// and the system, code and display it becomes. As `FerroTERM` over the published maps, a
 /// translation has no display, and a `$lookup` of the code has it. A result needs OBX-11 and
 /// OBR-25, each `F`, `P` or `C`, OBX-11 also `R`, `S`, `I`, `V`, `A`, `B` and `X`, the visit PV1-2 `I`
-/// and PV1-4 `R`, a vaccination RXA-20 `CP` or, refused, `RE`, and a death PID-30 `Y` or `N`.
+/// and PV1-4 `R`, a vaccination RXA-20 `CP` or, refused, `RE`, a death PID-30 `Y` or `N`, and the
+/// sex PID-8 `M` or `F`.
 /// The map of a site's own tests knows its code `K`, and the one of specimen types the code `LIQ`.
-pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 23] = [
+pub(super) const TRANSLATED: [(&str, &str, [&str; 3]); 25] = [
+    (
+        "/table-hl70001-to-administrative-gender",
+        "M",
+        ["http://hl7.org/fhir/administrative-gender", "male", "Male"],
+    ),
+    (
+        "/table-hl70001-to-administrative-gender",
+        "F",
+        [
+            "http://hl7.org/fhir/administrative-gender",
+            "female",
+            "Female",
+        ],
+    ),
     (
         "/local-tests",
         "K",

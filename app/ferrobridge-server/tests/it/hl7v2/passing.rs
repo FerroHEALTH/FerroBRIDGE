@@ -575,14 +575,13 @@ async fn nothing_passes_a_merge() -> Result<(), Box<dyn Error>> {
         return Ok(());
     };
     ward.takes("A31", 10, BO, "").await?;
-    sqlx::query(
-        "INSERT INTO inbound_event (source_id, dedupe_key, tenant, entity_key, change, stamp, body, \
-           body_key_id, survivor, is_behind_discarded) \
-         SELECT source_id, '\\x01', tenant, entity_key, change, stamp, body, body_key_id, 'new', true \
-         FROM inbound_event WHERE body IS NOT NULL",
-    )
-    .execute(ward.desk.inbox.pool())
-    .await?;
+    let (number, next) = ("synthetic-subject-0001", "synthetic-subject-0002");
+    let merge = adt("A40", 15, SAM, "").replace(number, next);
+    let ended = format!("\rMRG|{number}^^^&2.999.1&ISO^MR\rPV1");
+    let merge = merge.replace("\rPV1", &ended);
+    let ack = ward.desk.running.send(merge.as_bytes()).await?;
+    assert!(ack.contains("MSA|A"), "{ack}");
+    ward.work().await?;
     ward.takes("A31", 20, SAM, "|Y").await?;
     assert_eq!((String::from("Sam"), false), ward.index.holds());
     let waits = json!({"messages": 2, "deaths": 1, "merges": 1});
@@ -603,7 +602,7 @@ async fn a_death_that_waits_is_notified_once() -> Result<(), Box<dyn Error>> {
         .mount(&hook)
         .await;
     let registers = Arc::new(Registers::new(store));
-    let named = json!({"webhook": hook.uri()});
+    let named = json!({"webhook": hook.uri(), "events": {"parked": true}});
     registers
         .write(Register::Notifications, 0, &named, "operator-test")
         .await?;
