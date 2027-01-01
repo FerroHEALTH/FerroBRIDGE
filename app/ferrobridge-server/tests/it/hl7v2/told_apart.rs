@@ -22,7 +22,7 @@ use serde_json::json;
 use super::another_person::code;
 use super::cleared::runs_out;
 use super::correction_record::disputed;
-use super::passing::{Asks, Ward};
+use super::passing::{Asks, Ward, adt};
 
 /// When both children were born, and their sex.
 const DAY: &str = "19920304|F";
@@ -143,6 +143,17 @@ async fn a_dismissed_question_holds_results_until_the_number_has_one_patient()
     Ok(())
 }
 
+/// Sends an update of the second child that says `died`, and works. The intake keeps it, whatever the
+/// sender reads: a death of somebody else is answered with a refusal.
+async fn is_sent(ward: &Ward, minute: u8, died: &'static str) -> Result<(), Box<dyn Error>> {
+    let update = adt("A31", minute, SECOND, died);
+    let ack = ward.desk.running.send(update.as_bytes()).await?;
+    assert!(ack.contains("MSA|A"), "{ack}");
+    ward.work().await?;
+    assert_eq!(1, ward.parked().await?.len(), "it is asked about");
+    Ok(())
+}
+
 /// Dismissing a question drops the message that asked it. When that says that the patient died, the
 /// history says that the death went, and it says nothing of a death when there was none.
 #[tokio::test]
@@ -152,10 +163,10 @@ async fn a_dismissal_names_the_death_it_drops() -> Result<(), Box<dyn Error>> {
             return Ok(());
         };
         let asks = if is_cleared { "" } else { died };
-        ward.takes("A31", 10, SECOND, asks).await?;
+        is_sent(&ward, 10, asks).await?;
         if is_cleared {
             assert_eq!(1, runs_out(&ward).await?, "the record goes");
-            ward.takes("A31", 20, SECOND, died).await?;
+            is_sent(&ward, 20, died).await?;
             assert_eq!(1, ward.kept().await?, "the death waits");
         }
         ward.dismiss().await?;
