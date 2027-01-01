@@ -30,7 +30,7 @@ use super::standing::compared;
 pub(super) const RESULT: &str = "openEHR-EHR-CLUSTER.laboratory_test_analyte.v1";
 
 /// The archetype of the file a result can be.
-const FILE: &str = "openEHR-EHR-CLUSTER.media_file.v1";
+pub(super) const FILE: &str = "openEHR-EHR-CLUSTER.media_file.v1";
 
 /// The title of a file, which FHIR shows as `Attachment.title`.
 const TITLE: &str = "at0005";

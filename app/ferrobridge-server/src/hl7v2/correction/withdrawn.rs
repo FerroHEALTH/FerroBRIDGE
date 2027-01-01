@@ -5,9 +5,9 @@
 //!
 //! A result that is taken back leaves the report it stands in, and a report
 //! with no result left is deleted. The versions before stay readable. It is
-//! found by what it was stored with and never by a guess, and only while the
-//! bridge itself wrote the latest version: what another writer changed is for
-//! a person. The bridge remembers it, so the old message that comes late does
+//! found by what it was stored with and never by a guess. What another writer
+//! made of it stays: the result then stands as entered in error, without its
+//! value, and a person is told. The bridge remembers it, so the old message that comes late does
 //! not bring it back. No specification governs that: our own design.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +21,7 @@ use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVer
 use super::bundle::{Entry, frame, listed, of_kind, report_of, specimens_in};
 use super::fault::Fault;
 use super::meant::{About, about, earlier_copies, gone_from, is_carried_out, means_lost, of_test};
+use super::overwritten::node;
 use super::patient::{Patient, awaits, is_its_own};
 use super::placing::is_one_of_several;
 use super::read::{Order, Unit};
@@ -50,6 +51,9 @@ const ORGANISM_GONE: &str = "the laboratory took back this organism and did not 
 
 /// What the sender and the failures queue are told of a result that is taken back.
 const TAKEN_BACK: &str = "this result is taken back: the record no longer shows it, and the versions before stay readable in the CDR";
+
+/// What the sender and the failures queue are told of a withdrawn result that somebody else wrote of.
+const MARKED: &str = "this result is withdrawn by the laboratory, and somebody else changed it or its report in the record: it stands there as entered in error, without its value and with what they wrote beside it, and the version before still shows all of it: look at it, since what they wrote may rest on a result that does not hold";
 
 /// What the sender and the failures queue are told of an earlier copy of a result that is
 /// taken back.
@@ -187,25 +191,26 @@ pub(super) async fn is_own(
 
 /// Returns what a person is told of `units`, taken out of the composition that
 /// stood at the version `at`.
-fn told_of(units: &[&Unit], at: &str) -> Open {
+fn told_of(units: &[&Unit], (at, told): (&str, &str)) -> Open {
     let places = units.iter().flat_map(|unit| &unit.segments);
     let places: Vec<String> = places.map(|sequence| format!("OBX {sequence}")).collect();
     Open {
         key: format!("result-taken-back/{at}"),
         code: "result-taken-back",
-        reason: format!("{}: {TAKEN_BACK}", places.join(", ")).into(),
+        reason: format!("{}: {told}", places.join(", ")).into(),
         composition: Some(at.to_owned()),
     }
 }
 
-/// Returns the change that takes each of `leaves` out of its composition.
-fn taken_out(leaves: &[&Stored]) -> Result<Vec<Change>, Fault> {
-    let change = |stored: &&Stored| {
+/// Returns the change that has each of `leaves` leave its composition, in the way that stands
+/// beside it.
+fn taken_out(leaves: &[(&Stored, Keeps)]) -> Result<Vec<Change>, Fault> {
+    let change = |(stored, keeps): &(&Stored, Keeps)| {
         let standing = stored.nodes.clone();
         (!standing.is_empty()).then_some(Change {
             standing,
             sent: Vec::new(),
-            keeps: Keeps::Nothing,
+            keeps: *keeps,
             place: Place::Stays,
             number: None,
         })
@@ -242,6 +247,13 @@ fn left_alone(leaves: &[&Stored], stays: &[&Stored]) -> (BTreeSet<Digest>, Vec<S
     let nodes = left.iter().flat_map(|stored| stored.nodes.clone());
     let groups = left.iter().filter_map(|stored| block(stored));
     (groups.map(|one| one.group).collect(), nodes.collect())
+}
+
+/// Whether the composition `stands` still has a node of the result `stored`.
+fn holds(stands: &crate::cdr::held::Stored, stored: &Stored) -> bool {
+    let stands = openehr_its::json::to_canonical_value(&stands.composition);
+    let mut nodes = stored.nodes.iter();
+    nodes.any(|uid| node(&stands, uid).is_some())
 }
 
 /// Refuses one of `units` that takes back one of several results among `leaves` and does not say
@@ -517,7 +529,7 @@ impl Settling<'_> {
     ///
     /// # Errors
     ///
-    /// Returns the refusal of a result whose composition somebody else wrote.
+    /// Returns the refusal of a result of which nobody can tell what somebody else wrote.
     pub(super) async fn take_back(
         &mut self,
         facade: &Facade,
@@ -543,7 +555,7 @@ impl Settling<'_> {
     }
 
     /// Takes the results `leaving` out of `report`, one of the row at `row`: in a
-    /// new version, or with the whole composition when none is left.
+    /// new version, or with the whole composition when none is left and nobody else wrote in it.
     async fn leave(
         &mut self,
         facade: &Facade,
@@ -573,9 +585,6 @@ impl Settling<'_> {
         let standing = ingest.finished(&ehr_id, &container).await;
         let standing = standing.map_err(Unsettled::Upstream)?;
         let latest = standing.as_ref().map(|standing| standing.uid.clone());
-        for unit in &units {
-            self.tell_taken(unit);
-        }
         let is_own = match &latest {
             Some(latest) => is_own(ingest, (&ehr_id, report), latest)
                 .await
@@ -596,11 +605,37 @@ impl Settling<'_> {
             closes,
             is_made: is_repeated || latest.is_none(),
         });
-        let latest_own = latest.as_ref().filter(|_| is_own);
+        // What somebody else wrote of a result stays beside it, which then says it does not hold.
+        let ways = match &latest {
+            Some(latest) if !is_own && !is_repeated => {
+                let of_report = (&id, &binding, report);
+                let found = Self::read_overwritten(facade, ingest, of_report).await?;
+                let is_last = stays.is_empty() && changed.is_none();
+                let ways = found.leaving(latest, (&leaves, is_last));
+                ways.ok_or_else(|| Fault::Shared.of(first))?
+            }
+            _ => vec![Keeps::Nothing; leaves.len()],
+        };
+        let leaves: Vec<(&Stored, Keeps)> = leaves.into_iter().zip(ways).collect();
+        let marked: BTreeSet<&Digest> = (leaves.iter())
+            .filter(|(stored, keeps)| {
+                let stands = standing.as_ref().filter(|_| is_repeated);
+                *keeps == Keeps::InError || stands.is_some_and(|stands| holds(stands, stored))
+            })
+            .map(|(stored, _)| &stored.what)
+            .collect();
+        let told = |is_marked| if is_marked { MARKED } else { TAKEN_BACK };
+        for unit in &units {
+            self.tell_taken(unit, told(marked.contains(&unit.said.what)));
+        }
+        let is_marked = !marked.is_empty();
+        let latest_own = latest.as_ref().filter(|_| is_own || is_marked);
         let at = latest_own.map(ObjectVersionId::value);
         let at = at.or(report.version.as_deref());
-        self.open
-            .push(told_of(&units, at.unwrap_or(container.value())));
+        self.open.push(told_of(
+            &units,
+            (at.unwrap_or(container.value()), told(is_marked)),
+        ));
         if is_repeated {
             self.leave_again(reports, place, latest.is_some());
             return Ok(());
@@ -613,10 +648,7 @@ impl Settling<'_> {
             self.pass_emptied(reports, place);
             return Ok(());
         };
-        if !is_own {
-            return Err(Fault::Shared.of(first));
-        }
-        if what == Touch::Withdrawal {
+        if what == Touch::Withdrawal && is_own {
             let emptied = Emptied {
                 ehr_id,
                 container,
@@ -686,7 +718,7 @@ impl Settling<'_> {
     fn leave_changed(
         &mut self,
         place: usize,
-        (leaves, closing): (&[&Stored], Vec<String>),
+        (leaves, closing): (&[(&Stored, Keeps)], Vec<String>),
     ) -> Result<usize, Fault> {
         let addition = self.additions.remove(&place);
         if addition.is_some_and(|addition| addition.superseded) {
@@ -696,7 +728,7 @@ impl Settling<'_> {
         let changed = self.corrected.get_mut(&place);
         let (_, correction) = changed.ok_or(Fault::Unclear)?;
         let part = correction.part.as_mut().ok_or(Fault::Unclear)?;
-        let nodes = leaves.iter().map(|stored| stored.nodes.clone());
+        let nodes = leaves.iter().map(|(stored, _)| stored.nodes.clone());
         part.nodes.extend(nodes);
         part.closing.extend(closing);
         part.changes.extend(out);
@@ -711,7 +743,7 @@ impl Settling<'_> {
     fn leave_alone(
         &mut self,
         (place, reports): (Option<usize>, &[Entry<'_>]),
-        (report, leaves, closing): (&Report, &[&Stored], Vec<String>),
+        (report, leaves, closing): (&Report, &[(&Stored, Keeps)], Vec<String>),
         update: Update,
     ) -> Result<usize, Fault> {
         let place = place
@@ -763,11 +795,11 @@ impl Settling<'_> {
         }
     }
 
-    /// Tells the sender that `unit` is taken back.
-    fn tell_taken(&mut self, unit: &Unit) {
+    /// Tells the sender that `unit` is taken back, in the words `told`.
+    fn tell_taken(&mut self, unit: &Unit, told: &'static str) {
         let segments = unit.segments.iter();
         let places = segments.map(|sequence| Location::segment("OBX", *sequence).with_field(11));
-        self.told.push((places.collect(), TAKEN_BACK));
+        self.told.push((places.collect(), told));
     }
 }
 
@@ -813,7 +845,10 @@ mod tests {
                 at: None,
             },
         };
-        let open = told_of(&[&unit(&[1, 2]), &unit(&[4])], "a::cdr::1");
+        let open = told_of(
+            &[&unit(&[1, 2]), &unit(&[4])],
+            ("a::cdr::1", super::TAKEN_BACK),
+        );
         assert!(
             open.reason.starts_with("OBX 1, OBX 2, OBX 4: "),
             "{}",

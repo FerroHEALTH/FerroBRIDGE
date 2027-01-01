@@ -570,6 +570,8 @@ impl Face {
                 Ok(None) => {}
                 Ok(Some(earlier)) => {
                     known.take_back(&ready.underway).await?;
+                    let looked = known.look_before(&self.facade, &made(), &earlier);
+                    Box::pin(looked).await.map_err(of_known)?;
                     let ingest = known.apply_to(results.apply_to(made()));
                     let ingest = ingest.with_references(&references);
                     let (key, earlier) = (&named(&known), earlier.as_ref());

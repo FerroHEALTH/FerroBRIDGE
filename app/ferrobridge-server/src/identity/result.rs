@@ -138,6 +138,9 @@ pub struct Stored {
     /// The version of the composition it was last set in, `None` in a row of an earlier release.
     #[serde(default)]
     pub set_in: Option<String>,
+    /// Whether what somebody else wrote stands beside its value.
+    #[serde(default)]
+    pub is_beside: bool,
     /// The `uid` of each node of the composition that holds it; empty for a
     /// result that has a composition to itself.
     pub nodes: Vec<String>,
@@ -761,6 +764,7 @@ mod tests {
             block: None,
             own_time: None,
             set_in: None,
+            is_beside: false,
             nodes: vec![(*test).to_owned()],
         };
         ResultRecord {

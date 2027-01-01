@@ -274,7 +274,6 @@ impl Settling<'_> {
     ///
     /// Nothing is told of what an earlier commit of the message holds, the entries `held`.
     pub(in crate::hl7v2) fn tell(&mut self, ingested: &Ingested, held: &BTreeSet<String>) {
-        self.forget_changed();
         let leftover = ingested.leftover();
         let removed: BTreeSet<String> = (self.allergies.removals.iter())
             .map(|(_, one)| one.container().value().to_owned())

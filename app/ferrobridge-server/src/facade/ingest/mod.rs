@@ -27,6 +27,7 @@ pub mod files;
 pub(crate) mod finish;
 mod fitted;
 mod held;
+pub(crate) mod in_error;
 pub(crate) mod ingested;
 mod judged;
 mod known;

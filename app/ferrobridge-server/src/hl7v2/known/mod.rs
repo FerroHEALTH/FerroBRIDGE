@@ -204,6 +204,8 @@ pub enum Note {
     DocumentChanged,
     /// Nobody can tell whether somebody else changed the document since its sender last sent it.
     DocumentUnclear,
+    /// It goes to the one letter that is left of several under its number.
+    OneLeft,
     /// Somebody else changed the document that its sender cancels.
     CancelledChanged,
     /// Nobody can tell whether somebody else changed the document that its sender cancels.
@@ -287,6 +289,8 @@ pub struct Settling<'f> {
     passed: BTreeSet<usize>,
     /// The entry of a document that is the next version of one that stands.
     next: Option<(usize, Update)>,
+    /// What was remembered of it, and the field it is shown by.
+    followed: Option<(Document, Location)>,
     /// The vaccinations that stand with other content.
     changed: Vec<Changed>,
     /// The place of the RXA of each of them that the record does not say.

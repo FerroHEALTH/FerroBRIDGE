@@ -50,6 +50,8 @@ pub(super) struct Set {
     pub(super) frame: Frame,
     /// Whether the message holds the whole of its report.
     pub(super) whole: bool,
+    /// Whether what somebody else wrote stands beside it then.
+    pub(super) is_beside: bool,
 }
 
 /// Returns the committed entry that holds the results at `urls`, with the `uid`
@@ -124,6 +126,7 @@ fn remembered(
         block: kin.block,
         own_time: kin.own_time,
         set_in: None,
+        is_beside: false,
         nodes: Vec::new(),
     }
 }
@@ -317,6 +320,7 @@ impl Settling<'_> {
             };
             result.nodes = nodes;
             result.set_in = Some(entry.version.value().to_owned());
+            result.is_beside = set.is_beside;
             if self.is_repeated && !is_unnoted(&row.record, entry, &result) {
                 continue;
             }

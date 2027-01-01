@@ -386,6 +386,7 @@ mod tests {
             block: None,
             own_time: None,
             set_in: None,
+            is_beside: false,
             nodes: vec![String::from("node"); unit.segments.len()],
         };
         Report {

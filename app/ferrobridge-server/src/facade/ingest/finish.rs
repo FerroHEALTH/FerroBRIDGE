@@ -16,6 +16,8 @@ use fhir_types::codec::Value;
 use fhirconnect::resolve::versions::reads;
 use http::StatusCode;
 use openehr_base::v1_3::base_types::identification::hier_object_id::HierObjectId;
+use openehr_base::v1_3::base_types::identification::object_id::ObjectId;
+use openehr_base::v1_3::base_types::identification::object_ref::ObjectRef;
 use openehr_base::v1_3::base_types::identification::object_version_id::ObjectVersionId;
 use openehr_its::rest::generated::ehr::client::ContributionGetOutcome;
 use openehr_rm::v1_2::common::change_control::contribution::Contribution;
@@ -54,6 +56,22 @@ pub(crate) struct Earlier {
 }
 
 impl Earlier {
+    /// Returns the version it made of the composition `container`, and the EHR that is in.
+    pub(crate) fn version_of(&self, container: &str) -> Option<(&EhrId, &ObjectVersionId)> {
+        let references: &[ObjectRef] = self.contribution.versions.as_ref();
+        let mut made = references.iter().filter_map(|reference| {
+            let ObjectRef::ObjectRef(data) = reference else {
+                return None;
+            };
+            let ObjectId::ObjectVersionId(ref version) = data.id else {
+                return None;
+            };
+            Some(version)
+        });
+        let version = made.find(|version| version.versioned_object_id().value() == container)?;
+        Some((&self.ehr_id, version))
+    }
+
     /// Returns the refusal of a new commit of the message, with this one to finish it from.
     pub(super) fn unfinished(self) -> Refused {
         let mut refused = Refused::new(

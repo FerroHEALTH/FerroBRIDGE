@@ -191,6 +191,8 @@ pub struct Settling<'f> {
     pub(super) marked: BTreeSet<usize>,
     /// The results that stand where such a line is not stored, by that OBX.
     pub(super) stood: BTreeMap<usize, Vec<Stored>>,
+    /// The first entry of each result that is stored with what somebody else wrote of it.
+    pub(super) shared: BTreeSet<usize>,
     /// The results that are stored beside one the bridge does not find again.
     pub(super) beside: Vec<Beside>,
     /// The reports whose results are known by the sub-ID the message gives them.
@@ -549,6 +551,8 @@ impl<'f> Settling<'f> {
             self.set.push(Set {
                 row,
                 test: test.clone(),
+                is_beside: (one.entries.first())
+                    .is_some_and(|(place, _, _)| self.shared.contains(place)),
                 urls: one.urls(),
                 corrected,
                 unit: one.unit,
@@ -634,7 +638,13 @@ impl<'f> Settling<'f> {
             (&planned, placed.as_deref().unwrap_or_default()),
         )
         .map_err(|why| shown_at(&planned, why, correction.unwrap_or(first)).refused(why))?;
-        self.tell_overwritten(&overwritten, (&planned, matches!(done, Taken::Whole)));
+        let is_whole = matches!(done, Taken::Whole);
+        self.tell_overwritten(&overwritten, (&planned, is_whole));
+        let kept = planned
+            .iter()
+            .filter(|(one, _, plan)| !is_whole && overwritten.is_kept(&one.unit.said.what, *plan));
+        self.shared
+            .extend(kept.filter_map(|(one, _, _)| one.entries.first().map(|(place, _, _)| *place)));
         let mut superseded = false;
         let (mut part, recorded) = match done {
             Taken::Nothing(part) => {

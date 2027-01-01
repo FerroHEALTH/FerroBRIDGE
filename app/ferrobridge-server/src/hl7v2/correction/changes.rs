@@ -333,6 +333,7 @@ mod tests {
             block: None,
             own_time: None,
             set_in: None,
+            is_beside: false,
             nodes: Vec::new(),
         };
         Report {

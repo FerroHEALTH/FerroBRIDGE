@@ -18,6 +18,12 @@ pub(super) const OTHER_PATIENT: (&str, &str) = (
     "this document is stored, and this receiver holds a document of another patient with the same number (TXA-12): ask the sender whether both patients are right",
 );
 
+/// Why a document is listed that goes to the only one left under its number.
+pub(super) const ONE_LEFT: (&str, &str) = (
+    "document-number-stands-once",
+    "the record of this patient held more than one document with this number (TXA-12), and only one of them was not deleted there: what this message says is stored as the next version of that one, and the version before still shows what stood. Look whether the message is about that one, and not about a deleted one",
+);
+
 /// Why a document that takes the place of what somebody else wrote is listed.
 pub(super) const DOCUMENT_CHANGED: (&str, &str) = (
     "changed-document-replaced",
@@ -94,7 +100,7 @@ pub(in crate::hl7v2) const fn of_known(why: Why) -> (&'static str, &'static str)
         ),
         Why::DocumentTwice => (
             "document-number-stands-twice",
-            "nothing was stored or cancelled: the record of this patient holds more than one document with this number (TXA-12), as it can after a merge, and nothing says which one is meant, also when one of them is cancelled already. Look at each of them, and correct or delete by hand the one the sender means. The bridge refuses the number after that too, also when only one of them is left, so that a message is never taken for the other one: have the sender send what follows under a new number",
+            "nothing was stored or cancelled: the record of this patient holds more than one document with this number (TXA-12), as it can after a merge, and nothing says which one is meant, also when one of them is cancelled already. Look at each of them, and correct or delete by hand the one the sender means. Once only one of them is left and none was cancelled by its sender, a new version of the document is stored as the next version of that one, with a warning. A cancel is refused then too, since it can be about the deleted one: delete the one that is left by hand when the sender means that. When one of them was cancelled by its sender, have the sender send what follows under a new number",
         ),
         Why::VaccinationNumber => (
             "vaccination-number-reused",
@@ -208,6 +214,7 @@ pub(in crate::hl7v2) const fn text(note: Note) -> &'static str {
         Note::OtherPatient => OTHER_PATIENT.1,
         Note::DocumentChanged => DOCUMENT_CHANGED.1,
         Note::DocumentUnclear => DOCUMENT_UNCLEAR.1,
+        Note::OneLeft => ONE_LEFT.1,
         Note::CancelledChanged => CANCELLED_CHANGED.1,
         Note::CancelledUnclear => CANCELLED_UNCLEAR.1,
         Note::Beside => {

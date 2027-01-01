@@ -33,6 +33,8 @@ use super::stored::Settling;
 use crate::cdr::ids::EhrId;
 use crate::facade::Facade;
 use crate::facade::ingest::Ingest;
+use crate::facade::ingest::in_error;
+use crate::facade::ingest::nodes::Keeps;
 use crate::hl7v2::known::open::Open;
 use crate::identity::FhirResourceId;
 use crate::identity::placed::Digest;
@@ -78,6 +80,8 @@ enum Since {
         /// Whether nothing but the number and its unit changed.
         is_all: bool,
     },
+    /// It stands as the laboratory last set it, with what somebody else wrote beside the value.
+    Beside,
     /// Nobody can tell: it is not found in the version that set it or in the one that stands, or
     /// that version is not known.
     Unknown,
@@ -111,7 +115,7 @@ impl Overwritten {
         let Some(since) = self.results.get(&stood.what) else {
             return plan;
         };
-        let is_changed = *since != Since::Unknown;
+        let is_changed = matches!(since, Since::Changed { .. });
         if matches!(plan, Ok(Plan::Older)) {
             // Passed over, the correction would tell its sender to send a correction.
             return if is_changed && said.status.corrects() {
@@ -124,6 +128,11 @@ impl Overwritten {
             return plan.map(|_| Plan::Replace { corrects: true });
         }
         if !matches!(said.status, Status::Final | Status::FinalOpen) || said.value.is_none() {
+            return plan;
+        }
+        let adds = matches!(plan, Ok(Plan::Replace { .. }));
+        if *since == Since::Beside && !adds {
+            // What stands is the last word of the laboratory, so this is judged against that.
             return plan;
         }
         let is_final = stood.finality == Finality::Final;
@@ -151,6 +160,41 @@ impl Overwritten {
         }
     }
 
+    /// Returns how each of `leaves` leaves the version `latest`, in which nothing stays when
+    /// `is_last`: what somebody else wrote of a result or beside it stays. It is `None` where
+    /// nobody can tell, or where the composition cannot say that a result does not hold.
+    pub(super) fn leaving(
+        &self,
+        latest: &ObjectVersionId,
+        (leaves, is_last): (&[&Stored], bool),
+    ) -> Option<Vec<Keeps>> {
+        let standing = self.standing.as_ref()?;
+        if standing.uid.value() != latest.value() {
+            return None;
+        }
+        let stands = openehr_its::json::to_canonical_value(&standing.composition);
+        let way = |stored: &&Stored| match self.results.get(&stored.what) {
+            Some(Since::Unknown) => None,
+            None if !is_last => Some(Keeps::Nothing),
+            _ => {
+                let mut nodes = stored.nodes.iter().map(|uid| node(&stands, uid));
+                let says_so = nodes.all(|node| node.is_some_and(in_error::is_possible));
+                (says_so && !stored.nodes.is_empty()).then_some(Keeps::InError)
+            }
+        };
+        leaves.iter().map(way).collect()
+    }
+
+    /// Returns whether what stands after `plan` still holds what somebody else wrote of the
+    /// result `what`.
+    pub(super) fn is_kept(&self, what: &Digest, plan: Option<Plan>) -> bool {
+        let is_of_another = matches!(
+            self.results.get(what),
+            Some(Since::Changed { .. } | Since::Beside)
+        );
+        is_of_another && !matches!(plan, Some(Plan::Replace { .. }))
+    }
+
     /// Returns what the queue knows a disagreement about the result of `said` by, which it lists
     /// under `code`.
     fn listed_as(&self, code: &str, said: &Said) -> String {
@@ -176,7 +220,7 @@ fn judges_anew(stood: &Stored, said: &Said) -> bool {
 }
 
 /// Returns the node of `value` with the `uid`.
-fn node<'v>(value: &'v Value, uid: &str) -> Option<&'v Value> {
+pub(super) fn node<'v>(value: &'v Value, uid: &str) -> Option<&'v Value> {
     if value.pointer("/uid/value").and_then(Value::as_str) == Some(uid) {
         return Some(value);
     }
@@ -318,7 +362,7 @@ impl Settling<'_> {
     /// # Errors
     ///
     /// Returns the CDR's refusal of a read.
-    async fn read_overwritten(
+    pub(super) async fn read_overwritten(
         facade: &Facade,
         ingest: &Ingest<'_>,
         (id, binding, report): (&FhirResourceId, &CompositionBinding, &Report),
@@ -343,6 +387,9 @@ impl Settling<'_> {
         let mut read: BTreeMap<&str, Option<Value>> = BTreeMap::new();
         for stored in &report.results {
             let set = stored.set_in.as_ref().or(report.version.as_ref());
+            if stored.is_beside {
+                found.results.insert(stored.what.clone(), Since::Beside);
+            }
             if set == Some(&version) {
                 continue;
             }
@@ -437,6 +484,11 @@ impl Settling<'_> {
             };
             let (is_all, is_unsure) = match since {
                 Since::Changed { is_all, .. } => (*is_all, false),
+                // Nobody changed it since, and what stands beside it was told before.
+                Since::Beside if !is_whole && !alters(one) && *plan != Some(Plan::Overwritten) => {
+                    continue;
+                }
+                Since::Beside => (false, false),
                 Since::Unknown => (false, true),
             };
             if is_all && overwritten.is_confirmed_by(said) {

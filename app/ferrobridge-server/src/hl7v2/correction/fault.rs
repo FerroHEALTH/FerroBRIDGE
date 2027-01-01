@@ -63,7 +63,7 @@ impl Fault {
             ),
             Self::Shared => (
                 "withdrawal-changed-since",
-                "the result was not taken back and still stands: somebody else, or an earlier release of the bridge, changed its composition in the CDR since the bridge stored it: look at what stands there, and correct the record by hand",
+                "the result was not taken back and still stands, while the laboratory says that it does not hold: somebody else, or an earlier release of the bridge, changed its composition in the CDR since the bridge stored it, and the bridge cannot tell what of it is theirs, or its template has no place to say that the result is withdrawn. Look at what stands there and correct it by hand: once the composition is deleted in the CDR, the same message is taken when it is sent again",
             ),
             Self::InPart => (
                 "withdrawal-in-part",
