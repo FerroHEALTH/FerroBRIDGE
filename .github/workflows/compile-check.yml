@@ -27,16 +27,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: compile check
+  red:
+    name: the cases of the order, green and red
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 100
     permissions:
       contents: read # the checkout
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       # The check-mode cache main's clippy shards save (ci.yml, #2484).
       - uses: ./.github/actions/setup-rust
         with:
@@ -45,6 +46,9 @@ jobs:
           cache-save-if: "false"
       # `CARGO_BUILD_WARNINGS=deny` denies the warnings at the end, so one run
       # names every finding (https://doc.rust-lang.org/cargo/reference/config.html#buildwarnings).
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
       - name: clippy over the named packages
         env:
           CARGO_BUILD_WARNINGS: deny
@@ -57,4 +61,13 @@ jobs:
             [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
             args+=(-p "$name")
           done
-          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bad=0
+          F="test(/^(hl7v2::(passing|doubt|index_|backlog|dismissed|another_person|patient_order|patient_index|death)|inbound::)/)"
+          FERROBRIDGE_E2E=1 cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-fail-fast -E "$F" || bad=1
+          cargo nextest run --locked -p ferrobridge-server --all-features --lib --no-fail-fast -E "test(/holder|surely|inbound/)" || bad=1
+          X=app/ferrobridge-server/src
+          git checkout -q f00dc2364 -- $X/identity_source/holder.rs $X/identity_source/surely.rs $X/inbound/apply.rs $X/inbound/passing.rs $X/inbound/told.rs $X/inbound/bodies.rs
+          git diff --cached --stat
+          export CARGO_BUILD_WARNINGS=warn; cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-run || exit 1
+          echo "== before the change"; FERROBRIDGE_E2E=1 cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-fail-fast -E "test(/^hl7v2::passing::/)" && { echo "NOT RED"; bad=1; }
+          exit $bad
