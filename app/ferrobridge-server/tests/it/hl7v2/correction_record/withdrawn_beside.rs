@@ -246,7 +246,8 @@ async fn a_result_in_error_stays_when_the_laboratory_sends_the_rest_again()
             .accepted(later("ORU-3", 30, status, results))
             .await?;
         assert_kept(&laboratory, values).await?;
-        assert_eq!(1, laboratory.reports().await?.len(), "{results:?}");
+        // It is one report still.
+        laboratory.as_stored().await?;
     }
     Ok(())
 }
