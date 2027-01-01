@@ -107,7 +107,7 @@ services:
 
   ferrosmart:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferrosmart:0.27.1@sha256:88ab15b516ada76d8af9b8656f654524063f470ff92a6baeaa2d94ecf99efd6f
+    image: ghcr.io/ferrohealth/ferrosmart:0.28.2@sha256:83771595b251af96d4515bff323daa80244633dc22c02ae3a7b1e4a3a971eb59
     depends_on:
       ferrosmart-postgres: { condition: service_healthy }
     environment:
