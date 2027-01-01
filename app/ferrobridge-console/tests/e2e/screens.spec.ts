@@ -251,9 +251,18 @@ test('a dismissed question about a number that still holds results', async ({ pa
     await expect(page.getByText('One patient all the time: choose')).toBeVisible();
     await expect(page.getByRole('button', { name: 'They were one patient' })).toBeVisible();
     await capture(page, 'failure-dismissed-holds-results');
-    await page.getByRole('button', { name: 'Other has own number' }).click();
     const dialog = page.getByRole('alertdialog');
+    const harm = dialog.getByText('results of the other person go into this patient’s record');
+    await page.getByRole('button', { name: 'They were one patient' }).click();
+    await expect(dialog.getByText('Were the two one patient?')).toBeVisible();
+    await expect(harm).toBeVisible();
+    await capture(page, 'failure-were-one-patient');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: 'Other has own number' }).click();
     await expect(dialog.getByText('Does the other person have a number of their own?')).toBeVisible();
+    await expect(harm).toBeVisible();
+    await capture(page, 'failure-other-has-own-number');
     await dialog.getByRole('textbox').fill('Checked with the ward');
     const sent = page.waitForRequest((request) => request.url().endsWith('/failures/one-patient-now'));
     await dialog.getByRole('button', { name: 'They have their own number' }).click();
@@ -262,6 +271,24 @@ test('a dismissed question about a number that still holds results', async ({ pa
         reason: 'Checked with the ward',
         because: 'other-has-own-number',
     });
+});
+
+test('why a number has one patient, in Dutch', async ({ page }) => {
+    await signIn(page);
+    await inDutch(page);
+    await page.goto('/failures/3123');
+    const dialog = page.getByRole('alertdialog');
+    const harm = dialog.getByText('uitslagen van de andere persoon in het dossier van deze patiënt');
+    for (const [button, name] of [
+        ['Het was één patiënt', 'failure-were-one-patient-nl'],
+        ['Ander heeft eigen nummer', 'failure-other-has-own-number-nl'],
+    ] as const) {
+        await page.getByRole('button', { name: button }).click();
+        await expect(harm).toBeVisible();
+        await capture(page, name);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+    }
 });
 
 test('two merges into each other', async ({ page }) => {

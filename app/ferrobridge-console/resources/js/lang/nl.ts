@@ -487,6 +487,8 @@ export const nl: ConsoleMessages = {
             line: 'De voornaam en de geboortedatum verschillen allebei van de patiëntenindex. Zeg dit alleen als je hebt nagekeken van wie het nummer is: wat wordt verstuurd komt in het dossier van die patiënt. Bij een registratie toont de patiëntenindex daarna deze naam en geboortedatum in plaats van wat er nu staat.',
             confirm: 'Eén patiënt',
         },
+        onePatientNowHarm:
+            'Klopt dit niet, dan komen uitslagen van de andere persoon in het dossier van deze patiënt. Je kunt het hier niet terugdraaien.',
         otherHasOwnNumber: {
             title: () => 'Heeft de andere persoon een eigen nummer?',
             line: 'Zeg dit zodra hun registratie en hun uitslagen onder dat nummer binnenkomen. Uitslagen onder dit nummer worden dan weer opgeslagen als voorheen, ook die zonder naam.',

@@ -236,7 +236,7 @@ mod tests {
     use fhir_types::codec::{Json as _, Path, Value};
     use fhir_types::r4::patient::Patient;
 
-    use super::{Stated, is_the_one};
+    use super::is_the_one;
     use crate::identity_source::holder::Stated;
 
     /// What the patient index states of who has the number.
