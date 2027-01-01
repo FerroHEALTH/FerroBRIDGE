@@ -27,16 +27,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: compile check
+  lint:
+    name: lint
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     permissions:
       contents: read # the checkout
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       # The check-mode cache main's clippy shards save (ci.yml, #2484).
       - uses: ./.github/actions/setup-rust
         with:
@@ -45,6 +46,9 @@ jobs:
           cache-save-if: "false"
       # `CARGO_BUILD_WARNINGS=deny` denies the warnings at the end, so one run
       # names every finding (https://doc.rust-lang.org/cargo/reference/config.html#buildwarnings).
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
       - name: clippy over the named packages
         env:
           CARGO_BUILD_WARNINGS: deny
@@ -57,4 +61,123 @@ jobs:
             [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || { echo "::error::'$name' is no package name"; exit 1; }
             args+=(-p "$name")
           done
-          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bash scripts/vendor/fhir-packages.sh --build-time | tail -2; bad=0
+          echo "== guards"
+          for g in "comment-style.sh --all" file-length.sh "duplication.sh --pull" duplication.sh forwarders.sh versions.sh post-quantum.sh "family-scripts.sh --check" changelog-released.sh changelog-structure.sh release-window.sh favicon-sync.sh usage-report-off.sh todo-issues.sh conflict-markers.sh exec-bits.sh "changelog-guard.sh origin/main HEAD" "crate-version-guard.sh origin/main HEAD"; do
+            if bash scripts/checks/$g >/tmp/g.txt 2>&1 </dev/null; then echo "guard ok: $g"; else echo "GUARD RED: $g"; tail -25 /tmp/g.txt; fi
+          done
+          cargo clippy --locked "${args[@]}" --all-targets --all-features --keep-going -- -D warnings || bad=1
+          exit $bad
+
+
+  cases:
+    name: cases ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [new, red3, all1, all2, all3, all4]
+    permissions:
+      contents: read # the checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: clippy
+          cache-shared-key: check
+          cache-save-if: "false"
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
+      - name: the cases
+        env:
+          PART: ${{ matrix.part }}
+          FERROBRIDGE_E2E: "1"
+        run: |
+          set -uo pipefail
+          bash scripts/vendor/profile-packages.sh >/dev/null 2>&1 || true; bash scripts/vendor/fhir-packages.sh --build-time | tail -2; bad=0
+          run() { cargo nextest run --locked -p ferrobridge-server -p eehrxf --all-features --no-fail-fast "$@"; }
+          letters="test(a_result_in_error) | test(a_changed_result_that_is_taken_back) | test(a_withdrawal_that_a_draft)"
+          lanes="(test(~inactive) & kind(test) & (test(facade::) | test(etl::) | test(hl7v2::correction_record) | test(misfiled::)))"
+          later="test(another_collection_time_is_taken) | test(an_update_never) | test(a_put_entry_over) | test(a_report_marked_inactive) | test(a_composition_marked_inactive)"
+          fresh="test(correction_record::inactive) | test(a_vaccination_that_comes_again_over) | test(an_inactive) | test(the_rows_of_a_composition_marked_inactive) | test(an_entry_of_an_inactive) | test(vaccination_record) | test(hl7v2::known)"
+          new="$fresh | test(a_version_stored_as_complete) | test(visit_record::draft) | test(a_cancelled_letter_that) | test(a_visit_marked_inactive) | $letters | $lanes | $later | test(complete_again_after) | test(cdr::drafts::) | test(facade::draft) | test(search::drafts::) | test(does_not_move_the_others) | test(correction_record::withdrawn) | test(notified)"
+          before() {
+            git checkout -q "$1" -- app/ferrobridge-server/src crates/eehrxf/src || exit 1
+            sed -i "/^mod notified;/d" app/ferrobridge-server/tests/it/operator/mod.rs; export CARGO_BUILD_WARNINGS=warn
+            cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-run || exit 1
+            echo "== on the source of $1"; cargo nextest run --locked -p ferrobridge-server --all-features --test it --no-fail-fast -E "$2" && { echo "NOT RED"; bad=1; }
+          }
+          case "$PART" in
+            new) run -E "$new" || bad=1 ;;
+            red3) before a9b7c8562 "test(correction_record::inactive) | test(a_vaccination_that_comes_again_over) | (test(an_inactive) & test(facade::)) | test(the_rows_of_a_composition_marked_inactive) | test(a_cancelled_letter_that_is_marked_inactive) | test(a_visit_marked_inactive)" ;;
+            all*) run --partition "count:${PART#all}/4" || bad=1 ;;
+          esac
+          exit $bad
+
+  console:
+    name: console
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: app/ferrobridge-console
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/ferrobridge-console/.node-version
+          package-manager-cache: false
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02
+        with:
+          tool: cargo-nextest
+      - name: npm ci
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: format, as a diff
+        run: npx vp check --fix; echo "== DIFF"; git diff; echo "== END"
+        shell: bash {0}
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npm run types:check
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: npm test
+      - name: Build the bundle
+        if: ${{ !cancelled() }}
+        run: npm run build
+      - name: npm audit
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: x86_64-unknown-linux-musl
+          cache-shared-key: dev
+          cache-save-if: "false"
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      # Built ahead so the 10-minute server timeout covers the start alone.
+      - name: Build the screens example
+        run: cargo build --locked -p ferrobridge-console --example screens
+      - name: The screens, with axe
+        run: npm run test:e2e
+      - name: the console suite, one process a case
+        if: always()
+        run: cargo nextest run --locked --no-fail-fast -p ferrobridge-console -p ferrobridge-operator-api
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: console-screens
+          path: |
+            app/ferrobridge-console/screens
+            app/ferrobridge-console/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
+
