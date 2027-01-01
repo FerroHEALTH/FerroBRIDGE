@@ -27,7 +27,8 @@ pub enum Settled {
     /// Nothing: the merge it is about is compared with nobody, and the operator did not say that they
     /// compared its two numbers as they are now.
     NotConfirmed,
-    /// The message was discarded, and a merge behind it waits for a decision of its own.
+    /// The message was discarded, and a merge behind it waits for a decision of its own, at once or
+    /// after the updates before it.
     MergeStays,
 }
 
@@ -35,8 +36,9 @@ impl InboxStore {
     /// Settles the item `key` as `decided` says, recording who decided and why.
     ///
     /// A discard drops the one message in question. A merge behind it is never dropped with it, nor
-    /// applied without a person, since the number can be somebody else's: it is listed on its own.
-    /// Updates alone go on, but one that does not say in full whom it is about is asked about.
+    /// applied without a person, since the number can be somebody else's: it is listed on its own
+    /// once it is next. An update goes on and is judged by itself, and one that does not say in full
+    /// whom it is about is asked about.
     ///
     /// A retry reads the source again, also after a removal, since the source may hold the
     /// entity again.
@@ -116,6 +118,16 @@ impl InboxStore {
             .bind(&key.entity)
             .execute(&mut *tx)
             .await?;
+            sqlx::query(
+                "UPDATE inbound_event SET is_behind_discarded = false WHERE id = ( \
+                   SELECT id FROM inbound_event WHERE source_id = $1 AND tenant = $2 \
+                     AND entity_key = $3 AND body IS NOT NULL ORDER BY id LIMIT 1)",
+            )
+            .bind(key.source_id)
+            .bind(&key.tenant)
+            .bind(&key.entity)
+            .execute(&mut *tx)
+            .await?;
             // NOTE: our own design; the operator gives the merge its place, so its own time orders nothing.
             sqlx::query(
                 "UPDATE inbound_event e SET superseded = false, stamp = NULL FROM inbound_work w \
@@ -185,8 +197,8 @@ impl InboxStore {
     }
 }
 
-/// Drops the event of the discarded item `key` that is next, and lets the updates behind it go on,
-/// or has a person asked about them when a merge is among them.
+/// Drops the event of the discarded item `key` that is next. An update that is next then goes on, and
+/// a person is asked about each merge behind, at once when it is next.
 async fn dropped(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
@@ -206,7 +218,16 @@ async fn dropped(
     if behind.messages == 0 {
         return Ok(Settled::Done);
     }
-    let asks = (behind.merges > 0).then_some(if behind.is_held {
+    sqlx::query(
+        "UPDATE inbound_event SET is_behind_discarded = true WHERE source_id = $1 AND tenant = $2 \
+           AND entity_key = $3 AND body IS NOT NULL AND survivor IS NOT NULL",
+    )
+    .bind(key.source_id)
+    .bind(&key.tenant)
+    .bind(&key.entity)
+    .execute(&mut **tx)
+    .await?;
+    let asks = behind.is_merge.then_some(if behind.is_held {
         OLDER_THAN_APPLIED
     } else {
         BEHIND_DISCARDED
@@ -224,7 +245,11 @@ async fn dropped(
     .await?;
     let Some((code, reason)) = asks.and_then(asks::of) else {
         INBOUND.notify(tx, &key.source_id.to_string()).await?;
-        return Ok(Settled::Done);
+        return Ok(if behind.merges > 0 {
+            Settled::MergeStays
+        } else {
+            Settled::Done
+        });
     };
     listed(tx, key, (code, reason, State::Parked)).await?;
     Ok(Settled::MergeStays)

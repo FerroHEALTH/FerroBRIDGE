@@ -29,8 +29,8 @@ use secrecy::{ExposeSecret as _, SecretString};
 use uuid::Uuid;
 
 use super::asks::{
-    AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, NUMBER_CHANGED_SINCE,
-    NUMBER_IN_QUESTION, OLDER_THAN_APPLIED,
+    AWAITS_REGISTRATION, BEHIND_DISCARDED, INTO_ANOTHER_PERSON, INTO_EACH_OTHER,
+    NUMBER_CHANGED_SINCE, NUMBER_IN_QUESTION, OLDER_THAN_APPLIED,
 };
 use super::ended;
 use super::event::Change;
@@ -230,6 +230,9 @@ impl Apply {
             if one.is_held {
                 return Err(refused(OLDER_THAN_APPLIED));
             }
+            if one.is_behind_discarded {
+                return Err(refused(BEHIND_DISCARDED));
+            }
             if next.is_said_again(told.iter()) {
                 again = Some(one.event);
                 continue;
@@ -239,7 +242,8 @@ impl Apply {
                 .await;
             self.hold_on(item).await?;
             let stored = match applied {
-                Ok(()) if told.is_empty() => Ok(()),
+                // What the worker gives back is noted there, and a correction is the newest event.
+                Ok(()) if told.is_empty() && item.event == Some(one.event) => Ok(()),
                 Ok(()) => {
                     let is_update = !is_merge(&next.patient);
                     inbox.passed(&item.key, (one.event, is_update)).await
@@ -502,6 +506,7 @@ impl Apply {
             }
             Turn::Changed => Err(refused(NUMBER_CHANGED_SINCE)),
             Turn::Dismissed => Err(refused(BEHIND_DISCARDED)),
+            Turn::EachOther => Err(refused(INTO_EACH_OTHER)),
             Turn::Early => Err(Failed {
                 failure: Failure::Transient,
                 reason: Cow::Borrowed(AWAITS_REGISTRATION),

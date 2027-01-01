@@ -25,8 +25,16 @@ pub(super) const INTO_ANOTHER_PERSON: &str = "merge-into-another-person";
 /// say in full whom it means.
 pub(super) const NUMBER_CHANGED_SINCE: &str = "merge-number-changed-since";
 
+/// Another merge ends the number it goes into and goes into the number it ends, and their source does
+/// not say which of them came first.
+pub(super) const INTO_EACH_OTHER: &str = "merges-into-each-other";
+
 /// Each reason, with what it asks of a person.
-const ASKS: [(&str, &str); 6] = [
+const ASKS: [(&str, &str); 7] = [
+    (
+        INTO_EACH_OTHER,
+        "the source says of each of these two numbers that it goes into the other one, so the bridge does not know which one stays. Both have an entry here. Look in the source system which number the patient keeps. First dismiss the entry of the number that stays, then retry the entry of the number that ends. Dismiss both to leave the two apart",
+    ),
     (
         AWAITS_REGISTRATION,
         "this merge waits for the registration of one of its two patients, which did not come through in time. Look whether both patients are registered. Retry this to put the two patients together, or dismiss it to leave them apart",

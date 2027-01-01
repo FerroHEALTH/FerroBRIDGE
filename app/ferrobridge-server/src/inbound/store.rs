@@ -221,7 +221,9 @@ const GIVEN_BACK: &str = "UPDATE inbound_work w SET \
        park_reason = CASE WHEN kept.waits THEN COALESCE($7, park_reason) \
          WHEN $5 = 'defer' OR $5 = 'park' AND generation = $4 THEN $7 ELSE NULL END, \
        is_in_doubt = is_in_doubt AND NOT ($9 AND generation = $4), \
-       holder = NULL, leased_until = NULL, merges_in = NULL, merges_into = NULL, updated_at = now() \
+       holder = NULL, leased_until = NULL, updated_at = now(), \
+       merges_in = CASE WHEN $5 <> 'done' THEN merges_in END, \
+       merges_into = CASE WHEN $5 <> 'done' THEN merges_into END \
      FROM (SELECT o.source_id, o.tenant, o.entity_key, o.generation = $4 \
          AND (CASE WHEN $7::text IS NULL THEN $5 IN ('defer', 'await') \
            AND o.index_asked_at IS NOT NULL ELSE $5 = 'await' END) AS waits \
@@ -409,7 +411,7 @@ impl InboxStore {
             }
         }
         if same == Some(true) && how == "done" {
-            applied(&mut tx, &item.key).await?;
+            cleared(&mut tx, &item.key).await?;
         }
         // NOTE: our own design; what was applied goes before a newer event of the patient, not again.
         if let Some((false, newest)) = kept
@@ -817,18 +819,15 @@ pub(super) async fn listed(
     Ok(())
 }
 
-/// Records that the item `key` applied the event of its generation: its
-/// stamp becomes the applied one, and the bodies of that event and every
-/// older one of the entity are cleared (GDPR Art 5(1)(e)).
-async fn applied(
+/// Clears the bodies of the event of its generation, which the item `key` is done with, and of every
+/// older one of the entity (GDPR Art 5(1)(e)).
+async fn cleared(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     key: &WorkKey,
 ) -> Result<(), sqlx::Error> {
     let event: Option<Option<Uuid>> = sqlx::query_scalar(
-        "UPDATE inbound_work w SET applied_stamp = COALESCE( \
-           (SELECT e.stamp FROM inbound_event e WHERE e.id = w.event_id), w.applied_stamp) \
-         WHERE w.source_id = $1 AND w.tenant = $2 AND w.entity_key = $3 \
-         RETURNING w.event_id",
+        "SELECT event_id FROM inbound_work \
+         WHERE source_id = $1 AND tenant = $2 AND entity_key = $3",
     )
     .bind(key.source_id)
     .bind(&key.tenant)
@@ -845,7 +844,8 @@ async fn applied(
 /// generation due with `change`, inserting the missing ones, and notifies
 /// [`INBOUND`] when `tx` commits; a running item keeps running and reruns
 /// when its worker gives it back. An item moved by `event` applies that
-/// event's body; a mark or a replay keeps the event it had.
+/// event's body; a mark or a replay keeps the event it had. A mark notes when the bridge found the
+/// change, until it is done: what is found again meanwhile was found before.
 ///
 /// An item that is due keeps its place, so that a patient of whom more is said is not put behind
 /// everybody else. A merge takes a place at the end, behind the registrations it needs.
@@ -858,13 +858,17 @@ async fn bump(
     event: Option<Uuid>,
 ) -> Result<u64, sqlx::Error> {
     let bumped = sqlx::query(
-            "INSERT INTO inbound_work (source_id, tenant, entity_key, generation, change, state, event_id) \
-             SELECT $1, $2, entity, 1, $4, 'pending', $5 FROM unnest($3::text[]) AS entity \
+            "INSERT INTO inbound_work (source_id, tenant, entity_key, generation, change, state, event_id, \
+               marked_at) \
+             SELECT $1, $2, entity, 1, $4, 'pending', $5, CASE WHEN $5::uuid IS NULL THEN now() END FROM unnest($3::text[]) AS entity \
              ON CONFLICT (source_id, tenant, entity_key) DO UPDATE SET \
                generation = inbound_work.generation + 1, \
                change = EXCLUDED.change, \
                index_asked_at = NULL, looks_again_at = NULL, \
                event_id = COALESCE(EXCLUDED.event_id, inbound_work.event_id), \
+               marked_at = CASE WHEN EXCLUDED.event_id IS NOT NULL THEN NULL \
+                 WHEN inbound_work.state IN ('pending', 'running', 'parked') THEN inbound_work.marked_at \
+                 ELSE now() END, \
                state = CASE WHEN inbound_work.state = 'running' THEN 'running' ELSE 'pending' END, \
                attempts = CASE WHEN inbound_work.state = 'running' THEN inbound_work.attempts ELSE 0 END, \
                next_at = CASE WHEN inbound_work.state = 'running' THEN inbound_work.next_at \

@@ -876,7 +876,7 @@ faster than the bridge applies them, as when an interface engine sends what it k
   Settle the registration it waits for, and retry the merge.
 - A merge waits while an operator is asked whose one of its two numbers is (`number-of-another-person`), from whichever source that
   message came. It has no entry of its own then: the entry of the number counts it among what waits behind it. The correction, or
-  "One patient", starts it by itself. When you discard the message in question, a merge that came before that and does not name the patient
+  "One patient", starts it by itself. It waits too while a worker applies a registration under the number it goes into. When you discard the message in question, a merge that came before that and does not name the patient
   it goes into, by a given name and a birth date, is parked as `merge-behind-discarded`, also when a later message about the number was applied. When the bridge cleared that message meanwhile (`parked_body_retention`), the merge is parked as
   `merge-number-in-question`, and a later message about the number that is applied starts it still. When none comes, discard the entry of the
   number first, and retry the merge after that. A retry before that only has it wait again.
@@ -900,6 +900,8 @@ faster than the bridge applies them, as when an interface engine sends what it k
   Send the registration, and retry the merge.
 - A message about a patient that is refused holds the later ones about the same patient number, a merge too, since the refusal can
   mean that the number is somebody else's. The entry says how many messages wait behind it, and how many of them are merges.
+- When you discard a message, the next one goes on and is judged by itself. A merge behind the discarded message is never applied
+  without you: it is parked as `merge-behind-discarded` once it is next.
 - A correction frees them. Send an A28, A08 or A31 of the same patient number with what was wrong put right, and with a given name and a birth date
   where the refused message had them. EVN-2 may be the time it had at first. The bridge applies it
   in the place of the refused message, then what waited in its order, and closes the entry. A correction that is refused too, or that names
@@ -941,6 +943,9 @@ faster than the bridge applies them, as when an interface engine sends what it k
     FerroPIX is sent the registration in it. Send it again after that, and it is stored whole.
   - A merge of a patient who is another person stays a question for an operator here, since FerroPIX does not ask about it.
 - A message that is older than what the bridge has of the patient, by EVN-2 or else MSH-7, is left out. The answer has a warning at that field.
+- A message whose time there lies more than 15 minutes after its arrival is taken as one without a time: it is applied in the order it came
+  in, and holds back nothing that comes later. The answer has a warning at that field. Correct the clock of the sender, or the `time_zone` of
+  its source.
 - An entry about a merge shows both numbers. A retry of it, or of the message before it, puts the two patients together, and so does "One patient".
   When the merge does not say in full whom it goes into, or your patient index offers no search, the console repeats both numbers and asks you to
   confirm that you compared them. When something came about the number it goes into since you looked, nothing is applied and you look again.

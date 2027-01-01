@@ -515,6 +515,8 @@ export const en = {
                     'One of the two patients was not registered in time. Look whether both are registered.',
                 'merge-older-than-applied':
                     'The merge is older than what was applied about the number that ends, which can be of somebody else by now.',
+                'merges-into-each-other':
+                    'The source says of each of the two numbers that it goes into the other one. Dismiss the entry of the number that stays first, and then retry the entry of the number that ends.',
                 'merge-behind-discarded': 'A message about one of the two numbers was dismissed before it.',
                 'merge-number-changed-since':
                     'After this merge came, a patient with another given name or birth date was sent to the patient index under the number it goes into, or a message that leaves one of them out. That number can be of somebody else by now.',

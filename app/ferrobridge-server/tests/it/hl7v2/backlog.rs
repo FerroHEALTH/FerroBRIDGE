@@ -165,7 +165,7 @@ pub(super) struct Backlog {
     /// Whether the next message says that its patient died.
     pub(super) died: bool,
     /// What the intake says of the next message.
-    became: Accepted,
+    pub(super) became: Accepted,
 }
 
 /// The workers of one replica over `inbox`, of the senders in `sources`, whose identity source offers

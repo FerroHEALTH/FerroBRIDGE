@@ -859,6 +859,7 @@ mod merged_numbers;
 mod number;
 mod own_parties;
 mod patient_index;
+mod patient_order;
 mod plain;
 mod processing;
 mod proofs;
