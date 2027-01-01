@@ -9,8 +9,9 @@
 //! refusal count), so a message is sent once whichever replica leads. Only
 //! what was seen in the last hour is read, so a destination named later is
 //! not flooded with the past. An outage's row is deleted once the
-//! connection answers again, so the next outage is reported. A row older
-//! than two days is deleted. No specification governs notifications: our
+//! connection answers again, so the next outage is reported, and that of a
+//! refused withdrawal once its entry is closed. Any other row older than two
+//! days is deleted. No specification governs notifications: our
 //! own design.
 
 use std::collections::BTreeMap;
@@ -18,9 +19,11 @@ use std::collections::BTreeMap;
 use ferrobridge_operator_api::registers::Notifications;
 use sqlx::PgPool;
 
+use crate::hl7v2::correction::fault::STILL_STANDS;
+
 use super::{DOWN_IN_A_ROW, Event, Message, Notifier, REFUSALS_IN_AN_HOUR};
 
-/// The most parked items one pass reports.
+/// The most parked items one pass reports, and the most refused withdrawals.
 const PARKED_MOST: i64 = 50;
 
 /// One message the pass found to send, with the key it is recorded under.
@@ -38,8 +41,9 @@ struct Due {
 
 impl Notifier {
     /// Runs one pass: reads the register, finds what is due, sends it and
-    /// records what every destination took.
-    pub(super) async fn pass(&self) {
+    /// records what every destination took. The lane runs it every
+    /// [`EVERY`](super::EVERY).
+    pub async fn pass(&self) {
         let notifications = match self.notifications().await {
             Ok(notifications) => notifications,
             Err(error) => {
@@ -65,9 +69,13 @@ impl Notifier {
             .map(|(name, _)| (*name).to_owned())
             .collect();
         ended(&self.pool, &answering).await?;
+        closed(&self.pool).await?;
         if notifications.has_destination() {
             if Event::Parked.is_on(notifications) {
                 due.extend(parked(&self.pool).await?);
+            }
+            if Event::WithdrawalRefused.is_on(notifications) {
+                due.extend(withdrawals(&self.pool).await?);
             }
             if Event::RunRefusals.is_on(notifications) {
                 due.extend(runs(&self.pool).await?);
@@ -97,9 +105,13 @@ impl Notifier {
                 .await?;
             }
         }
-        sqlx::query("DELETE FROM notification_sent WHERE sent_at < now() - interval '2 days'")
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "DELETE FROM notification_sent \
+             WHERE sent_at < now() - interval '2 days' AND event <> $1",
+        )
+        .bind(Event::WithdrawalRefused.name())
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 }
@@ -139,6 +151,55 @@ async fn parked(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
             ]),
         })
         .collect())
+}
+
+/// Returns a message for each open entry of the last hour, not yet reported, after which a
+/// result that its laboratory withdrew can still stand in the record.
+async fn withdrawals(pool: &PgPool) -> Result<Vec<Due>, sqlx::Error> {
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT f.id, f.lane, f.record, f.reason_code FROM failure f \
+         WHERE f.reason_code = ANY($1) AND f.state NOT IN ('resolved', 'dismissed') \
+           AND f.last_seen > now() - interval '1 hour' \
+           AND NOT EXISTS (SELECT 1 FROM notification_sent s \
+             WHERE s.event = $2 AND s.key = f.id::text) \
+         ORDER BY f.id LIMIT $3",
+    )
+    .bind(STILL_STANDS)
+    .bind(Event::WithdrawalRefused.name())
+    .bind(PARKED_MOST)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, lane, record, reason)| Due {
+            event: Event::WithdrawalRefused,
+            key: id.to_string(),
+            summary: format!(
+                "A message of the {lane} lane was refused, and a result that its laboratory \
+                 withdrew can still stand in the record. Look at the entry in Failures."
+            ),
+            facts: BTreeMap::from([
+                ("failure", id.to_string()),
+                ("lane", lane),
+                ("reason", reason),
+                ("record", record),
+            ]),
+        })
+        .collect())
+}
+
+/// Forgets each reported withdrawal whose entry is closed, so the same message refused again is
+/// reported.
+async fn closed(pool: &PgPool) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM notification_sent s WHERE s.event = $1 \
+         AND NOT EXISTS (SELECT 1 FROM failure f \
+           WHERE f.id::text = s.key AND f.state NOT IN ('resolved', 'dismissed'))",
+    )
+    .bind(Event::WithdrawalRefused.name())
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Returns a message for each OMOP ETL run that refused records in the

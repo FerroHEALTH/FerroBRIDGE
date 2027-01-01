@@ -187,6 +187,9 @@ pub struct Events {
     pub run_refusals: bool,
     /// A connection failed its last three checks.
     pub connection_down: bool,
+    /// A message was refused after which a result that its laboratory withdrew can still stand in
+    /// the record, once while its entry is open.
+    pub withdrawal_refused: bool,
 }
 
 /// What the configuration file sets beside the `notifications` document.

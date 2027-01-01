@@ -78,6 +78,9 @@ pub struct NotificationsInput {
     /// Whether a connection that went down is told.
     #[validate(required)]
     pub connection_down: bool,
+    /// Whether a refused message after which a withdrawn result can still stand is told.
+    #[validate(required)]
+    pub withdrawal_refused: bool,
     /// The addresses each message is mailed to.
     #[validate(max_items(20))]
     pub email: Vec<String>,
@@ -269,6 +272,7 @@ pub async fn save_notifications(
             parked: input.parked,
             run_refusals: input.run_refusals,
             connection_down: input.connection_down,
+            withdrawal_refused: input.withdrawal_refused,
         },
         email: input
             .email

@@ -3091,7 +3091,17 @@ its value and its flag and with the comments beside it: openEHR laboratory analy
 status `at0022`. So does the last result of
 a report in which somebody else wrote: such a report is never deleted. The version before still
 holds all of it. The `AA` and the entry `result-taken-back` say so, since what the other one wrote
-can rest on a result that does not hold.
+can rest on a result that does not hold. It stays there with its comments when the laboratory corrects
+another result, sends the report again or sends a new result of the same test, which then stands beside
+it. A query that lists the results of a report has to read the result status too: without it, such a
+result looks like one without a value.
+
+A withdrawal that is refused leaves the result as it stood, and its entry comes before all others in
+Failures. To hear of it, turn on the event `withdrawal_refused` in the
+[`notifications`](operator-api.md#settings-registers) register: one notice goes out for each such entry
+while it is open. The entries are `draft-open`, `withdrawal-changed-since`, `withdrawal-unclear`,
+`withdrawal-original-unfound`, `withdrawal-unnumbered`, `withdrawal-older`, `withdrawal-other-patient`
+and `withdrawal-in-part`. A letter that its sender cancelled and that still stands has no notice.
 
 A comment under the withdrawn result
 (NTE), such as why it is wrong, is not stored, and the `AA` names its place.

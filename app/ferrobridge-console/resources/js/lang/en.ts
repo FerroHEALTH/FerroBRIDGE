@@ -1392,6 +1392,8 @@ export const en = {
         runRefusalsLine: 'Once per run, with the counts',
         connectionDown: 'A connection goes down',
         connectionDownLine: 'After 3 failed checks in a row',
+        withdrawalRefused: 'A withdrawn result can still stand',
+        withdrawalRefusedLine: 'Once per entry, when the message that withdraws it is refused',
         destinations: 'Where they go',
         destinationsLine: 'Messages carry counts and ids, never clinical values.',
         email: 'Email',

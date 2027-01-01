@@ -302,6 +302,7 @@ async fn a_document_the_bridge_refuses_goes_back_with_the_rule() {
             "parked": true,
             "run_refusals": false,
             "connection_down": false,
+            "withdrawal_refused": true,
             "email": ["ops"],
             "webhook": null,
         }))

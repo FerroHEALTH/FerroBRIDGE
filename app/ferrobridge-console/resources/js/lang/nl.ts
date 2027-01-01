@@ -1415,6 +1415,8 @@ export const nl: ConsoleMessages = {
         runRefusalsLine: 'Eén keer per run, met de aantallen',
         connectionDown: 'Een verbinding valt weg',
         connectionDownLine: 'Na 3 mislukte controles op rij',
+        withdrawalRefused: 'Een ingetrokken uitslag kan er nog staan',
+        withdrawalRefusedLine: 'Eén keer per melding, als het bericht dat de uitslag intrekt is geweigerd',
         destinations: 'Waar ze heen gaan',
         destinationsLine: 'Berichten bevatten aantallen en ids, nooit klinische waarden.',
         email: 'E-mail',

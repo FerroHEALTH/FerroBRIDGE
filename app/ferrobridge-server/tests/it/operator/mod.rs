@@ -37,6 +37,7 @@ mod events;
 mod facade;
 mod failures;
 mod inbound;
+mod notified;
 mod omop;
 mod overview;
 mod problem;
