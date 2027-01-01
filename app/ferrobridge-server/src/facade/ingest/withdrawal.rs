@@ -136,7 +136,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the one
+    /// Returns that refusal, a `409` of `Ingest::awaits_a_person`, and the one
     /// of a map that cannot be read.
     pub async fn decided(&self, container: &HierObjectId) -> Result<(), Refused> {
         let awaits = self
