@@ -102,7 +102,7 @@ async fn a_correction_sets_no_time_back() -> Result<(), Box<dyn Error>> {
     backlog.person = FIRST;
     backlog.send("A31", "one", None).await?;
     backlog.work().await?;
-    assert!(backlog.parked().await?.is_empty(), "nothing waits");
+    assert_eq!(0, backlog.parked().await?.len(), "nothing waits");
     (backlog.minute, backlog.became) = (20, Accepted::Superseded);
     backlog.send("A31", "one", None).await
 }
@@ -218,7 +218,7 @@ async fn a_merge_waits_for_a_registration_of_another_source_under_its_number()
             backlog.work().await?;
             let sent = vec!["new", "old", "old>new", "new"];
             assert_eq!(sent, backlog.index.sent(), "the merge came first");
-            assert!(backlog.parked().await?.is_empty());
+            assert_eq!(0, backlog.parked().await?.len());
             continue;
         }
         sqlx::query("UPDATE inbound_work SET leased_until = 'epoch' WHERE state = 'running'")
