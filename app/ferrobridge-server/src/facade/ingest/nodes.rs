@@ -105,7 +105,7 @@ pub enum Keeps {
     Texts,
     /// The texts, and the flag and the reference range it has none of itself.
     All,
-    /// All but the value: the result stays itself, as one entered in error ([`in_error`]).
+    /// All but the value: the result stays itself, as one entered in error (`in_error`).
     InError,
 }
 

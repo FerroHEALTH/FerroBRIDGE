@@ -64,7 +64,7 @@ pub enum Touch {
 }
 
 impl Refused {
-    /// Returns whether a person decides first whose the composition is ([`Ingest::awaits_a_person`]).
+    /// Returns whether a person decides first whose the composition is (`Ingest::awaits_a_person`).
     #[must_use]
     pub const fn is_for_a_person(&self) -> bool {
         matches!(
@@ -655,7 +655,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the refusals of a
+    /// Returns that refusal, a `409` of `Ingest::awaits_a_person`, and the refusals of a
     /// store or an identity source that does not answer.
     pub async fn came_under_another(
         &self,
@@ -691,7 +691,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the one of a store
+    /// Returns that refusal, a `409` of `Ingest::awaits_a_person`, and the one of a store
     /// that does not answer.
     async fn undismissed(
         &self,
@@ -749,7 +749,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the refusals of a
+    /// Returns that refusal, a `409` of `Ingest::awaits_a_person`, and the refusals of a
     /// store or an identity source that does not answer.
     pub async fn is_of_the_patient(
         &self,
@@ -857,7 +857,7 @@ impl Ingest<'_> {
     ///
     /// # Errors
     ///
-    /// Returns that refusal, a `409` of [`Ingest::awaits_a_person`], and the refusals of a
+    /// Returns that refusal, a `409` of `Ingest::awaits_a_person`, and the refusals of a
     /// store or an identity source that does not answer.
     pub async fn touches_only_its_own(&self, patient: &Value) -> Result<(), Refused> {
         let mut touched = Vec::new();
