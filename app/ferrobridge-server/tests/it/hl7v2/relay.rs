@@ -58,8 +58,8 @@ const FACILITIES: &str = "urn:oid:2.999.1";
 /// The issuer of the device identifiers a device sender's results name.
 const DEVICES: &str = "urn:oid:2.999.9";
 
-/// The issuer of the professionals the messages name.
-const PROFESSIONALS: &str = "urn:oid:2.999.8";
+/// The issuers of the professionals the messages name.
+const PROFESSIONALS: [&str; 3] = ["NORTHLAB", "SOUTHLAB", "urn:oid:2.999.8"];
 
 /// The profile of the shipped allergy set.
 const ALLERGY: &str = "http://hl7.eu/fhir/base/StructureDefinition/allergyIntolerance-eu-core";
@@ -213,11 +213,7 @@ async fn node(provider: &Provider, origins: &[&str]) -> Result<Cdr, Box<dyn Erro
             .then(|| String::from(DEVICES))
             .into_iter()
             .collect(),
-        professional_identifier_issuers: origins
-            .contains(&"relay")
-            .then(|| String::from(PROFESSIONALS))
-            .into_iter()
-            .collect(),
+        professional_identifier_issuers: PROFESSIONALS.map(String::from).to_vec(),
     })
     .await?)
 }
