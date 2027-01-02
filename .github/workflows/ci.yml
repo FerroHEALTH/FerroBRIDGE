@@ -1756,7 +1756,7 @@ jobs:
   family:
     name: family demo
     needs: detect
-    if: github.event_name == 'pull_request' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.family == 'true'
+    if: github.event_name != 'merge_group' && needs.detect.outputs.cargo == 'true' && needs.detect.outputs.family == 'true'
     permissions:
       contents: read
       packages: read

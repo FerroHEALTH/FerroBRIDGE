@@ -193,8 +193,8 @@ pub const RABBITMQ: PinnedImage = PinnedImage {
 /// The reference openEHR CDR, which speaks ITS-REST 1.1.0.
 pub const CDR: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroehr",
-    tag: "6.0.0-rc21",
-    digest: "sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7",
+    tag: "6.0.0-rc23",
+    digest: "sha256:a687e0438b229a3b7dc9410b9d6ec31f9e1aa67bc2f8e761e0a1eab2cfef53b6",
 };
 
 /// The readers the reference CDR serves its outbox feed to, each named by
@@ -208,8 +208,8 @@ pub const CDR_READERS: [&str; 2] = ["ferrobridge-feed", "ferrobridge-events"];
 /// rather than against a bare PostgreSQL.
 pub const CDR_POSTGRES: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroehr-postgres",
-    tag: "6.0.0-rc21",
-    digest: "sha256:0326291df8a120ca484b30ab55b32ad0bfa5f6bfa186750ec6d918cdae3f6813",
+    tag: "6.0.0-rc23",
+    digest: "sha256:bc8e15251d06c01a1c909a950b4987587f3d43d7a43872354c95f4406836b88a",
 };
 
 /// The `FerroHEALTH` SMART App Launch 2.x authorization server.
@@ -223,8 +223,8 @@ pub const FERROSMART: PinnedImage = PinnedImage {
 /// PMIR Patient Identity Registry.
 pub const FERROPIX: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferropix",
-    tag: "0.0.79",
-    digest: "sha256:7d3e3e8329efc01d96bd549d0b8f3e9e25ccd4f1010fae049326997e2fc45862",
+    tag: "0.0.80",
+    digest: "sha256:a3eb3bbd44b70f6ad59d1129d7b61c4f270dc71d649785865b482f465f710a13",
 };
 
 /// The reference FHIR terminology server.

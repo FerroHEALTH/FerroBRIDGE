@@ -66,7 +66,7 @@ services:
       - "127.0.0.1:8280:8280"
 
   ferroehr-postgres:
-    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc21@sha256:0326291df8a120ca484b30ab55b32ad0bfa5f6bfa186750ec6d918cdae3f6813
+    image: ghcr.io/ferrohealth/ferroehr-postgres:6.0.0-rc23@sha256:bc8e15251d06c01a1c909a950b4987587f3d43d7a43872354c95f4406836b88a
     network_mode: service:net
     command: [postgres, -c, listen_addresses=127.0.0.1, -c, log_error_verbosity=terse]
     environment:
@@ -82,7 +82,7 @@ services:
 
   ferroehr:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc21@sha256:bfabe0706febdb2d69a834e24067c49a69f195b01ec5d67fe53cefa191a522c7
+    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc23@sha256:a687e0438b229a3b7dc9410b9d6ec31f9e1aa67bc2f8e761e0a1eab2cfef53b6
     depends_on:
       ferroehr-postgres: { condition: service_healthy }
     environment:
@@ -132,7 +132,7 @@ services:
 
   ferropix:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferropix:0.0.79@sha256:7d3e3e8329efc01d96bd549d0b8f3e9e25ccd4f1010fae049326997e2fc45862
+    image: ghcr.io/ferrohealth/ferropix:0.0.80@sha256:a3eb3bbd44b70f6ad59d1129d7b61c4f270dc71d649785865b482f465f710a13
     depends_on:
       ferropix-postgres: { condition: service_healthy }
     environment:
