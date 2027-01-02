@@ -161,7 +161,16 @@ async fn a_real_cdr_takes_each_measurement_of_a_spirometry_and_an_ecg() -> Resul
                     Request::get(format!("/fhir/DiagnosticReport/{id}")).body(Body::empty())?,
                 )
                 .await?;
-                if status != StatusCode::OK || !read.to_string().contains(named) {
+                assert_eq!(StatusCode::OK, status, "{named}: {read}");
+                let result = read["result"][0]["reference"]
+                    .as_str()
+                    .ok_or("one result")?;
+                let (status, read) = crate::facade_e2e::call(
+                    crate::facade_e2e::app(&facade),
+                    Request::get(format!("/fhir/{result}")).body(Body::empty())?,
+                )
+                .await?;
+                if status != StatusCode::OK || !read["code"].to_string().contains(named) {
                     refused.push(format!("{named} is not read back: {status} {read}"));
                 }
             }
