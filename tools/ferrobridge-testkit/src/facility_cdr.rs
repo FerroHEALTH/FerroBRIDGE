@@ -294,6 +294,8 @@ pub struct RelayClient {
     pub origins: Vec<String>,
     /// The issuers of the device identifiers a `device` client names.
     pub device_identifier_issuers: Vec<String>,
+    /// The issuers of the professionals a `relay` client may name.
+    pub professional_identifier_issuers: Vec<String>,
 }
 
 /// A relay CDR could not be booted.
@@ -631,6 +633,11 @@ impl RelayClient {
                             scoped("id14", "device_identifier_issuer", &text(issuer))
                         }));
                     }
+                    if origin == "relay" {
+                        items.extend(self.professional_identifier_issuers.iter().map(|issuer| {
+                            scoped("id20", "professional_identifier_issuer", &text(issuer))
+                        }));
+                    }
                     serde_json::json!({
                         "_type": "CAPABILITY",
                         "archetype_node_id": "id6",
@@ -818,6 +825,7 @@ mod tests {
             templates: vec![(String::from("synthetic.v1"), Vec::new())],
             origins: origins.iter().map(|origin| (*origin).to_owned()).collect(),
             device_identifier_issuers: vec![String::from("urn:oid:2.999.9")],
+            professional_identifier_issuers: vec![String::from("urn:oid:2.999.8")],
         }
     }
 

@@ -22,6 +22,7 @@ def capability($operation): {_type: "CAPABILITY", archetype_node_id: "id6", name
     [element("id90"; text("Operation"); code($operation))]
     + if $operation == "commit_composition" then [
         element("id18"; code("origin"); code("relay")),
+        element("id20"; code("professional_identifier_issuer"); text("urn:oid:2.999.8")),
         {_type: "CLUSTER", archetype_node_id: "id10", name: code("facility"), items: [
           element("id11"; code("issuer"); text("urn:oid:2.999.7.1")),
           element("id12"; code("identifier"); text("EXAMPLE"))]}]
