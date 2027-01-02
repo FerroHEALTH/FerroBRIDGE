@@ -82,7 +82,7 @@ services:
 
   ferroehr:
     <<: *hardened
-    image: ghcr.io/ferrohealth/ferroehr:6.0.0-rc23@sha256:a687e0438b229a3b7dc9410b9d6ec31f9e1aa67bc2f8e761e0a1eab2cfef53b6
+    image: ghcr.io/ferrohealth/ferroehr:sha-09c6f03@sha256:353866ba2880857419a98ba963dee84baea5ddf7d673a7ad13ab689f7d0e887f
     depends_on:
       ferroehr-postgres: { condition: service_healthy }
     environment:

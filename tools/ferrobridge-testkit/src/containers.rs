@@ -193,8 +193,8 @@ pub const RABBITMQ: PinnedImage = PinnedImage {
 /// The reference openEHR CDR, which speaks ITS-REST 1.1.0.
 pub const CDR: PinnedImage = PinnedImage {
     repository: "ghcr.io/ferrohealth/ferroehr",
-    tag: "6.0.0-rc23",
-    digest: "sha256:a687e0438b229a3b7dc9410b9d6ec31f9e1aa67bc2f8e761e0a1eab2cfef53b6",
+    tag: "sha-09c6f03",
+    digest: "sha256:353866ba2880857419a98ba963dee84baea5ddf7d673a7ad13ab689f7d0e887f",
 };
 
 /// The readers the reference CDR serves its outbox feed to, each named by
