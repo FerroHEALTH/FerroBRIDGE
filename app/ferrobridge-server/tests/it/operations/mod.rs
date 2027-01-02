@@ -25,6 +25,7 @@ mod laboratory_read_back;
 mod laboratory_times;
 mod laboratory_written;
 mod lane;
+mod measured_names;
 mod own_copy;
 mod received_documents;
 mod refusals;
